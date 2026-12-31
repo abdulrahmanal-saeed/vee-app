@@ -473,7 +473,7 @@ class Main : ComponentActivity() {
             permissions.count { it.id in setOf("mic", "overlay", "accessibility", "notifications") && !it.granted }
         }
         val latestAudit = remember(logTick, page) { activityLog().firstOrNull()?.let { parseAuditEntry(it) } }
-        val installedLabels = remember { installedApps(this@Main).associate { it.pkg to it.label } }
+        val installedLabels = installedApps(this@Main).associate { it.pkg to it.label }
         val cloudOn = Cloud.enabled(this@Main)
         val planRunning = PlanRunner.isActive()
 

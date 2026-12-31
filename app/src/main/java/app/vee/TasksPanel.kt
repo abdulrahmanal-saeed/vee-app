@@ -53,7 +53,7 @@ fun Main.TasksPanel() {
     val rows = remember(TaskClock.version) { TaskClock.load(this) }
     val allowed = remember(TaskClock.version, permissionRefresh) { TaskClock.allowed(this) }
     val access = remember(TaskClock.version, permissionRefresh) { TaskClock.access(this) }
-    val apps = remember { installedApps(this) }
+    val apps = installedApps(this)
 
     fun close() { TaskClock.clear(); edit = null; draft = null; filter = ""; saving = false }
     fun replace(r: Reminder, next: Reminder?) {

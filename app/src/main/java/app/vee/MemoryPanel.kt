@@ -24,7 +24,7 @@ fun AudiencePicker(selected: Audience, onSelect: (Audience) -> Unit) {
 fun Main.MemoryPanel() {
     val vc = LocalVeeColors.current
     var state by remember { mutableStateOf(book()) }
-    val apps = remember { installedApps(this) }
+    val apps = installedApps(this)
     var section by remember { mutableIntStateOf(0) }
     var alias by remember { mutableStateOf("") }
     var scope by remember { mutableStateOf("*") }
