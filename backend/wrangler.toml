@@ -14,6 +14,14 @@ MONTH_USD = "19"
 name = "LEDGER"
 class_name = "Ledger"
 
+[[durable_objects.bindings]]
+name = "BRIDGE"
+class_name = "Bridge"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Ledger"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Bridge"]
