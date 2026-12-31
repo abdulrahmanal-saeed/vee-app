@@ -57,8 +57,8 @@ class Conversation {
 object Spoken {
     private val clean=Regex("[،؟!.,:؛…]+")
     private val marks=Regex("[ًٌٍَُِّْـ]+")
-    fun normalized(text:String)=clean.replace(marks.replace(text,"")," ").replace(Regex("[إأآ]"),"ا").lowercase()
-        .replace("ى","ي").trim().replace(Regex("\\s+")," ")
+    fun normalized(text:String)=clean.replace(Normalizer.normalize(text)," ").lowercase()
+        .trim().replace(Regex("\\s+")," ")
     private val prefix=Regex("^(?:(?:بقولك(?: ايه?)?|ايه?(?: الدنيا)?) )?(?:يا|ي|هاي|هي|hey) ?(?:ڤي+|في+|vee|v)(?: |$)",RegexOption.IGNORE_CASE)
     fun addressed(text:String)=prefix.containsMatchIn(normalized(text))
     fun commandText(text:String):String {

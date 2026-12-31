@@ -402,7 +402,29 @@ class WakeService:Service(){
             waitForReview()
             return
         }
-        val decision=decideLocal(understanding,if(Actions.parse(original)!=null)original else text,now())
+        val localInput=if(Actions.parse(original)!=null)original else text
+        val decision=decideLocal(understanding,localInput,now())
+        if(Normalizer.needsCloudPlan(localInput,decision) && Cloud.enabled(this)){
+            understanding.clear()
+            val token=conversation.decode()
+            sync()
+            measurement?.networkStart=now()
+            display("بجهّز الخطة…")
+            Thread {
+                val result=Cloud.requestPlan(this,localInput,!locked())
+                main.post {
+                    if(!alive || conversation.generation!=token)return@post
+                    if(locked() || !Cloud.enabled(this) || callInProgress()){end();return@post}
+                    measurement?.networkEnd=now()
+                    val summary=result.plan?.let { p ->
+                        val note=if(p.risk==PlanRisk.SENSITIVE)" • محتاجة مراجعتك قبل التنفيذ" else ""
+                        (p.reply.ifBlank{p.intent.ifBlank{"جهزت خطة من ${p.steps.size} خطوات"}})+note
+                    } ?: result.message
+                    answer(summary)
+                }
+            }.start()
+            return
+        }
         if(decision is Decision.Say && decision.unknown){
             val plan=Cloud.propose(this,text)
             if(plan!=null){
