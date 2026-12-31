@@ -20,6 +20,7 @@ data class CloudReply(val text:String,val audio:ByteArray?=null,val generated:Bo
     fun discard(){pcm?.let{Thread{runCatching{it.close()}}.start()};audio?.fill(0)}
 }
 data class StructuredPlanReply(val plan:StructuredPlan?=null,val message:String="")
+data class StepActionReply(val action:StepAction?=null,val message:String="")
 object Cloud {
     private const val host="https://vee-personal-bebo-7d92.wayshift.workers.dev"
     private const val alias="vee.device.v1"
@@ -134,7 +135,7 @@ object Cloud {
                             val planObj=r.optJSONObject("plan")
                             val allowed=ctx.apps.map{it.pkg}.toSet()
                             when(val checked=planObj?.let{PlanSchema.parse(it.toString(),allowed,book.excluded)}){
-                                is PlanValidation.Valid -> StructuredPlanReply(checked.plan,checked.plan.reply.ifBlank{checked.plan.intent})
+                                is PlanValidation.Valid -> StructuredPlanReply(checked.plan,checked.plan.summaryAr)
                                 else -> StructuredPlanReply(message="الخطة الراجعة مش مطابقة للشروط الأمنية")
                             }
                         }
@@ -146,4 +147,29 @@ object Cloud {
             }
         }
     } catch(_:Exception){StructuredPlanReply(message="تعذر الاتصال. راجع الشبكة والربط")}
+    fun requestPlanStep(c:Context,step:PlanStep,goal:String,snapshot:UiSnapshot,unlocked:Boolean):StepActionReply=try {
+        if(!enabled(c) || !unlocked)StepActionReply(message="افتح القفل وفعّل الذكاء السحابي الأول")
+        else {
+            val book=c.book()
+            val ctx=PlanSchema.buildStepContext(step,goal,snapshot,book.excluded)
+            if(ctx==null)StepActionReply(message="لقطة الشاشة أو التطبيق محظور ومينفعش يطلع برا الجهاز")
+            else {
+                val quick=c.prefs.getBoolean("fastChat",true)
+                val tier=Tier.NORMAL
+                val r=send("/plan-step",token(c),PlanSchema.stepToJson(ctx,UUID.randomUUID().toString(),tier,quick))
+                when(r.optInt("failure")){
+                    0 -> {
+                        val actionObj=r.optJSONObject("action")
+                        when(val checked=actionObj?.let{PlanSchema.parseStepAction(it.toString(),ctx.snapshot)}){
+                            is StepActionValidation.Valid -> StepActionReply(checked.action,checked.action.reasonAr)
+                            else -> StepActionReply(message="خطوة الاسترجاع الراجعة مش مطابقة للشروط الأمنية")
+                        }
+                    }
+                    409 -> StepActionReply(message="الميزانية مش كفاية أو الطلب اتنفذ قبل كده")
+                    401,503 -> StepActionReply(message="راجع رمز الربط في إعدادات الذكاء")
+                    else -> StepActionReply(message="تعذر استرجاع الخطوة الآن. مفيش إعادة إرسال تلقائية")
+                }
+            }
+        }
+    } catch(_:Exception){StepActionReply(message="تعذر الاتصال. راجع الشبكة والربط")}
 }

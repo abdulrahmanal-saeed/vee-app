@@ -418,7 +418,7 @@ class WakeService:Service(){
                     measurement?.networkEnd=now()
                     val summary=result.plan?.let { p ->
                         val note=if(p.risk==PlanRisk.SENSITIVE)" • محتاجة مراجعتك قبل التنفيذ" else ""
-                        (p.reply.ifBlank{p.intent.ifBlank{"جهزت خطة من ${p.steps.size} خطوات"}})+note
+                        (p.summaryAr.ifBlank{"جهزت خطة من ${p.steps.size} خطوات"})+note
                     } ?: result.message
                     answer(summary)
                 }
