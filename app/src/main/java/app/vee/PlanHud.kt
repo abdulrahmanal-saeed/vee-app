@@ -8,27 +8,36 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import kotlin.math.roundToInt
 
 /**
- * Minimal floating progress pill shown ONLY while a plan is active.
+ * Floating progress pill shown ONLY while a plan is active.
  * Completely removed from WindowManager when IDLE / DONE / CANCELLED / PARTIAL (zero idle overhead).
+ * Styled adaptively for Light/Dark system theme and preserves Stage 4 numbered SENSITIVE approval + ACTION_CANCEL_PLAN.
  */
 object PlanHud {
     private var root: LinearLayout? = null
+    private var headerRow: LinearLayout? = null
+    private var statusBadge: TextView? = null
+    private var stepBadge: TextView? = null
+    private var progressBar: ProgressBar? = null
     private var actionRow: LinearLayout? = null
     private var labelView: TextView? = null
     private var primaryBtn: TextView? = null
     private var skipBtn: TextView? = null
     private var stopBtn: TextView? = null
     private var attached: Boolean = false
+    private var attachedDark: Boolean = false
 
     fun update(context: Context, status: PlanStatus) {
         val visible = status.state in setOf(
@@ -46,19 +55,65 @@ object PlanHud {
         postPlanNotification(context, status)
         if (!Settings.canDrawOverlays(context)) return
 
-        ensureAttached(context)
+        val isDark = context.isDarkUi()
+        if (attached && attachedDark != isDark) hide(context)
+        ensureAttached(context, isDark)
+
         val pill = root ?: return
         val lbl = labelView ?: return
+        val badge = statusBadge ?: return
+        val counter = stepBadge ?: return
+        val bar = progressBar ?: return
         val approve = primaryBtn ?: return
         val skip = skipBtn ?: return
         val stop = stopBtn ?: return
 
-        val stepNum = (status.stepIndex + 1).coerceAtMost(status.totalSteps.coerceAtLeast(1))
+        val d = context.resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).roundToInt()
+
         val total = status.totalSteps.coerceAtLeast(1)
+        val stepNum = (status.stepIndex + 1).coerceIn(1, total)
+        counter.text = "$stepNum / $total"
+        bar.max = total
+        bar.progress = if (status.state == PlanState.AWAITING_APPROVAL) status.stepIndex.coerceIn(0, total) else stepNum
+
+        val surfaceColor = if (isDark) Color.argb(244, 30, 26, 22) else Color.argb(248, 255, 255, 255)
+        val accentInt = context.accent
+        val semanticColor = when (status.state) {
+            PlanState.AWAITING_APPROVAL -> if (isDark) Color.rgb(251, 191, 36) else Color.rgb(180, 83, 9)
+            PlanState.PAUSED_ERROR -> if (isDark) Color.rgb(248, 113, 113) else Color.rgb(185, 28, 28)
+            else -> accentInt
+        }
+        val semanticSoft = when (status.state) {
+            PlanState.AWAITING_APPROVAL -> if (isDark) Color.rgb(51, 38, 15) else Color.rgb(254, 243, 214)
+            PlanState.PAUSED_ERROR -> if (isDark) Color.rgb(54, 26, 26) else Color.rgb(253, 236, 236)
+            else -> if (isDark) Color.argb(90, Color.red(accentInt), Color.green(accentInt), Color.blue(accentInt))
+                else Color.argb(36, Color.red(accentInt), Color.green(accentInt), Color.blue(accentInt))
+        }
+        val trackColor = if (isDark) Color.rgb(51, 44, 38) else Color.rgb(232, 225, 216)
+
+        pill.background = GradientDrawable().apply {
+            setColor(surfaceColor)
+            cornerRadius = dp(24).toFloat()
+            setStroke(dp(1), Color.argb(if (isDark) 130 else 95, Color.red(semanticColor), Color.green(semanticColor), Color.blue(semanticColor)))
+        }
+        badge.setTextColor(semanticColor)
+        badge.background = GradientDrawable().apply {
+            setColor(semanticSoft)
+            cornerRadius = dp(12).toFloat()
+        }
+        bar.progressDrawable = LayerDrawable(arrayOf(
+            GradientDrawable().apply { setColor(trackColor); cornerRadius = dp(4).toFloat() },
+            ClipDrawable(
+                GradientDrawable().apply { setColor(semanticColor); cornerRadius = dp(4).toFloat() },
+                Gravity.START,
+                ClipDrawable.HORIZONTAL
+            )
+        ))
 
         when (status.state) {
             PlanState.AWAITING_APPROVAL -> {
-                pill.orientation = LinearLayout.VERTICAL
+                badge.text = if (status.sensitiveCount > 0) "SENSITIVE • موافقة" else "بانتظار الموافقة"
                 lbl.maxLines = 10
                 val numbered = if (status.sensitiveSummaryLines.isNotEmpty()) {
                     buildString {
@@ -81,7 +136,7 @@ object PlanHud {
                 stop.setOnClickListener { PlanRunner.cancel("اتلغت الخطة") }
             }
             PlanState.PAUSED_ERROR -> {
-                pill.orientation = LinearLayout.VERTICAL
+                badge.text = "متوقفة"
                 lbl.maxLines = 3
                 lbl.text = status.messageAr.ifBlank { "وقفت الخطة" }
                 val tapCancel = View.OnClickListener { PlanRunner.cancel("اتلغت الخطة") }
@@ -95,9 +150,13 @@ object PlanHud {
                 stop.setOnClickListener { PlanRunner.cancel("اتلغت الخطة") }
             }
             else -> {
-                pill.orientation = LinearLayout.VERTICAL
+                badge.text = when (status.state) {
+                    PlanState.VERIFYING -> "تحقق"
+                    PlanState.RECOVERING -> "إعادة محاولة"
+                    else -> "قيد التنفيذ"
+                }
                 lbl.maxLines = 2
-                lbl.text = "خطوة $stepNum/$total: ${status.messageAr}…"
+                lbl.text = status.messageAr.ifBlank { "جاري تنفيذ الخطوة" } + "…"
                 val tapCancel = View.OnClickListener { PlanRunner.cancel("المستخدم وقف الخطة من الـ HUD") }
                 lbl.setOnClickListener(tapCancel)
                 pill.setOnClickListener(tapCancel)
@@ -123,6 +182,10 @@ object PlanHud {
         }
         attached = false
         root = null
+        headerRow = null
+        statusBadge = null
+        stepBadge = null
+        progressBar = null
         actionRow = null
         labelView = null
         primaryBtn = null
@@ -147,8 +210,8 @@ object PlanHud {
                 stopIntent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
-            val stepNum = (status.stepIndex + 1).coerceAtMost(status.totalSteps.coerceAtLeast(1))
             val total = status.totalSteps.coerceAtLeast(1)
+            val stepNum = (status.stepIndex + 1).coerceIn(1, total)
             val body = if (status.state == PlanState.AWAITING_APPROVAL) {
                 "بانتظار موافقتك لتنفيذ $total خطوات"
             } else {
@@ -165,68 +228,107 @@ object PlanHud {
         }
     }
 
-    private fun ensureAttached(context: Context) {
+    private fun ensureAttached(context: Context, isDark: Boolean) {
         if (attached && root != null) return
         val d = context.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).roundToInt()
 
+        val textColor = if (isDark) Color.rgb(245, 239, 232) else Color.rgb(28, 24, 20)
+        val mutedColor = if (isDark) Color.rgb(168, 158, 147) else Color.rgb(110, 100, 90)
+        val subtleBg = if (isDark) Color.rgb(40, 35, 30) else Color.rgb(241, 236, 229)
+
         val pill = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.END
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = GradientDrawable().apply {
-                setColor(Color.argb(232, 28, 28, 36))
-                cornerRadius = dp(24).toFloat()
-                setStroke(dp(1), Color.argb(90, 255, 255, 255))
-            }
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            elevation = dp(8).toFloat()
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
 
-        val lbl = TextView(context).apply {
-            setTextColor(Color.WHITE)
-            textSize = 13f
-            maxLines = 10
+        val badge = TextView(context).apply {
+            textSize = 11f
+            setPadding(dp(8), dp(3), dp(8), dp(3))
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                marginEnd = dp(8)
-                bottomMargin = dp(4)
+            )
+        }
+
+        val counter = TextView(context).apply {
+            textSize = 11f
+            setTextColor(mutedColor)
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            background = GradientDrawable().apply {
+                setColor(subtleBg)
+                cornerRadius = dp(10).toFloat()
             }
         }
 
-        fun chip(color: Int) = TextView(context).apply {
-            setTextColor(Color.WHITE)
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+            addView(badge)
+            addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+            addView(counter)
+        }
+
+        val bar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(5)
+            ).apply { bottomMargin = dp(8) }
+        }
+
+        val lbl = TextView(context).apply {
+            setTextColor(textColor)
+            textSize = 13f
+            maxLines = 10
+            setLineSpacing(dp(2).toFloat(), 1f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+
+        fun chip(bgColor: Int, fgColor: Int = Color.WHITE) = TextView(context).apply {
+            setTextColor(fgColor)
             textSize = 12f
-            setPadding(dp(10), dp(5), dp(10), dp(5))
+            setPadding(dp(14), dp(6), dp(14), dp(6))
             background = GradientDrawable().apply {
-                setColor(color)
-                cornerRadius = dp(16).toFloat()
+                setColor(bgColor)
+                cornerRadius = dp(18).toFloat()
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                marginStart = dp(4)
-            }
+            ).apply { marginStart = dp(6) }
         }
 
-        val approve = chip(context.accent)
-        val skip = chip(Color.argb(200, 78, 82, 98))
-        val stop = chip(Color.argb(220, 178, 52, 62))
+        val approve = chip(context.accent, Color.WHITE)
+        val skip = chip(subtleBg, textColor)
+        val stop = chip(if (isDark) Color.rgb(185, 58, 66) else Color.rgb(185, 28, 28), Color.WHITE)
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
             addView(approve)
             addView(skip)
+            addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
             addView(stop)
         }
 
+        pill.addView(header)
+        pill.addView(bar)
         pill.addView(lbl)
         pill.addView(row)
 
@@ -247,12 +349,17 @@ object PlanHud {
             val wm = context.getSystemService(WindowManager::class.java)
             wm.addView(pill, params)
             root = pill
+            headerRow = header
+            statusBadge = badge
+            stepBadge = counter
+            progressBar = bar
             actionRow = row
             labelView = lbl
             primaryBtn = approve
             skipBtn = skip
             stopBtn = stop
             attached = true
+            attachedDark = isDark
         }
     }
 }
