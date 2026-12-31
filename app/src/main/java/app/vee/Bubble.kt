@@ -10,7 +10,8 @@ import android.view.*
 import kotlin.math.*
 
 val Context.prefs get() = getSharedPreferences("vee",Context.MODE_PRIVATE)
-val themes=listOf(0xff614faf.toInt(),0xff08786f.toInt(),0xffa53d66.toInt(),0xff315bb0.toInt(),0xff9b531b.toInt())
+val themes=listOf(0xff614faf.toInt(),0xff08786f.toInt(),0xffa53d66.toInt(),0xff315bb0.toInt(),0xff9b531b.toInt(),
+    0xff4a4e5c.toInt(),0xff8c86a8.toInt()) // + graphite and pearl from the vee-character rig
 val Context.accent get()=prefs.getInt("accent",themes.first())
 
 class Bubble:Service(){
@@ -75,6 +76,10 @@ class Bubble:Service(){
     private var manualTuck=false
     private var lastPeek=-20000L
     private var hold=false
+    private var dragMinX=0f
+    private var dragMaxX=0f
+    /** Shake the phone to wake her from a nap, the tucked tab or charging (behaviours lab). */
+    private val sensors by lazy { VeeMotion(this){ if(stage==Stage.TUCK || stage==Stage.SLEEPY || stage==Stage.CHARGE || stage==Stage.PEEK) wake() } }
     private fun now()=SystemClock.elapsedRealtime()
     private val maxX get()=max(0,w-size)
     private val maxY get()=max(0,h-size-keyboard)
@@ -93,9 +98,10 @@ class Bubble:Service(){
     private val events=object:BroadcastReceiver(){
         override fun onReceive(context:Context,intent:Intent){
             when(intent.action){
-                Intent.ACTION_SCREEN_OFF -> { screen=false; view.removeCallbacks(tick);cancelPress() }
+                Intent.ACTION_SCREEN_OFF -> { screen=false; view.removeCallbacks(tick);cancelPress(); sensors.stop() }
                 Intent.ACTION_SCREEN_ON -> {
                     screen=true
+                    sensors.start(false)
                     if(stage==Stage.DRAG) reset() else schedule()
                 }
                 Intent.ACTION_BATTERY_CHANGED -> {
@@ -185,6 +191,7 @@ class Bubble:Service(){
             addAction(Intent.ACTION_SCREEN_ON);addAction(Intent.ACTION_SCREEN_OFF)
         })
         powerEvent(charging)
+        sensors.start(false)
     }
     private fun powerEvent(connected:Boolean){
         if(!presence.power(connected,now(),pressed || stage==Stage.WAKE || stage==Stage.PEEK)) return
@@ -368,6 +375,7 @@ class Bubble:Service(){
             pressed=true
             startX=e.rawX;startY=e.rawY
             oldX=x.coerceIn(0f,maxX.toFloat());oldY=y
+            dragMinX=oldX;dragMaxX=oldX
             tracker=VelocityTracker.obtain()
             view.postDelayed(longPress,550)
             look(e.rawX,e.rawY)
@@ -386,6 +394,7 @@ class Bubble:Service(){
                 if(dragging){
                     x=(oldX+dx).coerceIn(0f,maxX.toFloat())
                     y=(oldY+dy).coerceIn(0f,maxY.toFloat())
+                    dragMinX=min(dragMinX,x);dragMaxX=max(dragMaxX,x)
                     look(e.rawX,e.rawY)
                     place()
                 }
@@ -399,7 +408,10 @@ class Bubble:Service(){
                     right=x>=maxX/2f
                     homeY=y
                     prefs.edit().putInt("x",anchor().toInt()).putInt("y",y.toInt()).apply()
-                    if(abs(vx)>720*d && abs(vx)>abs(vy) && (vx>0)==right){
+                    if((dragMaxX-dragMinX)>.6f*w && abs(vx)>720*d){
+                        // flung from one side of the screen to the other: she gets dizzy, then settles back
+                        reset();view.play("Dizzy")
+                    } else if(abs(vx)>720*d && abs(vx)>abs(vy) && (vx>0)==right){
                         manualTuck=true;change(Stage.TUCK)
                     } else {
                         reset()
@@ -425,6 +437,7 @@ class Bubble:Service(){
             cancelPress()
             view.removeCallbacks(tick)
             unregisterReceiver(events)
+            sensors.stop()
             wm.removeViewImmediate(view)
         }
         stopService(Intent(this,WakeService::class.java))

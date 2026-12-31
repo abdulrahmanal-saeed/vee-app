@@ -84,6 +84,14 @@ internal object Quat {
         a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],
         a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3],
         a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2])
+    /** Rotation that turns unit vector a onto unit vector b. */
+    fun between(a:FloatArray,b:FloatArray):FloatArray {
+        val c=V3.cross(a,b); val d=V3.dot(a,b)
+        if(d<-.9999f) return axis(1f,0f,0f,PI.toFloat())
+        val q=floatArrayOf(c[0],c[1],c[2],1+d)
+        val l=sqrt(q[0]*q[0]+q[1]*q[1]+q[2]*q[2]+q[3]*q[3])
+        return floatArrayOf(q[0]/l,q[1]/l,q[2]/l,q[3]/l)
+    }
     /** Euler angles in three.js XYZ order: R = Rx * Ry * Rz. */
     fun euler(x:Float,y:Float,z:Float)=mul(mul(axis(1f,0f,0f,x),axis(0f,1f,0f,y)),axis(0f,0f,1f,z))
 }

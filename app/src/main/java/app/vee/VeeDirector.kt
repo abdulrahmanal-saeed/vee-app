@@ -22,16 +22,17 @@ class VeeDirector {
     /** Follow one of the app's moods. Calling it again with the same mood changes nothing. */
     @Synchronized fun act(m:Mood,now:Long){
         if(mood==m) return
-        mood=m
+        mood=m; face=null
         val a=m.act
         expression=a.expression; talking=a.talking; question=a.question; extra=a.extra; actStart=now
         if(a.gesture!=null){ gesture=a.gesture; gestureStart=now; loop=a.loop }
         else if(loop || gesture==null){ gesture=null; loop=false }
     }
     /** Hold an expression (the studio's picker). Stops any gesture. */
-    @Synchronized fun express(id:String,now:Long){
-        mood=null; expression=id; gesture=null; loop=false; talking=false; question=false; extra=emptyList(); actStart=now
+    @Synchronized fun express(id:String,now:Long,face:(VeePose.()->Unit)?=null){
+        mood=null; expression=id; gesture=null; loop=false; talking=false; question=false; extra=emptyList(); actStart=now; this.face=face
     }
+    private var face:(VeePose.()->Unit)?=null
     /** Play a gesture once over the current expression. */
     @Synchronized fun play(id:String,now:Long){ gesture=id; gestureStart=now; loop=false }
     @Synchronized fun hop(now:Long){ hopStart=now }
@@ -47,7 +48,7 @@ class VeeDirector {
                 else { gesture=null; g=null }
             }
         }
-        val p=if(g!=null) VeeRig.gestureAt(g,t) else VeeRig.held(expression,sec).also { if(expression=="Idle") it.glance(sec) }
+        val p=if(g!=null) VeeRig.gestureAt(g,t) else VeeRig.held(expression,sec).also { if(expression=="Idle" && face==null) it.glance(sec); face?.invoke(it) }
         if(talking && g==null) p.talk(sec)
         if(question){ p.fx.question=(now-actStart)/1000f }
         if(extra.isNotEmpty()) p.acc=p.acc+extra
@@ -60,6 +61,8 @@ class VeeDirector {
         return p
     }
     val animating @Synchronized get()=gesture!=null
+    val listening @Synchronized get()=mood==Mood.Listening
+    val sleepy @Synchronized get()=mood==Mood.Sleepy || expression=="Sleepy"
 }
 
 /** The face-relevant part of a pose; the screen texture is redrawn only when this changes. */

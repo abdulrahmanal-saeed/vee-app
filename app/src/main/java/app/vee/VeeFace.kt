@@ -274,6 +274,25 @@ internal object VeeFace {
                 c.restore()
             }
         }
+        if(fx.weather=="rain"){ // soft drops of light falling around the glass
+            line.strokeWidth=8f
+            for(i in 0 until 14){
+                val x=130f+((i*271)%740); val u=(fx.rain*(1+(i%3)*.25f)+i*.137f)%1f; val y=60+u*880
+                line.color=alpha(VeeColor.mix(accent,0xFF8FD0FF.toInt(),.65f),.85f*bump(u,0f,1f))
+                c.drawLine(x,y,x-6,y+26,line)
+            }
+        }
+        if(fx.weather=="sun"){ // warm glints running along the front of the rings
+            for(i in 0..2){
+                val rot=(if(i%2==0) 15f else -15f)+p.ringTilt
+                val ang=(fx.sun+i/3f)*PI.toFloat()*2
+                if(sin(ang)<=0f) continue
+                val a=rot*PI.toFloat()/180; val px=392*p.ringScale*cos(ang); val py=118*p.ringScale*sin(ang)
+                val k=.6f+.4f*sin(fx.sun*12+i)
+                c.save(); c.translate(500+px*cos(a)-py*sin(a),552+px*sin(a)+py*cos(a)); c.scale(k,k)
+                sparkle(path,24f,24f,3f,6f); fill.color=0xFFFFE7A3.toInt(); c.drawPath(path,fill); c.restore()
+            }
+        }
         fx.question?.let { t -> if(t>0f){
             c.save(); c.translate(790f,230f); c.rotate(10*sin(t*6))
             val col=alpha(VeeColor.mix(accent,VeeColor.WHITE,.25f),min(1f,t*3))

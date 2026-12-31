@@ -23,6 +23,9 @@ class Orb(context:Context,val side:Int):FrameLayout(context),TextureView.Surface
     @Volatile private var lookChanged=true
     private val cam=VeeCamera().apply { distance=5.2f; targetY=0f; shadow=false }
     private val lookListener:()->Unit={ lookChanged=true; loop?.request() }
+    private val director=VeeDirector()
+    /** Play one of the rig's gestures on the orb (Bubble uses Dizzy after a long fling). */
+    fun play(id:String){ director.play(id,SystemClock.uptimeMillis()); loop?.request() }
 
     var tint=context.accent
         set(value){ field=value; lookChanged=true; invalidate() }
@@ -72,7 +75,10 @@ class Orb(context:Context,val side:Int):FrameLayout(context),TextureView.Surface
         loop=VeeLoop(context,s,w,h,frameMs=33,samples=2,onDemand=true){ scene,vw,vh,now ->
             if(lookChanged){ lookChanged=false; scene.look(tint,VeeLook.ear) }
             cam.w=vw; cam.h=vh
-            scene.draw(pose(now),tint,VeeLook.worn,cam,now/1000f)
+            val p=if(director.animating) director.pose(now).also { it.sx*=compact; it.sy*=compact } else pose(now)
+            p.weatherAt(VeeLook.weather.ifEmpty { null },now/1000f,tint)
+            scene.draw(p,tint,VeeLook.worn,cam,now/1000f)
+            if(director.animating) loop?.request() // keep drawing while a gesture plays
         }.also { it.visible=windowVisibility==VISIBLE; it.start() }
     }
     override fun onSurfaceTextureSizeChanged(s:SurfaceTexture,w:Int,h:Int){ loop?.resize(w,h) }
