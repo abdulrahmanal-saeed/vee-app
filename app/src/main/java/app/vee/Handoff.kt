@@ -83,7 +83,11 @@ object Handoff {
     }
 }
 fun Context.recordAction(kind:String,status:String){
-    val line=LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM HH:mm:ss"))+" • "+kind+" • "+status
+    val line=AuditLog.formatLegacy(kind,status)
+    prefs.edit().putString("activityLog",JSONArray(listOf(line)+activityLog().take(29)).toString()).apply()
+}
+fun Context.recordAction(op:String,pkg:String,result:String,durationMs:Long){
+    val line=AuditLog.formatEntry(op,pkg,result,durationMs)
     prefs.edit().putString("activityLog",JSONArray(listOf(line)+activityLog().take(29)).toString()).apply()
 }
 fun Context.activityLog():List<String>{

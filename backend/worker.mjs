@@ -1,5 +1,6 @@
 import {DurableObject} from 'cloudflare:workers'
 import {plan,fits,complete,catalog} from './core.mjs'
+import {sanitizeCommandId} from './plan.mjs'
 import {Bridge} from './bridge.mjs'
 export {Bridge}
 const reply=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store'}})
@@ -63,16 +64,23 @@ export default {
       (path==='/plan-step'?{...body,mode:'plan_step',audio:false}:body)
     const job=plan(reqBody,env)
     if(!job)return fail(400,'config')
-    const result=await ledger.reserve(body.id,body.tier,job.reserve,job.speech,job.chars)
+    let command=null
+    if(path==='/plan' || path==='/plan-step'){
+      const commandId=sanitizeCommandId(body)
+      if(!commandId)return fail(400,'config')
+      command={id:commandId,kind:path==='/plan'?'plan':'plan_step'}
+    }
+    const result=await ledger.reserve(body.id,body.tier,job.reserve,job.speech,job.chars,command)
     if(result==='silent')job.speech=0
     else if(result==='local')job.chars=0
+    else if(result==='command_budget_exceeded' || result==='plan_step_budget_exceeded')return fail(429,result)
     else if(result!=='ok')return fail(409,result)
     try{
       const {text,audio,cost,speech,chars,stream,planResult,stepActionResult}=await complete(job,reqBody,env)
       await ledger.settle(body.id,cost,speech,chars)
       if(path==='/plan'){
         if(!planResult?.ok)return fail(422,planResult?.reason||'invalid_plan')
-        return reply({plan:planResult.plan,model:job.spec.model})
+        return reply({plan:planResult.plan,command_id:command.id,model:job.spec.model})
       }
       if(path==='/plan-step'){
         if(!stepActionResult?.ok)return fail(422,stepActionResult?.reason||'invalid_step_action')
@@ -105,6 +113,7 @@ export class Ledger extends DurableObject{
     this.sql=ctx.storage.sql
     this.sql.exec('CREATE TABLE IF NOT EXISTS speech_chars(id TEXT PRIMARY KEY,month TEXT,chars INTEGER)')
     this.sql.exec('CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY,month TEXT,account TEXT,cost INTEGER,speech INTEGER,done INTEGER DEFAULT 0)')
+    this.sql.exec('CREATE TABLE IF NOT EXISTS command_budget(command_id TEXT NOT NULL,kind TEXT NOT NULL,request_id TEXT NOT NULL,PRIMARY KEY(command_id,kind,request_id))')
   }
   summary(){
     const month=new Date().toISOString().slice(0,7)
@@ -118,9 +127,14 @@ export class Ledger extends DurableObject{
     const chars=this.sql.exec('SELECT coalesce(sum(chars),0) AS n FROM speech_chars WHERE month=?',month).toArray()[0].n
     return {month,total,voice,accounts,chars,eleven:!!(this.env.ELEVENLABS_API_KEY && this.env.ELEVENLABS_VOICE_ID),cap:Number(this.env.MONTH_USD),ready:Object.keys(catalog).filter(t=>!!this.env[catalog[t].key])}
   }
-  reserve(id,tier,reserve,speech,requested=0){
+  reserve(id,tier,reserve,speech,requested=0,command=null){
     return this.ctx.storage.transactionSync(()=>{
       if(this.sql.exec('SELECT id FROM requests WHERE id=?',id).toArray().length)return 'duplicate'
+      if(command && command.id && (command.kind==='plan' || command.kind==='plan_step')){
+        const used=this.sql.exec('SELECT count(*) AS n FROM command_budget WHERE command_id=? AND kind=?',command.id,command.kind).toArray()[0].n
+        const maxAllowed=command.kind==='plan'?1:2
+        if(used>=maxAllowed)return command.kind==='plan'?'command_budget_exceeded':'plan_step_budget_exceeded'
+      }
       const {month,total,accounts,cap,chars}=this.summary()
       const spec=catalog[tier]
       const silent=!fits(total,accounts,{spec,reserve,speech},cap)
@@ -129,6 +143,9 @@ export class Ledger extends DurableObject{
         speech=0
       }
       this.sql.exec('INSERT INTO requests(id,month,account,cost,speech) VALUES(?,?,?,?,?)',id,month,spec.account,reserve,speech)
+      if(command && command.id && (command.kind==='plan' || command.kind==='plan_step')){
+        this.sql.exec('INSERT INTO command_budget(command_id,kind,request_id) VALUES(?,?,?)',command.id,command.kind,id)
+      }
       if(requested){
         if(chars+requested>24000)return 'local'
         this.sql.exec('INSERT INTO speech_chars(id,month,chars) VALUES(?,?,?)',id,month,requested)
@@ -145,6 +162,7 @@ export class Ledger extends DurableObject{
     return this.ctx.storage.transactionSync(()=>{
       if(this.sql.exec('SELECT done FROM requests WHERE id=?',id).toArray()[0]?.done!==0)return
       this.sql.exec('DELETE FROM speech_chars WHERE id=?',id)
+      this.sql.exec('DELETE FROM command_budget WHERE request_id=?',id)
       this.sql.exec('UPDATE requests SET cost=0,speech=0,done=1 WHERE id=? AND done=0',id)
     })
   }

@@ -19,7 +19,7 @@ import javax.net.ssl.HttpsURLConnection
 data class CloudReply(val text:String,val audio:ByteArray?=null,val generated:Boolean=false,val pcm:java.io.InputStream?=null){
     fun discard(){pcm?.let{Thread{runCatching{it.close()}}.start()};audio?.fill(0)}
 }
-data class StructuredPlanReply(val plan:StructuredPlan?=null,val message:String="")
+data class StructuredPlanReply(val plan:StructuredPlan?=null,val message:String="",val commandId:String="")
 data class StepActionReply(val action:StepAction?=null,val message:String="")
 object Cloud {
     private val host=BuildConfig.VEE_WORKER_URL.trimEnd('/')
@@ -129,16 +129,18 @@ object Cloud {
                 else {
                     val quick=base.tier!=Tier.HARD && c.prefs.getBoolean("fastChat",true)
                     val tier=if(quick)Tier.NORMAL else base.tier
-                    val r=send("/plan",token(c),PlanSchema.toJson(ctx,UUID.randomUUID().toString(),tier,quick))
+                    val reqId=UUID.randomUUID().toString()
+                    val r=send("/plan",token(c),PlanSchema.toJson(ctx,reqId,tier,quick,reqId))
                     when(r.optInt("failure")){
                         0 -> {
                             val planObj=r.optJSONObject("plan")
                             val allowed=ctx.apps.map{it.pkg}.toSet()
                             when(val checked=planObj?.let{PlanSchema.parse(it.toString(),allowed,book.excluded)}){
-                                is PlanValidation.Valid -> StructuredPlanReply(checked.plan,checked.plan.summaryAr)
+                                is PlanValidation.Valid -> StructuredPlanReply(checked.plan,checked.plan.summaryAr,r.optString("command_id",reqId))
                                 else -> StructuredPlanReply(message="الخطة الراجعة مش مطابقة للشروط الأمنية")
                             }
                         }
+                        429 -> StructuredPlanReply(message="وصلت للحد الأقصى للخطة لهذا الأمر")
                         409 -> StructuredPlanReply(message="الميزانية مش كفاية أو الطلب اتنفذ قبل كده")
                         401,503 -> StructuredPlanReply(message="راجع رمز الربط في إعدادات الذكاء")
                         else -> StructuredPlanReply(message="تعذر تجهيز خطة الآن. مفيش إعادة إرسال تلقائية")
@@ -147,7 +149,7 @@ object Cloud {
             }
         }
     } catch(_:Exception){StructuredPlanReply(message="تعذر الاتصال. راجع الشبكة والربط")}
-    fun requestPlanStep(c:Context,step:PlanStep,goal:String,snapshot:UiSnapshot,unlocked:Boolean):StepActionReply=try {
+    fun requestPlanStep(c:Context,step:PlanStep,goal:String,snapshot:UiSnapshot,unlocked:Boolean,commandId:String=""):StepActionReply=try {
         if(!enabled(c) || !unlocked)StepActionReply(message="افتح القفل وفعّل الذكاء السحابي الأول")
         else {
             val book=c.book()
@@ -156,7 +158,8 @@ object Cloud {
             else {
                 val quick=c.prefs.getBoolean("fastChat",true)
                 val tier=Tier.NORMAL
-                val r=send("/plan-step",token(c),PlanSchema.stepToJson(ctx,UUID.randomUUID().toString(),tier,quick))
+                val reqId=UUID.randomUUID().toString()
+                val r=send("/plan-step",token(c),PlanSchema.stepToJson(ctx,reqId,tier,quick,commandId.ifBlank{reqId}))
                 when(r.optInt("failure")){
                     0 -> {
                         val actionObj=r.optJSONObject("action")
@@ -165,6 +168,7 @@ object Cloud {
                             else -> StepActionReply(message="خطوة الاسترجاع الراجعة مش مطابقة للشروط الأمنية")
                         }
                     }
+                    429 -> StepActionReply(message="وصلت للحد الأقصى لاسترجاع الخطوات لهذا الأمر")
                     409 -> StepActionReply(message="الميزانية مش كفاية أو الطلب اتنفذ قبل كده")
                     401,503 -> StepActionReply(message="راجع رمز الربط في إعدادات الذكاء")
                     else -> StepActionReply(message="تعذر استرجاع الخطوة الآن. مفيش إعادة إرسال تلقائية")

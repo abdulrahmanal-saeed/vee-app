@@ -275,4 +275,145 @@ class PlanRunnerTest {
         assertFalse(combined.contains("أنا وصلت"))
         assertFalse(combined.contains("201001234567"))
     }
+
+    @Test
+    fun upfrontBatchReviewListsAllSensitiveStepsNumbered() {
+        val env = FakeEnv()
+        val sm = PlanStateMachine(env, ApprovalMode.UPFRONT_BATCH)
+        val plan = fourStepPlan()
+        sm.start(plan)
+        val st = sm.currentStatus()
+        assertEquals(PlanState.AWAITING_APPROVAL, st.state)
+        assertEquals(2, st.sensitiveSummaryLines.size)
+        assertTrue(st.sensitiveSummaryLines[0].startsWith("1. "))
+        assertTrue(st.sensitiveSummaryLines[1].startsWith("2. "))
+        assertTrue(st.messageAr.contains("1. "))
+        assertTrue(st.messageAr.contains("2. "))
+    }
+
+    @Test
+    fun planTicketRejectsReuseExpiryWrongStepAndMutatedPlanHash() {
+        val p1 = fourStepPlan()
+        val h1 = PlanSchema.planHash(p1)
+        val mutated = p1.copy(steps = p1.steps.dropLast(1))
+        val h2 = PlanSchema.planHash(mutated)
+        assertNotEquals(h1, h2)
+
+        val tWrongHash = PlanTicket(p1.planId, "*", now = 1000L, planHash = h1)
+        assertFalse(tWrongHash.take(1500L, p1.planId, "*", h2))
+        assertTrue(tWrongHash.isValid(1500L))
+
+        val tWrongStep = PlanTicket(p1.planId, "s1", now = 1000L, planHash = h1)
+        assertFalse(tWrongStep.take(1500L, p1.planId, "s2", h1))
+
+        val tReuse = PlanTicket(p1.planId, "*", now = 1000L, planHash = h1)
+        assertTrue(tReuse.take(1500L, p1.planId, "*", h1))
+        assertFalse(tReuse.take(1600L, p1.planId, "*", h1))
+
+        val tExpired = PlanTicket(p1.planId, "*", now = 1000L, planHash = h1)
+        assertFalse(tExpired.take(31_000L, p1.planId, "*", h1))
+    }
+
+    @Test
+    fun lockScreenGuardBlocksNonSafeStepBeforeStartAndMidPlan() {
+        val envLocked = FakeEnv().apply { unlocked = false }
+        val sm1 = PlanStateMachine(envLocked, ApprovalMode.UPFRONT_BATCH)
+        sm1.start(fourStepPlan())
+        assertEquals(PlanState.PAUSED_ERROR, sm1.state)
+        assertTrue(envLocked.recipeCalls.isEmpty())
+        assertNull(envLocked.armedPkg)
+
+        val envMidLock = FakeEnv()
+        envMidLock.appResolver = { hint ->
+            if (hint == "com.whatsapp") envMidLock.unlocked = false
+            AppMatch.Exact(Installed(hint, hint))
+        }
+        val sm2 = PlanStateMachine(envMidLock, ApprovalMode.UPFRONT_BATCH)
+        sm2.start(fourStepPlan())
+        assertTrue(sm2.approve())
+        assertEquals(PlanState.CANCELLED, sm2.state)
+        assertTrue(envMidLock.recipeCalls.isEmpty())
+        assertNull(envMidLock.armedPkg)
+    }
+
+    @Test
+    fun blockedRiskStepRejectedImmediately() {
+        val env = FakeEnv()
+        val sm = PlanStateMachine(env)
+        val blocked = StructuredPlan(
+            PlanSchema.VERSION, "br1", "محظور", PlanRisk.BLOCKED, true,
+            listOf(PlanStep("s1", PlanOp.APP_OPEN, "com.netflix.mediaclient", PlanRisk.BLOCKED))
+        )
+        sm.start(blocked)
+        assertEquals(PlanState.PAUSED_ERROR, sm.state)
+        assertTrue(env.recipeCalls.isEmpty())
+        assertNull(env.armedPkg)
+    }
+
+    @Test
+    fun voiceCancelMatchesEgyptianAndEnglishVariants() {
+        assertTrue(PlanRunner.isVoiceCancel("وقفي"))
+        assertTrue(PlanRunner.isVoiceCancel("وقف"))
+        assertTrue(PlanRunner.isVoiceCancel("اوقفي الخطة"))
+        assertTrue(PlanRunner.isVoiceCancel("يا في وقفي"))
+        assertTrue(PlanRunner.isVoiceCancel("خلاص"))
+        assertTrue(PlanRunner.isVoiceCancel("stop"))
+        assertTrue(PlanRunner.isVoiceCancel("cancel plan"))
+        assertFalse(PlanRunner.isVoiceCancel("افتحي واتساب"))
+    }
+
+    @Test
+    fun recoveryRejectsPasswordNonEditableAndSensitiveTypeAction() {
+        val env = FakeEnv()
+        env.recipeHandler = { _, _, _, _ -> RecipeOutcome.FallbackToUi("ui") }
+        env.uiHandler = { _, _, _ -> UiExecResult.Failed("missing") }
+        env.snapshotProvider = { pkg ->
+            UiSnapshot(
+                pkg, "screen",
+                listOf(
+                    UiNode("pw", "EditText", "", editable = true, password = true),
+                    UiNode("lbl", "TextView", "Label", editable = false, password = false),
+                    UiNode("box", "EditText", "", editable = true, password = false)
+                )
+            ) to ""
+        }
+        var executed = false
+        env.recoveryExecHandler = { _, _ -> executed = true; UiExecResult.Ok }
+
+        val badActions = listOf(
+            StepAction(PlanSchema.STEP_VERSION, StepActionType.TYPE, nodeId = "pw", text = "hello"),
+            StepAction(PlanSchema.STEP_VERSION, StepActionType.TYPE, nodeId = "lbl", text = "hello"),
+            StepAction(PlanSchema.STEP_VERSION, StepActionType.TYPE, nodeId = "box", text = "01012345678")
+        )
+        for (bad in badActions) {
+            executed = false
+            env.planStepHandler = { _, _, _ -> StepActionReply(bad) }
+            val sm = PlanStateMachine(env)
+            sm.start(
+                StructuredPlan(
+                    PlanSchema.VERSION, "rec_guard", "اختبار", PlanRisk.SAFE, true,
+                    listOf(PlanStep("s1", PlanOp.UI_TAP_NAV, "com.netflix.mediaclient", PlanRisk.SAFE, onFail = OnFailPolicy.FALLBACK_UI))
+                )
+            )
+            env.drainScheduled()
+            assertFalse(executed)
+            assertEquals(PlanState.PAUSED_ERROR, sm.state)
+        }
+    }
+
+    @Test
+    fun auditLogEmitsStrictJsonWithoutPiiOrMessageBody() {
+        val entry = AuditLog.formatEntry("chat_send", "com.whatsapp", "ok", 142L)
+        assertTrue(entry.contains("\"op\":\"chat_send\""))
+        assertTrue(entry.contains("\"pkg\":\"com.whatsapp\""))
+        assertTrue(entry.contains("\"result\":\"ok\""))
+        assertTrue(entry.contains("\"duration_ms\":142"))
+
+        val redacted = AuditLog.formatLegacy("واتساب", "بعت لأحمد 01012345678 أنا وصلت test@example.com")
+        assertFalse(redacted.contains("أحمد"))
+        assertFalse(redacted.contains("01012345678"))
+        assertFalse(redacted.contains("أنا وصلت"))
+        assertFalse(redacted.contains("test@example.com"))
+        assertTrue(redacted.contains("\"result\":\"redacted\""))
+    }
 }

@@ -1,6 +1,11 @@
 package app.vee
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -18,6 +23,7 @@ import kotlin.math.roundToInt
  */
 object PlanHud {
     private var root: LinearLayout? = null
+    private var actionRow: LinearLayout? = null
     private var labelView: TextView? = null
     private var primaryBtn: TextView? = null
     private var skipBtn: TextView? = null
@@ -37,9 +43,11 @@ object PlanHud {
             hide(context)
             return
         }
+        postPlanNotification(context, status)
         if (!Settings.canDrawOverlays(context)) return
 
         ensureAttached(context)
+        val pill = root ?: return
         val lbl = labelView ?: return
         val approve = primaryBtn ?: return
         val skip = skipBtn ?: return
@@ -50,7 +58,21 @@ object PlanHud {
 
         when (status.state) {
             PlanState.AWAITING_APPROVAL -> {
-                lbl.text = status.messageAr.ifBlank { "موافقة لتنفيذ $total خطوات" }
+                pill.orientation = LinearLayout.VERTICAL
+                lbl.maxLines = 10
+                val numbered = if (status.sensitiveSummaryLines.isNotEmpty()) {
+                    buildString {
+                        append("موافقة واحدة لتنفيذ $total خطوات (الحسّاسة: ${status.sensitiveSummaryLines.size}):")
+                        for (line in status.sensitiveSummaryLines) {
+                            append('\n').append(line)
+                        }
+                    }
+                } else {
+                    status.messageAr.ifBlank { "موافقة لتنفيذ $total خطوات" }
+                }
+                lbl.text = numbered
+                lbl.setOnClickListener(null)
+                pill.setOnClickListener(null)
                 approve.text = "موافق"
                 approve.visibility = View.VISIBLE
                 approve.setOnClickListener { PlanRunner.approve() }
@@ -59,7 +81,12 @@ object PlanHud {
                 stop.setOnClickListener { PlanRunner.cancel("اتلغت الخطة") }
             }
             PlanState.PAUSED_ERROR -> {
+                pill.orientation = LinearLayout.VERTICAL
+                lbl.maxLines = 3
                 lbl.text = status.messageAr.ifBlank { "وقفت الخطة" }
+                val tapCancel = View.OnClickListener { PlanRunner.cancel("اتلغت الخطة") }
+                lbl.setOnClickListener(tapCancel)
+                pill.setOnClickListener(tapCancel)
                 approve.visibility = View.GONE
                 skip.text = "تخطّي"
                 skip.visibility = if (status.stepIndex + 1 < status.totalSteps) View.VISIBLE else View.GONE
@@ -68,7 +95,12 @@ object PlanHud {
                 stop.setOnClickListener { PlanRunner.cancel("اتلغت الخطة") }
             }
             else -> {
+                pill.orientation = LinearLayout.VERTICAL
+                lbl.maxLines = 2
                 lbl.text = "خطوة $stepNum/$total: ${status.messageAr}…"
+                val tapCancel = View.OnClickListener { PlanRunner.cancel("المستخدم وقف الخطة من الـ HUD") }
+                lbl.setOnClickListener(tapCancel)
+                pill.setOnClickListener(tapCancel)
                 approve.visibility = View.GONE
                 skip.text = "تخطّي"
                 skip.visibility = View.VISIBLE
@@ -80,6 +112,9 @@ object PlanHud {
     }
 
     fun hide(context: Context) {
+        runCatching {
+            context.getSystemService(NotificationManager::class.java)?.cancel(PlanRunner.PLAN_NOTIFICATION_ID)
+        }
         if (!attached) return
         val view = root ?: return
         runCatching {
@@ -88,10 +123,46 @@ object PlanHud {
         }
         attached = false
         root = null
+        actionRow = null
         labelView = null
         primaryBtn = null
         skipBtn = null
         stopBtn = null
+    }
+
+    private fun postPlanNotification(context: Context, status: PlanStatus) {
+        runCatching {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    PlanRunner.PLAN_NOTIFICATION_CHANNEL,
+                    "Vee • تنفيذ الخطط",
+                    NotificationManager.IMPORTANCE_LOW
+                )
+            )
+            val stopIntent = Intent(context, WakeService::class.java).setAction(PlanRunner.ACTION_CANCEL_PLAN)
+            val stopPi = PendingIntent.getService(
+                context,
+                PlanRunner.PLAN_NOTIFICATION_ID,
+                stopIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val stepNum = (status.stepIndex + 1).coerceAtMost(status.totalSteps.coerceAtLeast(1))
+            val total = status.totalSteps.coerceAtLeast(1)
+            val body = if (status.state == PlanState.AWAITING_APPROVAL) {
+                "بانتظار موافقتك لتنفيذ $total خطوات"
+            } else {
+                "خطوة $stepNum/$total • المس إيقاف للإلغاء الفوري"
+            }
+            val notification = Notification.Builder(context, PlanRunner.PLAN_NOTIFICATION_CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_media_pause)
+                .setContentTitle("Vee • تنفيذ خطة")
+                .setContentText(body)
+                .setOngoing(true)
+                .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "إيقاف", stopPi).build())
+                .build()
+            nm.notify(PlanRunner.PLAN_NOTIFICATION_ID, notification)
+        }
     }
 
     private fun ensureAttached(context: Context) {
@@ -100,8 +171,8 @@ object PlanHud {
         fun dp(v: Int) = (v * d).roundToInt()
 
         val pill = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = GradientDrawable().apply {
                 setColor(Color.argb(232, 28, 28, 36))
@@ -114,9 +185,13 @@ object PlanHud {
         val lbl = TextView(context).apply {
             setTextColor(Color.WHITE)
             textSize = 13f
-            maxLines = 2
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            maxLines = 10
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
                 marginEnd = dp(8)
+                bottomMargin = dp(4)
             }
         }
 
@@ -139,11 +214,21 @@ object PlanHud {
         val approve = chip(context.accent)
         val skip = chip(Color.argb(200, 78, 82, 98))
         val stop = chip(Color.argb(220, 178, 52, 62))
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            addView(approve)
+            addView(skip)
+            addView(stop)
+        }
 
         pill.addView(lbl)
-        pill.addView(approve)
-        pill.addView(skip)
-        pill.addView(stop)
+        pill.addView(row)
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -162,6 +247,7 @@ object PlanHud {
             val wm = context.getSystemService(WindowManager::class.java)
             wm.addView(pill, params)
             root = pill
+            actionRow = row
             labelView = lbl
             primaryBtn = approve
             skipBtn = skip

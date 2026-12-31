@@ -149,6 +149,10 @@ class Bubble:Service(){
         p.x=x.toInt();p.y=y.toInt()
         view=Orb(this,size)
         view.setOnClickListener {
+            if(PlanRunner.isActive()){
+                PlanRunner.cancel("المستخدم وقف الخطة من الكرة")
+                return@setOnClickListener
+            }
             if(WakeService.phase!=Turn.IDLE) WakeService.current?.interrupt()
             else if(WakeService.current!=null && prefs.getBoolean("wake",false))WakeService.current?.begin()
             else if(stage==Stage.TUCK || stage==Stage.PEEK || stage==Stage.CHARGE || stage==Stage.SLEEPY) wake()
@@ -462,5 +466,4 @@ class Bubble:Service(){
         super.onDestroy()
     }
 }
-
 

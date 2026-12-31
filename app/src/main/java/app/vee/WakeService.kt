@@ -200,11 +200,17 @@ class WakeService:Service(){
     }
     override fun onBind(intent:Intent?)=null
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
+        if(intent?.action==PlanRunner.ACTION_CANCEL_PLAN){
+            PlanRunner.cancel("المستخدم وقف الخطة من الإشعار")
+            if(!started && !(prefs.getBoolean("wake",false) && prefs.getBoolean("float",false))) stopSelf()
+            return START_NOT_STICKY
+        }
         val manual=intent?.action=="manual"
         listenForWake=prefs.getBoolean("wake",false) && prefs.getBoolean("float",false)
         allowLocked=prefs.getBoolean("lockedWake",false)
         if(intent?.action=="stop" || (!manual && !listenForWake) ||
             checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+            if(intent?.action=="stop" && PlanRunner.isActive()) PlanRunner.cancel("اتوقفت الخدمة")
             prefs.edit().putBoolean("wake",false).apply()
             stopSelf()
             return START_NOT_STICKY
@@ -423,7 +429,7 @@ class WakeService:Service(){
                     measurement?.networkEnd=now()
                     val summary=result.plan?.let { p ->
                         val mode=if(prefs.getBoolean("jitPlanConfirm",false)) ApprovalMode.JUST_IN_TIME else ApprovalMode.UPFRONT_BATCH
-                        PlanRunner.start(this,p,mode)
+                        PlanRunner.start(this,p,mode,result.commandId)
                         val note=if(p.risk==PlanRisk.SENSITIVE)" • محتاجة موافقتك على الشاشة قبل التنفيذ" else ""
                         (p.summaryAr.ifBlank{"جهزت خطة من ${p.steps.size} خطوات"})+note
                     } ?: result.message

@@ -1,6 +1,7 @@
 package app.vee
 
 import android.content.Context
+import android.app.KeyguardManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -25,13 +26,32 @@ enum class ApprovalMode {
     JUST_IN_TIME
 }
 
-class PlanTicket(val planId: String, val stepId: String, now: Long) {
+class PlanTicket(
+    val planId: String,
+    val stepId: String,
+    now: Long,
+    val planHash: String = ""
+) {
     val expires: Long = now + 30_000L
     private var consumed: Boolean = false
 
     @Synchronized
     fun take(now: Long): Boolean {
         if (consumed || now >= expires) return false
+        consumed = true
+        return true
+    }
+
+    @Synchronized
+    fun take(
+        now: Long,
+        expectedPlanId: String,
+        expectedStepId: String,
+        expectedPlanHash: String
+    ): Boolean {
+        if (consumed || now >= expires) return false
+        if (planId != expectedPlanId || stepId != expectedStepId) return false
+        if (planHash.isNotEmpty() && planHash != expectedPlanHash) return false
         consumed = true
         return true
     }
@@ -60,6 +80,7 @@ data class PlanStatus(
     val messageAr: String = "",
     val approvalMode: ApprovalMode = ApprovalMode.UPFRONT_BATCH,
     val sensitiveCount: Int = 0,
+    val sensitiveSummaryLines: List<String> = emptyList(),
     val recoveryCallsUsed: Int = 0,
     val completedStepIds: Set<String> = emptySet(),
     val irreversibleSucceededIds: Set<String> = emptySet(),
@@ -79,6 +100,9 @@ interface PlanEnvironment {
     fun onArmPackage(pkg: String)
     fun onDisarm()
     fun onAudit(kind: String, status: String)
+    fun onAuditStep(op: String, pkg: String, result: String, durationMs: Long) {
+        onAudit(op, result)
+    }
     fun onStatus(status: PlanStatus)
     fun schedule(delayMs: Long, task: () -> Unit)
 }
@@ -116,12 +140,18 @@ class PlanStateMachine(
     private var composerBefore: String = ""
     private var currentResolvedPkg: String = ""
     private var currentLocalPerson: Person? = null
+    private var stepStartedAtMs: Long = 0L
 
     private val completedSteps = linkedSetOf<String>()
     private val irreversibleSucceeded = linkedSetOf<String>()
     private val stepRetries = mutableMapOf<String, Int>()
 
     fun armedPackage(): String? = armedPkg
+
+    fun sensitiveStepsSummary(plan: StructuredPlan): List<String> {
+        val sensitive = plan.steps.filter { it.risk == PlanRisk.SENSITIVE }
+        return sensitive.mapIndexed { idx, step -> "${idx + 1}. ${stepLabel(step)}" }
+    }
 
     fun isActive(): Boolean = state in setOf(
         PlanState.PLANNING,
@@ -150,22 +180,36 @@ class PlanStateMachine(
 
         // Pre-validate packages against blocklist
         for (step in plan.steps) {
+            if (step.risk == PlanRisk.BLOCKED) {
+                env.onAuditStep(step.op.wire, step.appHint, "blocked", 0L)
+                finish(PlanState.PAUSED_ERROR, "الخطة فيها خطوة محظورة")
+                return
+            }
             if (step.appHint.isNotEmpty() && PlanSchema.isBlockedPackage(step.appHint)) {
-                env.onAudit("plan_blocked", "step=${step.id}")
+                env.onAuditStep(step.op.wire, step.appHint, "blocked", 0L)
                 finish(PlanState.PAUSED_ERROR, "الخطة بتحاول تفتح تطبيق محظور")
                 return
             }
         }
 
         val hasSensitive = plan.steps.any { it.risk == PlanRisk.SENSITIVE }
+        if (hasSensitive && !env.isUnlocked()) {
+            env.onAuditStep("plan_lock_guard", "", "locked", 0L)
+            finish(PlanState.PAUSED_ERROR, "افتح القفل الأول لتنفيذ الخطة")
+            return
+        }
         if (hasSensitive && approvalMode == ApprovalMode.UPFRONT_BATCH) {
-            val ticket = PlanTicket(plan.planId, "*", env.nowMs())
+            val ticket = PlanTicket(plan.planId, "*", env.nowMs(), PlanSchema.planHash(plan))
             activeTicket = ticket
-            env.onAudit("plan_await", "steps=${plan.steps.size} sensitive=${plan.steps.count { it.risk == PlanRisk.SENSITIVE }}")
-            transition(
-                PlanState.AWAITING_APPROVAL,
-                "موافقة واحدة لتنفيذ ${plan.steps.size} خطوات (${plan.steps.count { it.risk == PlanRisk.SENSITIVE }} حسّاسة)"
-            )
+            val lines = sensitiveStepsSummary(plan)
+            env.onAuditStep("plan_await", "", "awaiting_approval", 0L)
+            val card = buildString {
+                append("موافقة واحدة لتنفيذ ${plan.steps.size} خطوات (الحسّاسة: ${lines.size}):")
+                for (line in lines) {
+                    append('\n').append(line)
+                }
+            }
+            transition(PlanState.AWAITING_APPROVAL, card)
             return
         }
 
@@ -176,11 +220,16 @@ class PlanStateMachine(
         val plan = activePlan ?: return false
         if (state != PlanState.AWAITING_APPROVAL) return false
         if (!env.isUnlocked()) {
+            disarm()
             finish(PlanState.PAUSED_ERROR, "افتح القفل الأول")
             return false
         }
         val ticket = activeTicket ?: return false
-        if (!ticket.take(env.nowMs())) {
+        val expectedStepId = if (approvalMode == ApprovalMode.JUST_IN_TIME) {
+            plan.steps.getOrNull(stepIndex)?.id ?: "*"
+        } else "*"
+        if (!ticket.take(env.nowMs(), plan.planId, expectedStepId, PlanSchema.planHash(plan))) {
+            disarm()
             finish(PlanState.PAUSED_ERROR, "انتهت صلاحية الموافقة، جرب تاني")
             return false
         }
@@ -188,7 +237,7 @@ class PlanStateMachine(
         if (approvalMode == ApprovalMode.UPFRONT_BATCH) {
             approvedUpfront = true
         }
-        env.onAudit("plan_approved", "mode=${approvalMode.name} step=${ticket.stepId}")
+        env.onAuditStep("plan_approved", "", "approved", 0L)
         executeCurrentStep(bypassJitGate = approvalMode == ApprovalMode.JUST_IN_TIME)
         return true
     }
@@ -198,7 +247,7 @@ class PlanStateMachine(
         if (!isActive() && state != PlanState.PAUSED_ERROR) return
         val step = plan.steps.getOrNull(stepIndex) ?: return
         disarm()
-        env.onAudit("plan_skip", "op=${step.op.wire}")
+        env.onAuditStep(step.op.wire, currentResolvedPkg, "skipped", 0L)
         retriesForStep = 0
         stepIndex++
         if (stepIndex >= plan.steps.size) {
@@ -213,9 +262,11 @@ class PlanStateMachine(
         generation++
         activeTicket?.invalidate()
         activeTicket = null
+        approvedUpfront = false
         disarm()
         val hasCompleted = completedSteps.isNotEmpty()
-        env.onAudit("plan_cancel", "done=${completedSteps.size} total=${activePlan?.steps?.size ?: 0}")
+        val curOp = activePlan?.steps?.getOrNull(stepIndex)?.op?.wire ?: "plan_cancel"
+        env.onAuditStep(curOp, currentResolvedPkg, "cancelled", elapsedStepMs())
         finish(if (hasCompleted && irreversibleSucceeded.isNotEmpty()) PlanState.PARTIAL else PlanState.CANCELLED, reason)
     }
 
@@ -277,6 +328,7 @@ class PlanStateMachine(
             messageAr = lastMessage,
             approvalMode = approvalMode,
             sensitiveCount = plan?.steps?.count { it.risk == PlanRisk.SENSITIVE } ?: 0,
+            sensitiveSummaryLines = plan?.let { sensitiveStepsSummary(it) }.orEmpty(),
             recoveryCallsUsed = recoveryCallsUsed,
             completedStepIds = completedSteps.toSet(),
             irreversibleSucceededIds = irreversibleSucceeded.toSet(),
@@ -300,10 +352,14 @@ class PlanStateMachine(
         stepRetries.clear()
         currentResolvedPkg = ""
         currentLocalPerson = null
+        stepStartedAtMs = 0L
         lastAmbiguous = emptyList()
         screenHashBefore = ""
         composerBefore = ""
     }
+
+    private fun elapsedStepMs(): Long =
+        if (stepStartedAtMs > 0L) (env.nowMs() - stepStartedAtMs).coerceAtLeast(0L) else 0L
 
     private fun arm(pkg: String) {
         if (pkg.isBlank() || PlanSchema.isBlockedPackage(pkg)) return
@@ -328,6 +384,12 @@ class PlanStateMachine(
             return
         }
         val step = plan.steps[stepIndex]
+        if (step.risk == PlanRisk.BLOCKED) {
+            disarm()
+            env.onAuditStep(step.op.wire, step.appHint, "blocked", 0L)
+            finish(if (completedSteps.isNotEmpty()) PlanState.PARTIAL else PlanState.PAUSED_ERROR, "خطوة محظورة لأمانك")
+            return
+        }
 
         // Never re-execute an already-succeeded irreversible step!
         if (step.id in irreversibleSucceeded || step.id in completedSteps) {
@@ -344,21 +406,22 @@ class PlanStateMachine(
 
         // JIT security gate before sensitive steps when enabled
         if (step.risk == PlanRisk.SENSITIVE && approvalMode == ApprovalMode.JUST_IN_TIME && !bypassJitGate) {
-            val ticket = PlanTicket(plan.planId, step.id, env.nowMs())
+            val ticket = PlanTicket(plan.planId, step.id, env.nowMs(), PlanSchema.planHash(plan))
             activeTicket = ticket
-            env.onAudit("plan_jit_wait", "op=${step.op.wire}")
-            transition(PlanState.AWAITING_APPROVAL, "تأكيد قبل ${stepLabel(step)}")
+            env.onAuditStep(step.op.wire, step.appHint, "awaiting_approval", 0L)
+            transition(PlanState.AWAITING_APPROVAL, "تأكيد قبل:\n1. ${stepLabel(step)}")
             return
         }
 
         // Upfront batch requires valid prior approval for sensitive steps
         if (step.risk == PlanRisk.SENSITIVE && approvalMode == ApprovalMode.UPFRONT_BATCH && !approvedUpfront) {
-            val ticket = PlanTicket(plan.planId, "*", env.nowMs())
+            val ticket = PlanTicket(plan.planId, "*", env.nowMs(), PlanSchema.planHash(plan))
             activeTicket = ticket
             transition(PlanState.AWAITING_APPROVAL, "موافقة مطلوبة قبل ${stepLabel(step)}")
             return
         }
 
+        stepStartedAtMs = env.nowMs()
         transition(PlanState.EXECUTING, stepLabel(step))
 
         // Resolve target app dynamically if needed
@@ -366,7 +429,7 @@ class PlanStateMachine(
             when (val m = env.resolveApp(step.appHint)) {
                 is AppMatch.Exact -> m.app.pkg
                 is AppMatch.Blocked -> {
-                    env.onAudit("plan_blocked", "reason=${m.reason}")
+                    env.onAuditStep(step.op.wire, step.appHint, "blocked", elapsedStepMs())
                     finish(if (completedSteps.isNotEmpty()) PlanState.PARTIAL else PlanState.PAUSED_ERROR, "التطبيق محظور لأمانك")
                     return
                 }
@@ -388,6 +451,7 @@ class PlanStateMachine(
 
         // Double-check blocklist on resolved package
         if (resolvedPkg.isNotEmpty() && PlanSchema.isBlockedPackage(resolvedPkg)) {
+            env.onAuditStep(step.op.wire, resolvedPkg, "blocked", elapsedStepMs())
             finish(if (completedSteps.isNotEmpty()) PlanState.PARTIAL else PlanState.PAUSED_ERROR, "التطبيق محظور")
             return
         }
@@ -436,6 +500,10 @@ class PlanStateMachine(
         }
 
         // 1. Try Intent / Deep Link recipe first
+        if (step.risk != PlanRisk.SAFE && !env.isUnlocked()) {
+            cancel("اتقفل الجهاز قبل تنفيذ خطوة غير آمنة")
+            return
+        }
         when (val outcome = env.executeRecipe(step, resolvedPkg, localPhone, localEmail)) {
             is RecipeOutcome.Completed -> {
                 onStepSucceeded(step, outcome.message)
@@ -476,6 +544,10 @@ class PlanStateMachine(
             return
         }
         if (targetPkg.isNotEmpty()) arm(targetPkg)
+        if (step.risk != PlanRisk.SAFE && !env.isUnlocked()) {
+            cancel("اتقفل الجهاز قبل تنفيذ خطوة غير آمنة")
+            return
+        }
         when (val uiRes = env.performUiStep(step, targetPkg, currentLocalPerson)) {
             is UiExecResult.Ok -> {
                 if (step.expect.type != ExpectType.NONE) {
@@ -502,7 +574,8 @@ class PlanStateMachine(
             irreversibleSucceeded.add(step.id)
         }
         retriesForStep = 0
-        env.onAudit("plan_step_ok", "op=${step.op.wire}")
+        env.onAuditStep(step.op.wire, currentResolvedPkg, "ok", elapsedStepMs())
+        stepStartedAtMs = 0L
         stepIndex++
         if (stepIndex >= (activePlan?.steps?.size ?: 0)) {
             disarm()
@@ -565,6 +638,10 @@ class PlanStateMachine(
                             return
                         }
                         StepActionType.TAP, StepActionType.TYPE, StepActionType.SCROLL, StepActionType.BACK -> {
+                            if (!env.isUnlocked()) {
+                                cancel("اتقفل الجهاز أثناء الاسترجاع")
+                                return
+                            }
                             val exec = env.performRecoveryAction(action, currentResolvedPkg)
                             if (exec is UiExecResult.Ok) {
                                 enterWait(step)
@@ -577,16 +654,24 @@ class PlanStateMachine(
         }
 
         disarm()
-        env.onAudit("plan_step_fail", "op=${step.op.wire} reason=$reason")
+        env.onAuditStep(step.op.wire, currentResolvedPkg, reason, elapsedStepMs())
+        stepStartedAtMs = 0L
         val finalState = if (completedSteps.isNotEmpty()) PlanState.PARTIAL else PlanState.PAUSED_ERROR
         finish(finalState, "وقفت عند ${stepLabel(step)} ($reason)")
     }
 
     private fun isSafeRecoveryAction(action: StepAction, snap: UiSnapshot): Boolean {
-        val validIds = snap.nodes.map { it.nodeId }.toSet()
+        val nodeById = snap.nodes.associateBy { it.nodeId }
         return when (action.action) {
-            StepActionType.TAP, StepActionType.TYPE -> action.nodeId in validIds
-            StepActionType.SCROLL -> action.nodeId.isEmpty() || action.nodeId in validIds
+            StepActionType.TAP -> action.nodeId in nodeById
+            StepActionType.TYPE -> {
+                val target = nodeById[action.nodeId] ?: return false
+                target.editable && !target.password &&
+                    action.text.isNotBlank() &&
+                    !UiLookup.hasSensitiveOrBidi(action.text) &&
+                    !PlanSchema.hasBlockedContent(action.text)
+            }
+            StepActionType.SCROLL -> action.nodeId.isEmpty() || action.nodeId in nodeById
             StepActionType.BACK, StepActionType.DONE, StepActionType.ASK_USER -> action.nodeId.isEmpty()
         }
     }
@@ -603,7 +688,7 @@ class PlanStateMachine(
         activeTicket = null
         state = next
         lastMessage = message
-        env.onAudit("plan_end", "state=${next.name} ok=${completedSteps.size}/${activePlan?.steps?.size ?: 0}")
+        env.onAuditStep("plan_end", currentResolvedPkg, next.name.lowercase(), elapsedStepMs())
         env.onStatus(currentStatus())
     }
 
@@ -634,9 +719,13 @@ class PlanStateMachine(
 }
 
 object PlanRunner {
+    const val ACTION_CANCEL_PLAN = "app.vee.ACTION_CANCEL_PLAN"
+    const val PLAN_NOTIFICATION_ID = 41
+    const val PLAN_NOTIFICATION_CHANNEL = "plan"
+
     private val main = Handler(Looper.getMainLooper())
     private val cancelRx = Regex(
-        """^(?:وقفي|وقف|خلاص|الغي|إلغاء|الغاء|ستوب|stop|cancel)(?:\s+(?:الخطة|الخطه|التنفيذ|plan))?$""",
+        """^(?:يا\s+(?:في|ڤي|vee)\s+)?(?:وقفي|وقف|اوقفي|اوقف|خلاص|الغي|إلغاء|الغاء|ستوب|stop|cancel)(?:\s+(?:يا\s+(?:في|ڤي|vee)|الخطة|الخطه|التنفيذ|plan))?$""",
         RegexOption.IGNORE_CASE
     )
 
@@ -644,6 +733,13 @@ object PlanRunner {
     private var appContext: Context? = null
     @Volatile
     private var machine: PlanStateMachine? = null
+    @Volatile
+    private var activeCommandId: String = ""
+
+    fun isDeviceUnlocked(context: Context): Boolean {
+        val km = context.getSystemService(KeyguardManager::class.java) ?: return false
+        return !km.isDeviceLocked && !km.isKeyguardLocked
+    }
 
     fun isVoiceCancel(text: String): Boolean {
         val norm = Normalizer.normalize(text).trim()
@@ -657,13 +753,15 @@ object PlanRunner {
     fun start(
         context: Context,
         plan: StructuredPlan,
-        approvalMode: ApprovalMode = ApprovalMode.UPFRONT_BATCH
+        approvalMode: ApprovalMode = ApprovalMode.UPFRONT_BATCH,
+        commandId: String = ""
     ) {
         val ctx = context.applicationContext
         appContext = ctx
+        activeCommandId = commandId.ifBlank { plan.planId }
         val env = object : PlanEnvironment {
             override fun nowMs(): Long = SystemClock.elapsedRealtime()
-            override fun isUnlocked(): Boolean = TaskClock.unlocked(ctx)
+            override fun isUnlocked(): Boolean = isDeviceUnlocked(ctx)
             override fun resolveApp(hint: String): AppMatch = ctx.resolveApp(hint)
             override fun resolveContactLocal(query: String): List<Person> =
                 runCatching { ctx.searchPeople(query) }.getOrDefault(emptyList())
@@ -767,7 +865,7 @@ object PlanRunner {
             }
 
             override fun requestPlanStep(step: PlanStep, goal: String, snapshot: UiSnapshot): StepActionReply =
-                Cloud.requestPlanStep(ctx, step, goal, snapshot, TaskClock.unlocked(ctx))
+                Cloud.requestPlanStep(ctx, step, goal, snapshot, isDeviceUnlocked(ctx), activeCommandId)
 
             override fun onArmPackage(pkg: String) {
                 // Strict gate is read via PlanRunner.armedPackage() inside ChatAccess.onAccessibilityEvent()
@@ -778,9 +876,11 @@ object PlanRunner {
             }
 
             override fun onAudit(kind: String, status: String) {
-                // Never log message bodies, phone numbers, or emails
-                val sanitized = status.replace(Regex("""\d{6,}"""), "***").take(120)
-                ctx.recordAction(kind, sanitized)
+                ctx.recordAction(op = kind, pkg = "", result = status, durationMs = 0L)
+            }
+
+            override fun onAuditStep(op: String, pkg: String, result: String, durationMs: Long) {
+                ctx.recordAction(op = op, pkg = pkg, result = result, durationMs = durationMs)
             }
 
             override fun onStatus(status: PlanStatus) {
@@ -805,7 +905,9 @@ object PlanRunner {
     }
 
     fun cancel(reason: String = "المستخدم وقف الخطة") {
+        main.removeCallbacksAndMessages(null)
         machine?.cancel(reason)
+        activeCommandId = ""
         ChatAccess.disarmAll()
         appContext?.let { ctx -> main.post { PlanHud.hide(ctx) } }
     }
