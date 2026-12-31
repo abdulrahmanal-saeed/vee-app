@@ -365,7 +365,7 @@ class Main:ComponentActivity(){
                     update={ it.recolor(tone.toArgb()); it.orbit=studio; if(!studio) it.show(expression) })
             }
             if(page=="faces"){
-                VeeStudio(vee,ink,glass)
+                VeeStudio(vee,ink,glass,tone.toArgb(),choose)
             } else if(page=="settings"){
                 Column(Modifier.fillMaxWidth().background(glass,RoundedCornerShape(26.dp)).padding(20.dp)){
                     Palette(tone,choose)

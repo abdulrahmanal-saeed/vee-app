@@ -34,12 +34,17 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
     }
     /** Studio mode: drag to turn around her, pinch to zoom, double tap to face her again. */
     var orbit=false
-        set(value){ if(field && !value) front(); field=value }
+        set(value){ if(field && !value) front(); val was=field; field=value; if(was!=value) sensorsFor(windowVisibility==VISIBLE) }
     private val cam=VeeCamera()
     @Volatile private var lookX=0f
     @Volatile private var lookY=0f
     @Volatile private var lookChanged=true
-    private val lookListener={ lookChanged=true }
+    private val lookListener={ lookChanged=true; sensorsFor(windowVisibility==VISIBLE) }
+    /** Tilt to move her a little; shake to wake her (or make her dizzy if she is awake). */
+    private val motion=VeeMotion(context){ play(if(director.sleepy) "WakeUp" else "Dizzy") }
+    private fun sensorsFor(shown:Boolean){
+        if(shown && loop!=null) motion.start(VeeLook.tilt && !orbit) else motion.stop()
+    }
 
     init {
         contentDescription="Vee"
@@ -58,7 +63,7 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
 
     override fun onAttachedToWindow(){ super.onAttachedToWindow(); VeeLook.listen(lookListener) }
     override fun onDetachedFromWindow(){ VeeLook.unlisten(lookListener); super.onDetachedFromWindow() }
-    override fun onWindowVisibilityChanged(v:Int){ super.onWindowVisibilityChanged(v); loop?.visible=v==VISIBLE }
+    override fun onWindowVisibilityChanged(v:Int){ super.onWindowVisibilityChanged(v); loop?.visible=v==VISIBLE; sensorsFor(v==VISIBLE) }
 
     override fun onSurfaceTextureAvailable(s:SurfaceTexture,w:Int,h:Int){
         var sx=0f; var sy=0f; var hadFx=false
@@ -68,6 +73,10 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
             // eyes follow the finger in the studio when no gesture is playing
             sx+=(lookX-sx)*.08f; sy+=(lookY-sy)*.08f
             if(!director.animating){ p.lookX+=sx*.6f; p.lookY+=sy*.4f }
+            p.weatherAt(VeeLook.weather.ifEmpty { null },now/1000f,accent)
+            if(director.listening) p.voice(VeeSignals.voice(now))
+            // gyro parallax: she drifts with the tilt and the rings turn the other way
+            p.x+=motion.tx*24; p.y+=motion.ty*16; p.ringTilt-=motion.tx*8
             if(lookChanged){ lookChanged=false; scene.look(accent,VeeLook.ear) }
             cam.w=vw; cam.h=vh
             val f=scene.draw(p,accent,VeeLook.worn,cam,now/1000f)
@@ -75,10 +84,13 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
             if(fx || hadFx){ frame=FxFrame(p,f[0],f[1],f[2]); fxLayer.postInvalidateOnAnimation() }
             hadFx=fx
         }.also { it.visible=windowVisibility==VISIBLE; it.start() }
+        sensorsFor(windowVisibility==VISIBLE)
     }
     override fun onSurfaceTextureSizeChanged(s:SurfaceTexture,w:Int,h:Int){ loop?.resize(w,h) }
-    override fun onSurfaceTextureDestroyed(s:SurfaceTexture):Boolean { loop?.finish(); loop=null; return true }
+    override fun onSurfaceTextureDestroyed(s:SurfaceTexture):Boolean { motion.stop(); loop?.finish(); loop=null; return true }
     override fun onSurfaceTextureUpdated(s:SurfaceTexture){}
+    /** Wear a ready look: the studio shows its face until another expression is picked. */
+    fun lookFace(pose:VeePose.()->Unit){ director.express("Idle",SystemClock.uptimeMillis(),pose); hop() }
 
     // ------------------------------------------------------------------ touch (studio only)
     private var lastX=0f; private var lastY=0f; private var lastTap=0L; private var pinch=0f
@@ -323,6 +335,7 @@ internal class VeeScene(val context:Context){
         shellMat.color=linear(VeeColor.mix(accent,VeeColor.WHITE,.55f))
         slotMat.color=linear(VeeColor.mix(accent,VeeColor.WHITE,.75f))
         earMats[ear]?.let { m -> earDraws.forEach { it.mat=m } }
+        for((m,f) in accentMats) m.color=linear(f(accent))
         faceKey=null
     }
 
@@ -363,18 +376,43 @@ internal class VeeScene(val context:Context){
     private fun Node.rot(x:Float,y:Float,z:Float):Node { r=Quat.euler(x,y,z); return this }
     private fun Node.scaled(x:Float,y:Float,z:Float):Node { s[0]=x;s[1]=y;s[2]=z; return this }
 
+    private fun cotton(base:Int,lineColor:Int)=canvasTexture(64){ c ->
+        c.drawColor(base)
+        val p=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=lineColor; strokeWidth=1.5f; alpha=128 }
+        for(k in 0 until 4){ val o=k*16f; c.drawLine(0f,o+8,64f,o+8,p); c.drawLine(o+8,0f,o+8,64f,p) }
+        val dot=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.WHITE; alpha=90 }
+        for(y in 0 until 4) for(x in 0 until 4) c.drawCircle(x*16+4f,y*16+4f,1.5f,dot)
+    }
+    /** A thin rod from a to b (head or body space). */
+    private fun rod(a:FloatArray,b:FloatArray,r:Float,mat:Mat):Node {
+        val d=V3.sub(b,a); val len=sqrt(V3.dot(d,d))
+        return part(Shapes.cylinder(r,r,len,10),mat).also { n ->
+            n.r=Quat.between(floatArrayOf(0f,1f,0f),V3.norm(d))
+            n.at((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2)
+        }
+    }
+    private val accentMats=ArrayList<Pair<Mat,(Int)->Int>>()
+    private fun accentMat(rough:Float,colour:(Int)->Int)=Mat(floatArrayOf(1f,1f,1f,1f),rough=rough).also { accentMats+=it to colour }
+    private var balloon:Node?=null
+
     private fun buildWardrobe(){
         val pi=PI.toFloat()
-        fun item(id:String,g:Node){ g.visible=false; head.add(g); wardrobe[id]=g }
+        val white=floatArrayOf(1f,1f,1f,1f)
+        fun item(id:String,g:Node){
+            g.visible=false
+            (if(VeeLook.item(id)?.slot in listOf("body","charm")) body else head).add(g)
+            wardrobe[id]=g
+        }
+        // ---- head (same sizes as the 3D page for the pieces it had)
         Node("beanie").also { g ->
-            g.add(part(Shapes.sphere(1.045f,48,24,0f,2*pi,0f,.93f),Mat(floatArrayOf(1f,1f,1f,1f),rough=.95f,tex=knit(0xFFE9A23B.toInt(),0xFFC9822A.toInt()),uvScale=floatArrayOf(10f,4f))))
-            g.add(part(Shapes.torus(1.045f*sin(.93f),.085f,16,64),Mat(floatArrayOf(1f,1f,1f,1f),tex=knit(0xFFC9822A.toInt(),0xFFA86A1E.toInt()),uvScale=floatArrayOf(10f,4f)))
+            g.add(part(Shapes.sphere(1.045f,48,24,0f,2*pi,0f,.93f),Mat(white.copyOf(),rough=.95f,tex=knit(0xFFE9A23B.toInt(),0xFFC9822A.toInt()),uvScale=floatArrayOf(10f,4f))))
+            g.add(part(Shapes.torus(1.045f*sin(.93f),.085f,16,64),Mat(white.copyOf(),tex=knit(0xFFC9822A.toInt(),0xFFA86A1E.toInt()),uvScale=floatArrayOf(10f,4f)))
                 .rot(pi/2,0f,0f).at(0f,1.045f*cos(.93f),0f))
             g.add(part(Shapes.sphere(.17f,24,16),std(0xFFFFF7EA.toInt())).at(0f,1.1f,0f))
             item("beanie",g)
         }
         Node("partyhat").also { g ->
-            g.add(part(Shapes.cone(.3f,.75f,40),Mat(floatArrayOf(1f,1f,1f,1f),rough=.6f,tex=stripes(0xFFFFB84D.toInt(),0xFF8C7BD6.toInt(),8,false))).at(0f,.375f,0f))
+            g.add(part(Shapes.cone(.3f,.75f,40),Mat(white.copyOf(),rough=.6f,tex=stripes(0xFFFFB84D.toInt(),0xFF8C7BD6.toInt(),8,false))).at(0f,.375f,0f))
             g.add(part(Shapes.sphere(.08f,16,12),std(0xFFFF6FA8.toInt(),.8f)).at(0f,.78f,0f))
             item("partyhat",g.at(.12f,.92f,.05f).rot(0f,0f,-.22f))
         }
@@ -394,6 +432,58 @@ internal class VeeScene(val context:Context){
             g.add(part(Shapes.sphere(.14f,20,14),std(0xFFE7E1FA.toInt())).at(1.05f*sin(.75f),1.05f*cos(.75f),0f))
             item("nightcap",g.at(0f,.77f,0f))
         }
+        Node("grad").also { g -> // graduation cap: skull cap, square board, gold button and tassel
+            g.add(part(Shapes.cylinder(.56f,.62f,.26f,40),std(0xFF23203A.toInt(),.8f)).at(0f,.86f,0f))
+            g.add(part(Shapes.box(1.02f,.05f,1.02f),std(0xFF2D2A48.toInt(),.7f)).at(0f,1.01f,0f).rot(0f,pi/4,0f))
+            val gold=std(0xFFF2C14E.toInt(),.35f,1f)
+            g.add(part(Shapes.sphere(.045f,12,8),gold).at(0f,1.045f,0f))
+            g.add(rod(floatArrayOf(0f,1.045f,0f),floatArrayOf(.7f,1.03f,0f),.012f,gold))
+            g.add(rod(floatArrayOf(.7f,1.03f,0f),floatArrayOf(.72f,.8f,.02f),.012f,gold))
+            g.add(part(Shapes.cone(.055f,.16f,12),gold).at(.72f,.72f,.02f))
+            item("grad",g.rot(.08f,0f,0f))
+        }
+        Node("cap").also { g -> // sun cap in the shell's colour, darker brim
+            g.add(part(Shapes.sphere(1.04f,48,20,0f,2*pi,0f,.95f),accentMat(.7f){ VeeColor.mix(it,VeeColor.WHITE,.15f) }))
+            g.add(part(Shapes.cylinder(.62f,.62f,.035f,40),accentMat(.7f){ VeeColor.mix(it,VeeColor.BLACK,.25f) })
+                .scaled(1f,1f,.72f).at(0f,.6f,.78f).rot(-.18f,0f,0f))
+            g.add(part(Shapes.sphere(.06f,12,8),accentMat(.7f){ VeeColor.mix(it,VeeColor.BLACK,.25f) }).at(0f,1.04f,0f))
+            item("cap",g)
+        }
+        Node("headset").also { g -> // call headset: thin band, small cups, mic boom with a green light
+            val dark=std(0xFF2B2840.toInt(),.4f,.3f)
+            g.add(part(Shapes.torus(1.1f,.045f,12,64,pi),dark))
+            for(sd in listOf(-1f,1f)) g.add(part(Shapes.cylinder(.2f,.2f,.12f,32),dark).rot(0f,0f,pi/2).at(sd*1.06f,0f,0f))
+            val a=floatArrayOf(1.08f,-.12f,.08f); val m=floatArrayOf(.95f,-.55f,.55f); val e=floatArrayOf(.38f,-.66f,.86f)
+            g.add(rod(a,m,.022f,dark)); g.add(rod(m,e,.022f,dark))
+            g.add(part(Shapes.sphere(.07f,16,10),dark).scaled(1.4f,.9f,.9f).at(e[0],e[1],e[2]))
+            g.add(part(Shapes.sphere(.022f,8,6),Mat(srgb(0xFF7CF5C8.toInt()),unlit=true)).at(e[0]-.06f,e[1]+.02f,e[2]+.05f))
+            item("headset",g)
+        }
+        Node("hoodie").also { g -> // soft cotton hood around her head, open at the face, with drawstrings
+            val cloth=Mat(white.copyOf(),rough=1f,tex=cotton(0xFFE6DAC6.toInt(),0xFFC9B89C.toInt()),uvScale=floatArrayOf(12f,6f))
+            g.add(part(Shapes.sphere(1.17f,48,28,pi/2+.95f,2*pi-1.9f,0f,2.25f),cloth))
+            val cord=std(0xFFC9B89C.toInt())
+            for(sd in listOf(-1f,1f)){
+                g.add(rod(floatArrayOf(sd*.5f,-.62f,.86f),floatArrayOf(sd*.47f,-1.12f,.8f),.022f,cord))
+                g.add(part(Shapes.sphere(.04f,10,8),std(0xFFE2B652.toInt(),.4f,1f)).at(sd*.47f,-1.14f,.8f))
+            }
+            item("hoodie",g)
+        }
+        Node("flowercrown").also { g -> // little flowers on a green band around the top
+            g.add(part(Shapes.torus(.66f,.025f,8,48),std(0xFF6BBF8A.toInt(),.8f)).rot(pi/2,0f,0f))
+            val cols=listOf(0xFFFF8FB8,0xFFFFD166,0xFFFFFFFF,0xFFC3A6FF).map { it.toInt() }
+            for(i in 0 until 9){
+                val a=i/9f*pi*2+pi/2
+                val f=Node("flower").at(.66f*cos(a),.03f,.66f*sin(a))
+                f.r=Quat.between(floatArrayOf(0f,0f,1f),V3.norm(floatArrayOf(cos(a),.9f,sin(a))))
+                val petal=std(cols[i%cols.size],.7f)
+                for(k in 0 until 5){ val b=k*2*pi/5; f.add(part(Shapes.sphere(.055f,10,8),petal).scaled(1f,1f,.5f).at(.06f*cos(b),.06f*sin(b),0f)) }
+                f.add(part(Shapes.sphere(.04f,10,8),std(0xFFF4A259.toInt(),.6f)).at(0f,0f,.02f))
+                g.add(f)
+            }
+            item("flowercrown",g.at(0f,.78f,0f))
+        }
+        // ---- ears
         Node("headphones").also { g ->
             val dark=std(0xFF2B2840.toInt(),.35f,.3f)
             g.add(part(Shapes.torus(1.1f,.06f,16,64,pi),dark))
@@ -411,10 +501,57 @@ internal class VeeScene(val context:Context){
             for(s in listOf(-1f,1f)) g.add(part(Shapes.sphere(.33f,32,20),std(0xFFFFF4F8.toInt())).scaled(.6f,1f,.95f).at(s*1.06f,0f,0f))
             item("earmuffs",g)
         }
+        // ---- body (rides the body, so it stays put when she turns her head)
         Node("scarf").also { g ->
-            g.add(part(Shapes.torus(.86f,.12f,20,72),Mat(floatArrayOf(1f,1f,1f,1f),rough=.9f,tex=stripes(0xFFD9534F.toInt(),0xFFF7E3C4.toInt(),14,true))).rot(pi/2,0f,0f))
+            g.add(part(Shapes.torus(.86f,.12f,20,72),Mat(white.copyOf(),rough=.9f,tex=stripes(0xFFD9534F.toInt(),0xFFF7E3C4.toInt(),14,true))).rot(pi/2,0f,0f))
             g.add(part(Shapes.box(.22f,.58f,.06f),std(0xFFC64541.toInt(),.9f)).at(.38f,-.32f,.8f).rot(-.35f,0f,.18f))
             item("scarf",g.at(0f,-.55f,0f))
+        }
+        Node("bowtie").also { g -> // at the neck, facing front-down
+            val pink=std(0xFFD94F70.toInt(),.5f)
+            g.add(part(Shapes.cone(.12f,.26f,24),pink).rot(0f,0f,pi/2).at(.15f,0f,0f).scaled(1f,1f,.45f))
+            g.add(part(Shapes.cone(.12f,.26f,24),pink).rot(0f,0f,-pi/2).at(-.15f,0f,0f).scaled(1f,1f,.45f))
+            g.add(part(Shapes.sphere(.065f,14,10),std(0xFFB83B5C.toInt(),.5f)).scaled(1f,1.2f,.8f))
+            item("bowtie",g.at(0f,-.76f,.68f).rot(.84f,0f,0f))
+        }
+        Node("suit").also { g -> // navy jacket over the lower shell, white shirt, red tie, gold button
+            g.add(part(Shapes.sphere(1.022f,48,14,0f,2*pi,2.25f,pi-2.25f),std(0xFF2E3555.toInt(),.6f)))
+            g.add(part(Shapes.sphere(1.03f,16,8,pi/2-.26f,.52f,2.25f,.5f),std(0xFFF7F6FB.toInt(),.8f)))
+            g.add(part(Shapes.box(.07f,.28f,.02f),std(0xFFC64541.toInt(),.6f)).at(0f,-.78f,.65f).rot(.9f,0f,0f))
+            g.add(part(Shapes.sphere(.035f,10,8),std(0xFFE9C46A.toInt(),.3f,1f)).at(.3f,-.86f,.46f))
+            item("suit",g)
+        }
+        Node("cape").also { g -> // cloak behind her in the shell's colour, gold hem and clasp
+            g.add(part(Shapes.cylinder(.88f,1.45f,1.25f,40,open=true,thetaStart=pi/2,thetaLen=pi),accentMat(.8f){ VeeColor.mix(it,0xFF140F2E.toInt(),.55f) }).at(0f,-.78f,-.05f))
+            val gold=std(0xFFF2C14E.toInt(),.3f,1f)
+            g.add(part(Shapes.torus(1.45f,.03f,8,48,pi),gold).rot(-pi/2,0f,0f).at(0f,-1.4f,-.05f))
+            g.add(part(Shapes.torus(.9f,.03f,8,64),gold).rot(pi/2,0f,0f).at(0f,-.43f,0f))
+            g.add(part(Shapes.sphere(.075f,14,10),gold).at(0f,-.5f,.8f))
+            item("cape",g)
+        }
+        // ---- charms (hang beside her, on the body)
+        Node("lantern").also { g -> // Ramadan lantern hanging from the right side of the ring
+            val gold=std(0xFFF2C14E.toInt(),.35f,1f); val dark=std(0xFFC9962B.toInt(),.4f,1f)
+            g.add(rod(floatArrayOf(0f,.2f,0f),floatArrayOf(0f,0f,0f),.01f,gold))
+            g.add(part(Shapes.cone(.13f,.1f,6),dark).at(0f,-.05f,0f))
+            g.add(part(Shapes.cylinder(.13f,.1f,.26f,6,open=true),gold).at(0f,-.23f,0f))
+            g.add(part(Shapes.sphere(.075f,12,8),Mat(srgb(0xFFFFF1B8.toInt()),unlit=true)).at(0f,-.23f,0f))
+            g.add(part(Shapes.cone(.1f,.08f,6),dark).rot(pi,0f,0f).at(0f,-.4f,0f))
+            item("lantern",g.at(1.32f,-.3f,.1f))
+        }
+        Node("umbrella").also { g -> // blue umbrella held up on the right
+            g.add(part(Shapes.sphere(.58f,32,12,0f,2*pi,0f,1.05f),std(0xFF5BC0EB.toInt(),.5f)).scaled(1f,.62f,1f))
+            val dark=std(0xFF2B2840.toInt(),.4f)
+            g.add(rod(floatArrayOf(0f,.4f,0f),floatArrayOf(0f,-1.05f,0f),.018f,dark))
+            g.add(part(Shapes.torus(.07f,.018f,8,24,pi),dark).rot(0f,0f,pi).at(-.07f,-1.05f,0f))
+            item("umbrella",g.at(1.25f,1.05f,0f).rot(0f,0f,-.2f))
+        }
+        Node("balloon").also { g -> // pink balloon on a string, swaying a little
+            g.add(rod(floatArrayOf(0f,-.75f,0f),floatArrayOf(0f,0f,0f),.006f,std(0xFF8A84A8.toInt())))
+            g.add(part(Shapes.sphere(.24f,24,18),std(0xFFFF6FA8.toInt(),.25f)).scaled(1f,1.2f,1f).at(0f,.29f,0f))
+            g.add(part(Shapes.cone(.03f,.05f,8),std(0xFFE0558F.toInt(),.3f)).at(0f,.02f,0f))
+            balloon=g
+            item("balloon",g.at(1.3f,.45f,0f))
         }
     }
 
@@ -441,6 +578,7 @@ internal class VeeScene(val context:Context){
         // wardrobe: what she wears, plus what a gesture or expression asks for (glasses while searching, nightcap when sleepy)
         val want=p.acc.toSet()
         for((id,n) in wardrobe){ val it=VeeLook.item(id); n.visible=(it!=null && worn[it.slot]==id) || id in want }
+        balloon?.let { if(it.visible) it.r=Quat.axis(0f,0f,1f,.12f*sin(sec*1.3f)) }
         if(wardrobe["headphones"]?.visible==true){
             val b=1+.08f*(if(p.beat>0) p.beat else abs(cos(sec*pi*1.7f)).pow(8))
             headphoneCups.forEach { it.s.fill(b) }

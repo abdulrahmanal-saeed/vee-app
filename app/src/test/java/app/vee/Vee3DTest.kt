@@ -131,4 +131,35 @@ class Vee3DTest {
         assertEquals(VeeColor.mix(VeeColor.ACCENT,VeeColor.WHITE,.55f),0xFFB8B0DB.toInt())
         assertTrue(abs(VeeRig.gestureAt("Dance",.0f).beat-1f)<1e-4f)
     }
+
+    @Test fun wardrobeHasEveryPieceAndLook(){
+        assertEquals(21,VeeLook.ITEMS.size)
+        assertEquals(listOf("head","ears","face","body","charm"),VeeLook.SLOTS.map { it.first })
+        assertEquals(VeeLook.ITEMS.size,VeeLook.ITEMS.map { it.id }.toSet().size)
+        assertEquals(13,VeeLook.LOOKS.size)
+        for(l in VeeLook.LOOKS){
+            assertTrue(l.id,l.items.all { VeeLook.item(it)!=null })
+            // one piece per slot in every look
+            assertEquals(l.id,l.items.size,VeeLook.wornOf(l).size)
+        }
+        assertEquals("copper",VeeLook.look("cozy")!!.ear)
+        assertEquals("sleep",VeeLook.autoLook(3,5,10,2).id)
+        assertEquals("party",VeeLook.autoLook(20,12,31,3).id)
+        assertEquals("winter",VeeLook.autoLook(12,1,15,3).id)
+        assertEquals("summer",VeeLook.autoLook(12,7,15,6).id)
+        assertEquals("meeting",VeeLook.autoLook(10,4,15,2).id)
+        assertEquals("spring",VeeLook.autoLook(20,4,15,2).id)
+    }
+
+    @Test fun weatherAndVoiceChangeTheRings(){
+        val sun=VeeRig.held("Idle",1f).apply { weatherAt("sun",1f,VeeColor.ACCENT) }
+        assertEquals(0xFFFFD98A.toInt(),sun.ringColor); assertTrue(sun.fx.particles)
+        val charging=VeeRig.held("Charging",1f).apply { weatherAt("rain",1f,VeeColor.ACCENT) }
+        assertEquals(0xFF7CF5C8.toInt(),charging.ringColor) // charging keeps its own green
+        val loud=VeeRig.held("Listening",1f).apply { voice(.8f) }
+        assertEquals("open",loud.mouth); assertTrue(loud.ringScale>1f)
+        val quiet=VeeRig.held("Listening",1f).apply { voice(0f) }
+        assertEquals("small",quiet.mouth)
+        assertTrue("glasses" in VeeDirector().apply { act(Mood.Thinking,0) }.pose(100).acc)
+    }
 }

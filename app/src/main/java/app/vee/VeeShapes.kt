@@ -52,13 +52,13 @@ internal object Shapes {
         return b.build()
     }
 
-    fun cylinder(top:Float,bottom:Float,h:Float,radial:Int,open:Boolean=false):Shape {
+    fun cylinder(top:Float,bottom:Float,h:Float,radial:Int,open:Boolean=false,thetaStart:Float=0f,thetaLen:Float=(2*PI).toFloat()):Shape {
         val b=B(); val half=h/2; val slope=(bottom-top)/h
         val rows=Array(2){ IntArray(radial+1) }
         for(y in 0..1){
             val v=y.toFloat(); val r=v*(bottom-top)+top
             for(x in 0..radial){
-                val u=x.toFloat()/radial; val th=u*(2*PI).toFloat()
+                val u=x.toFloat()/radial; val th=thetaStart+u*thetaLen
                 val st=sin(th); val ct=cos(th); val l=sqrt(st*st+slope*slope+ct*ct)
                 rows[y][x]=b.v(r*st,-v*h+half,r*ct,st/l,slope/l,ct/l,u,1-v)
             }
@@ -74,7 +74,7 @@ internal object Shapes {
                 val sign=if(top1) 1f else -1f
                 val centre=IntArray(radial){ b.v(0f,half*sign,0f,0f,sign,0f,.5f,.5f) }
                 val ring=IntArray(radial+1){ x ->
-                    val th=x.toFloat()/radial*(2*PI).toFloat()
+                    val th=thetaStart+x.toFloat()/radial*thetaLen
                     b.v(r*sin(th),half*sign,r*cos(th),0f,sign,0f,cos(th)*.5f+.5f,sin(th)*.5f*sign+.5f)
                 }
                 for(x in 0 until radial){

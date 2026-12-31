@@ -43,7 +43,10 @@ class VeeFx {
     var zzz:Float?=null; var hearts:Float?=null; var sparkle:Float?=null; var waves:Float?=null; var wavesPhase=0f
     var check:Float?=null; var notes:Float?=null; var dizzy:Float?=null; var dizzyAmt:Float?=null; var question:Float?=null
     var battery:Float?=null; var batteryColor:Int?=null; var batteryPulse=0f; var dots:Float?=null; var scan:Float?=null; var blush:Float?=null
-    val particles get()=zzz!=null || hearts!=null || (sparkle?:0f)>0f || (waves?:0f)>0f || (check?:0f)>0f || notes!=null || dizzy!=null || (question?:0f)>0f
+    var rain=0f; var sun=0f
+    var weather:String?=null
+    val particles get()=zzz!=null || hearts!=null || (sparkle?:0f)>0f || (waves?:0f)>0f || (check?:0f)>0f || notes!=null || dizzy!=null ||
+        (question?:0f)>0f || weather=="rain" || weather=="sun"
 }
 
 /** One frame of Vee. Defaults match the rig's defaultPose(). */
@@ -58,6 +61,8 @@ class VeePose {
     var glow=1f
     var ringPhase=0f; var ringGlow=1f; var ringColor:Int?=null; var ringTilt=0f; var ringComet=true; var ringScale=1f
     var spin:Float?=null; var eyeSpin=0f; var beat=0f; var screenDim=0f
+    /** sun | rain | cloud | night, or null */
+    var weather:String?=null
     var acc:List<String> = emptyList()
     val fx=VeeFx()
 }
@@ -207,7 +212,7 @@ class VeeAct(val expression:String,val gesture:String?=null,val loop:Boolean=fal
 val Mood.act get()=when(this){
     Mood.Idle -> VeeAct("Idle")
     Mood.Listening -> VeeAct("Listening")
-    Mood.Thinking -> VeeAct("Idle","Waiting",loop=true)
+    Mood.Thinking -> VeeAct("Idle","Waiting",loop=true,extra=listOf("glasses"))
     Mood.Speaking -> VeeAct("Idle",talking=true)
     Mood.Wink -> VeeAct("Wink","Nod")
     Mood.Delight -> VeeAct("Happy","Spin")
@@ -222,6 +227,27 @@ val Mood.act get()=when(this){
 fun VeePose.talk(sec:Float){
     mouth="open"
     mouthOpen=(.18f+.5f*abs(sin(sec*9.1f))*(.6f+.4f*sin(sec*2.3f))).coerceIn(0f,1f)
+}
+
+/** Weather on the rings and around her, as in the behaviours lab: warm glints when sunny, soft drops of light when raining. */
+fun VeePose.weatherAt(w:String?,sec:Float,accent:Int){
+    weather=w; fx.weather=w
+    if(w==null) return
+    fx.rain=sec/1.6f; fx.sun=sec/4f
+    if(ringColor==null) ringColor=when(w){
+        "sun" -> 0xFFFFD98A.toInt()
+        "rain" -> VeeColor.mix(accent,0xFFBFE6FF.toInt(),.75f)
+        "cloud" -> VeeColor.mix(accent,0xFFD9DCE6.toInt(),.7f)
+        else -> VeeColor.mix(accent,0xFF9FA8FF.toInt(),.6f)
+    }
+    if(w=="night") ringGlow*=.75f
+}
+
+/** Live voice ring: while she listens, her mouth and rings follow how loud you speak (0..1). */
+fun VeePose.voice(level:Float){
+    if(level<=.02f) return
+    mouth="open"; mouthOpen=max(mouthOpen,level)
+    ringScale*=1+.08f*level; ringGlow=max(ringGlow,1+.4f*level)
 }
 
 /** Idle glances when nothing else moves her, so she never looks frozen. */

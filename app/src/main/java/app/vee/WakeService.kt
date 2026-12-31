@@ -422,6 +422,7 @@ class WakeService:Service(){
                                 var sum=0.0
                                 for(i in 0 until count)sum+=buffer[i].toDouble()*buffer[i]
                                 val rms=kotlin.math.sqrt(sum/count)
+                                VeeSignals.mic(rms,SystemClock.uptimeMillis())
                                 val talking=turn==Turn.SPEAKING
                                 val threshold=if(talking) maxOf(1150.0,noise*5.0) else maxOf(225.0,noise*2.7)
                                 if(rms>threshold && (!talking || time-becameActive>340)){

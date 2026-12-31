@@ -56,7 +56,9 @@ class VeeWallpaper:WallpaperService(){
         @Volatile private var tapX=0f
         @Volatile private var tapY=0f
         @Volatile private var tapAt=0L
-        private val lookListener={ lookChanged=true }
+        private val lookListener={ lookChanged=true; tiltFor(isVisible) }
+        private val motion by lazy { VeeMotion(this@VeeWallpaper,null) }
+        private fun tiltFor(shown:Boolean){ if(shown && VeeLook.tilt) motion.start(true) else motion.stop() }
 
         override fun onCreate(holder:SurfaceHolder){
             super.onCreate(holder)
@@ -65,7 +67,7 @@ class VeeWallpaper:WallpaperService(){
             VeeLook.listen(lookListener)
             prefs.registerOnSharedPreferenceChangeListener(this)
         }
-        override fun onVisibilityChanged(value:Boolean){ loop?.visible=value }
+        override fun onVisibilityChanged(value:Boolean){ loop?.visible=value; tiltFor(value) }
         override fun onSurfaceChanged(holder:SurfaceHolder,format:Int,width:Int,height:Int){
             backChanged=true
             val l=loop
@@ -105,6 +107,9 @@ class VeeWallpaper:WallpaperService(){
                 // she looks toward a tap for a couple of seconds, and turns a little with the home pages
                 val tap=((2500-(now-tapAt))/2500f).coerceIn(0f,1f)
                 p.lookX+=tapX*.5f*tap; p.lookY+=tapY*.4f*tap
+                p.weatherAt(VeeLook.weather.ifEmpty { null },now/1000f,tone)
+                // gyro parallax, as in the behaviours lab
+                p.x+=motion.tx*24; p.y+=motion.ty*16; p.ringTilt-=motion.tx*8
                 val size=(w*WallpaperArt.VEE_SIZE).roundToInt()
                 cam.w=size; cam.h=size
                 cam.x=(w*WallpaperArt.VEE_X-size/2f).roundToInt()
@@ -115,6 +120,7 @@ class VeeWallpaper:WallpaperService(){
         }
         override fun onDestroy(){
             loop?.finish(); loop=null
+            motion.stop()
             VeeLook.unlisten(lookListener)
             prefs.unregisterOnSharedPreferenceChangeListener(this)
             super.onDestroy()

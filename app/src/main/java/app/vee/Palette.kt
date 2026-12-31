@@ -39,7 +39,7 @@ fun Palette(tone:Color,choose:(Int)->Unit){
                 group.forEach { c ->
                     val name=when(c){
                         themes[0]->"لافندر";themes[1]->"نعناعي";themes[2]->"وردي"
-                        themes[3]->"أزرق";themes[4]->"نحاسي";else->"#"+hex(c)
+                        themes[3]->"أزرق";themes[4]->"نحاسي";themes[5]->"جرافيت";themes[6]->"لؤلؤي";else->"#"+hex(c)
                     }
                     Box(Modifier.weight(1f).height(48.dp),contentAlignment=Alignment.Center){
                         Box(Modifier.sizeIn(maxWidth=48.dp).fillMaxWidth().aspectRatio(1f)
