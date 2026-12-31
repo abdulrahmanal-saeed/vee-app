@@ -19,6 +19,7 @@ import javax.net.ssl.HttpsURLConnection
 data class CloudReply(val text:String,val audio:ByteArray?=null,val generated:Boolean=false,val pcm:java.io.InputStream?=null){
     fun discard(){pcm?.let{Thread{runCatching{it.close()}}.start()};audio?.fill(0)}
 }
+data class StructuredPlanReply(val plan:StructuredPlan?=null,val message:String="")
 object Cloud {
     private const val host="https://vee-personal-bebo-7d92.wayshift.workers.dev"
     private const val alias="vee.device.v1"
@@ -115,4 +116,34 @@ object Cloud {
             }
         }
     } catch(_:Exception){CloudReply("تعذر الاتصال. راجع الشبكة والربط")}
+    fun requestPlan(c:Context,text:String,unlocked:Boolean):StructuredPlanReply=try {
+        if(!enabled(c) || !unlocked)StructuredPlanReply(message="افتح القفل وفعّل الذكاء السحابي الأول")
+        else {
+            val book=c.book()
+            val ctx=PlanSchema.buildContext(text,c.directory(),book,unlocked,c.currentStyle().name)
+            if(ctx==null)StructuredPlanReply(message="الأمر فيه بيانات حساسة ومينفعش يطلع برا الجهاز")
+            else {
+                val base=CloudPlan.create(text,false,SystemClock.elapsedRealtime())
+                if(base==null)StructuredPlanReply(message="الأمر فيه بيانات حساسة ومينفعش يطلع برا الجهاز")
+                else {
+                    val quick=base.tier!=Tier.HARD && c.prefs.getBoolean("fastChat",true)
+                    val tier=if(quick)Tier.NORMAL else base.tier
+                    val r=send("/plan",token(c),PlanSchema.toJson(ctx,UUID.randomUUID().toString(),tier,quick))
+                    when(r.optInt("failure")){
+                        0 -> {
+                            val planObj=r.optJSONObject("plan")
+                            val allowed=ctx.apps.map{it.pkg}.toSet()
+                            when(val checked=planObj?.let{PlanSchema.parse(it.toString(),allowed,book.excluded)}){
+                                is PlanValidation.Valid -> StructuredPlanReply(checked.plan,checked.plan.reply.ifBlank{checked.plan.intent})
+                                else -> StructuredPlanReply(message="الخطة الراجعة مش مطابقة للشروط الأمنية")
+                            }
+                        }
+                        409 -> StructuredPlanReply(message="الميزانية مش كفاية أو الطلب اتنفذ قبل كده")
+                        401,503 -> StructuredPlanReply(message="راجع رمز الربط في إعدادات الذكاء")
+                        else -> StructuredPlanReply(message="تعذر تجهيز خطة الآن. مفيش إعادة إرسال تلقائية")
+                    }
+                }
+            }
+        }
+    } catch(_:Exception){StructuredPlanReply(message="تعذر الاتصال. راجع الشبكة والربط")}
 }

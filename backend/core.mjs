@@ -1,4 +1,5 @@
 // All amounts are integer micro-USD. No model, endpoint or prices come from the phone.
+import {PLAN_SYSTEM, sanitizePlanContext, buildPlanUserPrompt, validatePlan} from './plan.mjs'
 export const catalog = {
   easy: {key:'OPENCODE_API_KEY', account:'zen', model:'deepseek-v4.1-flash', input:0.30, output:1.20,
     url:'https://opencode.ai/inference/openai/v1/chat/completions'},
@@ -11,10 +12,23 @@ const fast={...catalog.normal,model:'gpt-5.4-mini',input:0.75,output:4.50}
 const system='أنتِ Vee مساعدة بيبو. ردي بالمصري بشكل طبيعي ومختصر في ٣ جمل، أو بنفس لغة المستخدم. لا تدّعي تنفيذ إجراءات. لا تطلبي كلمات مرور أو مفاتيح.'
 const bytes=s=>new TextEncoder().encode(s).length
 const maxTokens=512
+const planMaxTokens=640
 export function plan(body,env){
-  if(!body || typeof body.text!=='string' || !body.text.trim() || bytes(body.text)>8000 ||
-    !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(body.id) ||
-    !Object.hasOwn(catalog,body.tier) || body.consent!==true || typeof body.audio!=='boolean') return null
+  if(!body || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(body.id) ||
+    !Object.hasOwn(catalog,body.tier) || body.consent!==true) return null
+  const isPlan=body.mode==='plan'
+  if(isPlan){
+    if(body.audio===true) return null
+    const context=sanitizePlanContext(body)
+    if(!context) return null
+    const quick=body.fast===true && body.tier==='normal'
+    const spec=quick?fast:catalog[body.tier]
+    if(!env[spec.key]) return null
+    const prompt=buildPlanUserPrompt(context)
+    const reserve=Math.ceil((bytes(PLAN_SYSTEM)+bytes(prompt)+512)*spec.input+planMaxTokens*spec.output)
+    return {spec,reserve,quick,chars:0,speech:0,mode:'plan',context,prompt}
+  }
+  if(typeof body.text!=='string' || !body.text.trim() || bytes(body.text)>8000 || typeof body.audio!=='boolean') return null
   const quick=body.fast===true && body.tier==='normal'
   const spec=quick?fast:catalog[body.tier]
   const eleven=body.audio && body.voice==='eleven'
@@ -38,16 +52,21 @@ export async function complete(job,body,env,fetcher=fetch){
   const {spec}=job
   const claude=spec.account==='claude'
   const key=env[spec.key]
-  const messages=[{role:'user',content:body.text}]
+  const isPlan=job.mode==='plan'
+  const activeSystem=isPlan?PLAN_SYSTEM:system
+  const userText=isPlan?job.prompt:body.text
+  const tokens=isPlan?planMaxTokens:maxTokens
+  const messages=[{role:'user',content:userText}]
   const headers=claude?{'x-api-key':key,'anthropic-version':'2023-06-01'}:{Authorization:'Bearer '+key}
-  const data={model:spec.model,messages,max_tokens:maxTokens}
+  const data={model:spec.model,messages,max_tokens:tokens}
   if(job.quick){
     delete data.max_tokens
-    data.max_completion_tokens=240
+    data.max_completion_tokens=isPlan?planMaxTokens:240
     data.reasoning_effort='none'
   }
-  if(claude)data.system=system
-  else messages.unshift({role:'system',content:system})
+  if(claude)data.system=activeSystem
+  else messages.unshift({role:'system',content:activeSystem})
+  if(isPlan && !claude)data.response_format={type:'json_object'}
   if(spec.account==='openai')data.store=false
   const r=await (await post(fetcher,spec.url,headers,data)).json()
   const text=claude?r.content?.find(x=>x.type==='text')?.text:r.choices?.[0]?.message?.content
@@ -56,6 +75,10 @@ export async function complete(job,body,env,fetcher=fetch){
   const output=claude?r.usage?.output_tokens:r.usage?.completion_tokens
   const cost=[input,output].every(x=>Number.isSafeInteger(x)&&x>0)?
     Math.ceil(input*spec.input+output*spec.output):job.reserve
+  if(isPlan){
+    const checked=validatePlan(text,job.context.apps)
+    return {text,audio:null,cost,speech:0,chars:0,stream:null,planResult:checked}
+  }
   let audio=null,speech=0
   if(job.speech && text.length<=600 && cost<=job.reserve){
     speech=15*text.length
@@ -81,4 +104,3 @@ export async function complete(job,body,env,fetcher=fetch){
   }
   return {text,audio,cost,speech,chars,stream}
 }
-

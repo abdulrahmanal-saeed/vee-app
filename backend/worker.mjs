@@ -11,7 +11,7 @@ export default {
     const enc=new TextEncoder()
     const expected=enc.encode('Bearer '+env.DEVICE_TOKEN), data=enc.encode(given)
     if(data.length!==expected.length || !crypto.subtle.timingSafeEqual(data,expected))return fail(401,'auth')
-    if(request.method!=='POST'|| !['/ask','/usage'].includes(path))return fail(404,'route')
+    if(request.method!=='POST'|| !['/ask','/plan','/usage'].includes(path))return fail(404,'route')
     if(+request.headers.get('Content-Length')>55000)return fail(413,'size')
     const ledger=env.LEDGER.getByName('personal')
     if(path==='/usage')return reply(await ledger.summary())
@@ -29,15 +29,20 @@ export default {
       }
       body=JSON.parse(new TextDecoder().decode(buffer.subarray(0,offset)))
     }catch{return fail(400,'input')}
-    const job=plan(body,env)
+    const reqBody=path==='/plan'?{...body,mode:'plan',audio:false}:body
+    const job=plan(reqBody,env)
     if(!job)return fail(400,'config')
     const result=await ledger.reserve(body.id,body.tier,job.reserve,job.speech,job.chars)
     if(result==='silent')job.speech=0
     else if(result==='local')job.chars=0
     else if(result!=='ok')return fail(409,result)
     try{
-      const {text,audio,cost,speech,chars,stream}=await complete(job,body,env)
+      const {text,audio,cost,speech,chars,stream,planResult}=await complete(job,reqBody,env)
       await ledger.settle(body.id,cost,speech,chars)
+      if(path==='/plan'){
+        if(!planResult?.ok)return fail(422,planResult?.reason||'invalid_plan')
+        return reply({plan:planResult.plan,model:job.spec.model})
+      }
       if(stream){
         // Prefix PCM with one UTF-8 JSON line. The phone can speak before the final byte.
         const reader=stream.getReader()
@@ -53,7 +58,10 @@ export default {
         return new Response(output,{headers:{'Content-Type':'application/x-vee-pcm','Cache-Control':'no-store'}})
       }
       return reply({text,audio,model:job.spec.model})
-    }catch{return fail(502,'provider')}
+    }catch{
+      await ledger.abort(body.id)
+      return fail(502,'provider')
+    }
   }
 }
 export class Ledger extends DurableObject{
@@ -98,5 +106,11 @@ export class Ledger extends DurableObject{
     this.sql.exec('UPDATE speech_chars SET chars=min(chars,?) WHERE id=?',chars,id)
     this.sql.exec('UPDATE requests SET cost=?,speech=?,done=1 WHERE id=? AND done=0',cost,speech,id)
   }
+  abort(id){
+    return this.ctx.storage.transactionSync(()=>{
+      if(this.sql.exec('SELECT done FROM requests WHERE id=?',id).toArray()[0]?.done!==0)return
+      this.sql.exec('DELETE FROM speech_chars WHERE id=?',id)
+      this.sql.exec('UPDATE requests SET cost=0,speech=0,done=1 WHERE id=? AND done=0',id)
+    })
+  }
 }
-

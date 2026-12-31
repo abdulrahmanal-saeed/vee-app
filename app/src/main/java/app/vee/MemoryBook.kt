@@ -97,6 +97,7 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
     }
     companion object{
         private val protectedPackage=Regex("vault|securefolder|password|authenticator|bitwarden|keepass|lastpass|dashlane",RegexOption.IGNORE_CASE)
+        fun isProtected(pkg:String)=protectedPackage.containsMatchIn(pkg)
         fun safe(text:String):Boolean {
             val n=Spoken.normalized(text)
             return text.isNotBlank() && !Regex("""(?i)(\p{Nd}|@|https?://|www\.|كلم[هة] (ال)?(سر|مرور)|باسورد|باس وورد|سري|خزنة|خزنه|محمي|رمز|مفتاح|تحقق|كود|password|passcode|secret|private|api.?key|otp|token|pin\b|sk-|vault|[\u202a-\u202e\u2066-\u2069])""").containsMatchIn(n)
