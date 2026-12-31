@@ -8,6 +8,11 @@ import androidx.compose.runtime.*
 import java.util.Locale
 
 class Voice(private val context:Context){
+    companion object {
+        var lastSource by mutableStateOf("")
+            private set
+        private val clips=mutableMapOf<String,ByteArray>()
+    }
     var onAudio:(()->Unit)?=null
     private val handler=Handler(Looper.getMainLooper())
     private var engine:TextToSpeech?=null
@@ -63,7 +68,7 @@ class Voice(private val context:Context){
         handler.post {
             if(!closed && id==serial.toString()){
                 speaking=active
-                if(active)onAudio?.invoke()
+                if(active){lastSource="صوت الجهاز";onAudio?.invoke()}
                 if(!active){val callback=finished;finished=null;callback?.invoke()}
                 if(error) status="تعذّر تشغيل الصوت العربي"
                 android.util.Log.i("VeeVoice",if(error) "Error" else if(active) "Playing" else "Done")
@@ -71,6 +76,31 @@ class Voice(private val context:Context){
         }
     }
     fun say(text:String,done:(()->Unit)?=null){
+        val phrase=PublicPhrases.key(text)
+        if(phrase==null || !Cloud.publicVoice(context)){local(text,done);return}
+        stop()
+        val id=serial
+        speaking=true
+        fun speak(bytes:ByteArray){
+            play(CloudReply(text,generated=true,pcm=bytes.inputStream()),done)
+        }
+        clips[phrase]?.let { speak(it);return }
+        Thread {
+            val clip=Cloud.publicClip(context,phrase)
+            val data=clip?.pcm?.use { it.readBytes() }
+            handler.post {
+                if(id!=serial || closed)return@post
+                if(data==null || !Cloud.publicVoice(context)){
+                    speaking=false
+                    local(text,done)
+                }else{
+                    clips[phrase]=data
+                    speak(data)
+                }
+            }
+        }.start()
+    }
+    private fun local(text:String,done:(()->Unit)?=null){
         if(!ready || !context.prefs.getBoolean("voice",true)){ done?.invoke(); return }
         val selected=context.prefs.getString("ttsName","")
         (installed.firstOrNull { it.name==selected } ?: installed.firstOrNull())?.let {engine?.voice=it}
@@ -89,18 +119,18 @@ class Voice(private val context:Context){
             streaming=reply
             speaking=true
             Thread{
-                val played=playPcm(reply.pcm,{serial==id}){handler.post{if(id==serial)onAudio?.invoke()}}
+                val played=playPcm(reply.pcm,{serial==id}){handler.post{if(id==serial){lastSource="ElevenLabs • Flash";onAudio?.invoke()}}}
                 handler.post{
                     if(id==serial){
                         streaming=null;speaking=false
-                        if(!played)say(reply.text,done) else done?.invoke()
+                        if(!played)local(reply.text,done) else done?.invoke()
                     }
                 }
             }.start()
             return
         }
         val bytes=reply.audio
-        if(bytes==null){say(reply.text,done);return}
+        if(bytes==null){local(reply.text,done);return}
         if(!context.prefs.getBoolean("voice",true)){done?.invoke();return}
         stop()
         val id=serial
@@ -110,7 +140,7 @@ class Voice(private val context:Context){
         fun finish(failed:Boolean){
             if(id!=serial || player!==mp)return
             stop()
-            if(failed)say(reply.text,done) else done?.invoke()
+            if(failed)local(reply.text,done) else done?.invoke()
         }
         try{
             mp.setDataSource(object:android.media.MediaDataSource(){
@@ -123,7 +153,7 @@ class Voice(private val context:Context){
                 }
                 override fun close(){bytes.fill(0)}
             })
-            mp.setOnPreparedListener {if(id==serial){it.start();onAudio?.invoke()}}
+            mp.setOnPreparedListener {if(id==serial){it.start();lastSource="OpenAI • Nova";onAudio?.invoke()}}
             mp.setOnCompletionListener {finish(false)}
             mp.setOnErrorListener {_,_,_->finish(true);true}
             mp.prepareAsync()

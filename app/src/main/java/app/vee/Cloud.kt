@@ -93,6 +93,34 @@ object Cloud {
             return JSONObject(connection.inputStream.bufferedReader().use {it.readText()})
         }finally{if(!streaming)connection.disconnect()}
     }
+    fun publicVoice(c:Context):Boolean = enabled(c) && c.prefs.getBoolean("aiVoice",true) &&
+        c.prefs.getBoolean("eleven",true) && c.prefs.getBoolean("publicSpeech",true) &&
+        c.prefs.getBoolean("voice",true) && c.currentStyle()!=Style.FOCUS &&
+        !c.getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked
+
+    fun publicClip(c:Context,phrase:String):CloudReply? {
+        if(!publicVoice(c))return null
+        var stream:java.io.InputStream?=null
+        return try {
+            val meta=send("/speech",token(c),JSONObject().put("id",java.util.UUID.randomUUID().toString())
+                .put("consent",true).put("phrase",phrase)){stream=it}
+            if(meta.optString("provider")!="elevenlabs" || meta.optString("phrase")!=phrase) return null
+            val bytes=stream?.use { input ->
+                val out=java.io.ByteArrayOutputStream()
+                val chunk=ByteArray(8192)
+                while(true){
+                    val n=input.read(chunk)
+                    if(n<0)break
+                    require(out.size()+n<=512000)
+                    out.write(chunk,0,n)
+                }
+                out.toByteArray()
+            } ?: return null
+            if(bytes.size<1600 || bytes.size%2!=0)return null
+            CloudReply(meta.getString("text"),generated=true,pcm=bytes.inputStream())
+        }catch(_:Exception){null}finally{runCatching { stream?.close() }}
+    }
+
     fun usage(c:Context,code:String?=null):String{
         val r=send("/usage",code ?: token(c),JSONObject())
         require(r.getJSONArray("ready").length()==3)

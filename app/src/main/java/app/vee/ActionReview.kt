@@ -37,9 +37,8 @@ import java.time.ZoneId
 
 @Composable
 fun installedApps(c: Main): List<Installed> {
-    var apps by remember { mutableStateOf(emptyList<Installed>()) }
-    LaunchedEffect(Unit) { apps = withContext(Dispatchers.IO) { c.directory() } }
-    return apps
+    LaunchedEffect(c) { DeviceIndex.start(c) }
+    return DeviceIndex.apps.value.orEmpty()
 }
 
 @Composable
@@ -54,7 +53,7 @@ fun AppDirectory(c: Main, choose: (ActionSpec) -> Unit) {
     val parsedEntries = remember(lines) { lines.map(::parseAuditEntry) }
     val filteredApps = remember(apps, filter) {
         if (filter.isBlank()) apps
-        else apps.filter { it.label.contains(filter, true) || it.pkg.contains(filter, true) }
+        else apps.filter { it.keys.any { k -> k.contains(Spoken.normalized(filter)) } || it.pkg.contains(filter, true) || AppKnowledge.description(it)?.contains(filter)==true }
     }
     val style = remember { c.currentStyle() }
     val suggestions = remember(apps, style) {
@@ -262,7 +261,7 @@ fun AppDirectory(c: Main, choose: (ActionSpec) -> Unit) {
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
-                        label = { Text("ابحث بالاسم أو الحزمة") },
+                        label = { Text("ابحث بالاسم أو الوظيفة أو الحزمة") },
                         trailingIcon = if (filter.isNotEmpty()) {
                             {
                                 IconButton(onClick = { filter = "" }) {
@@ -307,6 +306,7 @@ fun AppDirectory(c: Main, choose: (ActionSpec) -> Unit) {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Text(AppKnowledge.description(app) ?: "الوظيفة مش محددة",style=MaterialTheme.typography.bodySmall,color=vc.muted)
                             LtrText(app.pkg, style = MaterialTheme.typography.labelSmall, color = vc.muted)
                         }
                         Icon(
@@ -493,12 +493,12 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
                     if (op == Operation.CHAT) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Messenger.entries.forEach { m ->
-                                val installed = apps.any { it.pkg == m.pkg }
+                                val installed = apps.any { it.pkg == m.pkg } && m.pkg !in c.book().excluded
                                 FilterChip(
                                     selected = draft.app == m.pkg,
                                     enabled = installed,
                                     onClick = { update(draft.copy(app = m.pkg)) },
-                                    label = { Text(m.title + if (installed) "" else " • غير متاح", maxLines = 1) }
+                                    label = { Text(m.title + when { installed -> ""; DeviceIndex.apps.value == null -> " • جاري التحميل"; else -> " • غير متاح" }, maxLines = 1) }
                                 )
                             }
                         }
@@ -664,9 +664,19 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
                         }
                     }
                     if (op == Operation.APP) {
-                        Text(draft.target, style = MaterialTheme.typography.titleSmall)
+                        if(initial.choices.isNotEmpty()){
+                            Text("أنهي تطبيق تقصد بـ «"+draft.target+"»؟",style=MaterialTheme.typography.titleSmall)
+                            if(c.book().enabled && MemoryBook.validAlias(initial.target)){
+                                Row(verticalAlignment=Alignment.CenterVertically){
+                                    Checkbox(draft.alias.isNotEmpty(),{ checked -> update(draft.copy(alias=if(checked)initial.target else "")) })
+                                    Text("افتكري اختياري على الموبايل")
+                                }
+                            }
+                            if(initial.choices.size>6) OutlinedTextField(value=filter,onValueChange={filter=it},label={Text("دور في تطبيقاتك")})
+                        } else Text(draft.target, style = MaterialTheme.typography.titleSmall)
                         apps.filter { a ->
-                            if (initial.alias == "واتس الشغل") Messenger.entries.any { it.pkg == a.pkg }
+                            if (initial.choices.isNotEmpty()) a.pkg in initial.choices && a.keys.any { it.contains(Spoken.normalized(filter)) }
+                            else if (initial.alias == "واتس الشغل") Messenger.entries.any { it.pkg == a.pkg }
                             else if (initial.app.isEmpty()) Actions.key(a.label) == Actions.key(initial.target)
                             else a.pkg == initial.app
                         }.forEach { app ->
@@ -679,7 +689,7 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                LtrText(app.pkg, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = vc.text)
+                                Column(Modifier.weight(1f)) { Text(app.label); LtrText(app.pkg, style = MaterialTheme.typography.bodySmall, color = vc.muted) }
                                 if (app.pkg == draft.app) Icon(painterResource(R.drawable.ic_check), null, tint = vc.accent, modifier = Modifier.size(18.dp))
                             }
                         }

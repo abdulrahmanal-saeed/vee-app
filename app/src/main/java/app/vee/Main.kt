@@ -65,6 +65,8 @@ private val homeSubPages = setOf("notes")
 
 class Main : ComponentActivity() {
     companion object {
+        class Heard(val text:String,val until:Long=android.os.SystemClock.elapsedRealtime()+30000)
+        var transcript by mutableStateOf<Heard?>(null)
         var foreground = false
             private set
     }
@@ -113,6 +115,7 @@ class Main : ComponentActivity() {
     override fun onStop() {
         understanding.clear()
         voice.stop()
+        transcript=null
         foreground = false
         Bubble.running?.keyboardHeight(0)
         super.onStop()
@@ -163,6 +166,7 @@ class Main : ComponentActivity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        DeviceIndex.start(this)
         voice.start()
         if (intent.action == "app.vee.ask") ask++
         if (intent.action == "app.vee.tasks") tasksOpen++
@@ -272,8 +276,7 @@ class Main : ComponentActivity() {
             }
         }
 
-        var typedPlan by remember { mutableStateOf<CloudPlan?>(null) }
-        val plan = WakeService.review ?: typedPlan
+        val heard = transcript
         val timeout = Handoff.expired
         LaunchedEffect(timeout) {
             if (timeout != null) {
@@ -291,7 +294,7 @@ class Main : ComponentActivity() {
         }
 
         val secure = page == "tasks" || ticket != null || page == "actions" || page == "memory" ||
-            page == "intelligence" || plan != null || Cloud.enabled(this@Main)
+            page == "intelligence" || heard != null || Cloud.enabled(this@Main)
         SideEffect {
             val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
             if ((window.attributes.flags and flag != 0) != secure) {
@@ -299,58 +302,11 @@ class Main : ComponentActivity() {
             }
         }
 
-        if (plan != null) {
-            fun decide(yes: Boolean) {
-                if (WakeService.review === plan) {
-                    WakeService.current?.approve(plan, yes)
-                    return
-                }
-                if (typedPlan !== plan) return
-                typedPlan = null
-                if (!yes || !foreground || android.os.SystemClock.elapsedRealtime() >= plan.until) {
-                    react(Mood.Idle, "اتلغى الطلب قبل الإرسال")
-                    return
-                }
-                mood = Mood.Thinking
-                reply = "بجهّز الرد…"
-                job = scope.launch {
-                    val result = withContext(Dispatchers.IO) { Cloud.ask(this@Main, plan) }
-                    if (!foreground || !Cloud.enabled(this@Main)) {
-                        result.discard(); mood = Mood.Idle; reply = ""; return@launch
-                    }
-                    react(Mood.Wink, result.text)
-                    if (style != Style.FOCUS) voice.play(result) else result.discard()
-                }
-            }
-            val auto = typedPlan === plan && Cloud.direct(this@Main, plan)
-            LaunchedEffect(plan) {
-                if (auto) { decide(true); return@LaunchedEffect }
-                delay((plan.until - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0))
-                decide(false)
-            }
-            if (!auto) AlertDialog(
-                onDismissRequest = { decide(false) },
-                containerColor = vc.card,
-                properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-                title = { Text("مراجعة قبل الإرسال", color = vc.text) },
-                text = {
-                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("عن طريق خادم Vee على Cloudflare إلى ${plan.destination}", style = MaterialTheme.typography.bodySmall, color = vc.muted)
-                        if (plan.audio) Text("هنبعت نص الرد لمزوّد الصوت الموضح فوق.", style = MaterialTheme.typography.bodySmall, color = vc.muted)
-                        HorizontalDivider(color = vc.cardBorder)
-                        Text(plan.text, color = vc.text)
-                    }
-                },
-                confirmButton = { TextButton(onClick = { decide(true) }) { Text("موافق مرة واحدة") } },
-                dismissButton = { TextButton(onClick = { decide(false) }) { Text("إلغاء") } }
-            )
-        }
-
-        fun submit() {
-            if (input.isBlank() || mood == Mood.Thinking || Handoff.current != null) return
+        fun submit(source:String = input) {
+            if (source.isBlank() || mood == Mood.Thinking || Handoff.current != null) return
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             if (WakeService.phase != Turn.IDLE) WakeService.current?.end()
-            val command = input
+            val command = DeviceLanguage.clean(source)
             focus.clearFocus()
             voice.stop()
             input = ""
@@ -379,21 +335,39 @@ class Main : ComponentActivity() {
                     return@launch
                 }
                 val decision = decideLocal(understanding, command, android.os.SystemClock.elapsedRealtime())
-                if (decision is Decision.Say && decision.unknown) {
-                    val proposal = Cloud.propose(this@Main, command)
-                    if (proposal != null) {
-                        typedPlan = proposal
-                        mood = Mood.Listening
-                        reply = "مستنية موافقتك"
-                        return@launch
-                    }
-                }
                 val answer = handle(decision)
                 saved = notes()
                 logTick++
                 react(answer.mood, answer.text)
                 if (style != Style.FOCUS && !decision.quiet(answer)) voice.say(answer.text)
             }
+        }
+
+        if (heard != null) key(heard) {
+            var corrected by remember { mutableStateOf(heard.text) }
+            LaunchedEffect(heard) {
+                delay((heard.until-android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                if(transcript===heard) transcript=null
+            }
+            AlertDialog(
+                properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
+                onDismissRequest={ transcript=null },
+                title={Text("ده اللي سمعته")},
+                text={
+                    Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
+                        Text("صحّح الكلام قبل التنفيذ. بيتلغي بعد ٣٠ ثانية.",style=MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(value=corrected,onValueChange={corrected=it},label={Text("الأمر")},maxLines=5)
+                    }
+                },
+                confirmButton={ TextButton(enabled=corrected.isNotBlank(),onClick={
+                    if(transcript===heard && foreground && android.os.SystemClock.elapsedRealtime()<heard.until &&
+                        !getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked) {
+                        transcript=null
+                        submit(corrected)
+                    } else transcript=null
+                }) { Text("نفّذ") } },
+                dismissButton={ TextButton(onClick={transcript=null}) { Text("إلغاء") } }
+            )
         }
 
         fun startManual() {
@@ -443,7 +417,7 @@ class Main : ComponentActivity() {
         val session = WakeService.phase
         LaunchedEffect(session) {
             if (session == Turn.IDLE) { saved = notes(); logTick++ }
-            else { understanding.clear(); typedPlan = null; job?.cancel(); voice.stop(); mood = Mood.Idle }
+            else { understanding.clear(); job?.cancel(); voice.stop(); mood = Mood.Idle }
         }
 
         val isPrimaryTab = page in primaryTabs.map { it.route }
@@ -502,7 +476,7 @@ class Main : ComponentActivity() {
                     )
                     if (page == "home") {
                         StatusPill(
-                            text = if (cloudOn) "سحابي" else "محلي",
+                            text = "محلي",
                             container = if (cloudOn) vc.accentSoft else vc.card,
                             contentColor = if (cloudOn) vc.accent else vc.muted,
                             borderColor = vc.cardBorder,
@@ -930,6 +904,7 @@ class Main : ComponentActivity() {
                                     )
                                 }
 
+                                if(Voice.lastSource.isNotEmpty()) Text("آخر صوت • "+Voice.lastSource,style=MaterialTheme.typography.labelSmall,color=vc.muted)
                                 // Main expandable Command Composer Card
                                 VeeCard(
                                     shape = RoundedCornerShape(26.dp),

@@ -6,7 +6,7 @@ enum class Skill(val target:String,val slot:String="",val privacy:Privacy=Privac
     NOTE("Vee","أحفظ إيه؟"), MAP("الخرائط","تحب تروح فين؟"),
     OPEN("التطبيقات","أفتح أنهي تطبيق؟"), ALARM("الساعة","الساعة كام؟")
 }
-data class Task(val skill:Skill,val value:String=""){
+data class Task(val skill:Skill,val value:String="",val packages:List<String> = emptyList()){
     val missing get()=skill.slot.takeIf { value.isBlank() && it.isNotEmpty() }
     val confirmation get()=skill==Skill.ALARM
 }
@@ -97,7 +97,7 @@ class Understanding {
                         Task(Skill.ALARM,value.orEmpty())
                     }
                     old!=null && old.missing!=null -> old.copy(value=input.trim())
-                    else -> { clear();return Decision.Say("مفهمتش الطلب محليًا. جرّب «فكّريني الساعة خمسة» أو «افتحي YouTube».",unknown=true) }
+                    else -> { clear();return Decision.Say("تقصد أعمل إيه على الموبايل؟ قول «افتح الكاميرا» أو «ابعت لأحمد على واتساب قوله أنا وصلت».",unknown=true) }
                 }
             }
         }

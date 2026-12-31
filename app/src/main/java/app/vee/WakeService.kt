@@ -195,6 +195,7 @@ class WakeService:Service(){
     override fun onCreate(){
         super.onCreate()
         current=this
+        DeviceIndex.start(this)
         voice.start()
         prefs.registerOnSharedPreferenceChangeListener(preference)
     }
@@ -380,8 +381,13 @@ class WakeService:Service(){
             answer("وضع "+it.label)
             return
         }
-        val original=Spoken.commandText(raw)
-        if(chatCommand(original))return
+        val original=DeviceLanguage.clean(raw)
+        if(Main.foreground){
+            end()
+            Main.transcript=Main.Companion.Heard(raw)
+            return
+        }
+        if(prefs.getBoolean("directSend",false) && chatCommand(original))return
         if(Spoken.normalized(original) in setOf("شكرا","تسلمي","ميرسي")){answer("العفو يا بيبو");return}
         if(Skills.requested(original)){
             end()
@@ -413,45 +419,8 @@ class WakeService:Service(){
             waitForReview()
             return
         }
-        val localInput=if(Actions.parse(original)!=null)original else text
+        val localInput=original
         val decision=decideLocal(understanding,localInput,now())
-        if(Normalizer.needsCloudPlan(localInput,decision) && Cloud.enabled(this)){
-            understanding.clear()
-            val token=conversation.decode()
-            sync()
-            measurement?.networkStart=now()
-            display("بجهّز الخطة…")
-            Thread {
-                val result=Cloud.requestPlan(this,localInput,!locked())
-                main.post {
-                    if(!alive || conversation.generation!=token)return@post
-                    if(locked() || !Cloud.enabled(this) || callInProgress()){end();return@post}
-                    measurement?.networkEnd=now()
-                    val summary=result.plan?.let { p ->
-                        val mode=if(prefs.getBoolean("jitPlanConfirm",false)) ApprovalMode.JUST_IN_TIME else ApprovalMode.UPFRONT_BATCH
-                        PlanRunner.start(this,p,mode,result.commandId)
-                        val note=if(p.risk==PlanRisk.SENSITIVE)" • محتاجة موافقتك على الشاشة قبل التنفيذ" else ""
-                        (p.summaryAr.ifBlank{"جهزت خطة من ${p.steps.size} خطوات"})+note
-                    } ?: result.message
-                    if(result.plan!=null && result.plan.risk==PlanRisk.SAFE) followQuietly() else answer(summary)
-                }
-            }.start()
-            return
-        }
-        if(decision is Decision.Say && decision.unknown){
-            val plan=Cloud.propose(this,text)
-            if(plan!=null){
-                review=plan
-                if(Cloud.direct(this,plan)){approve(plan,true);return}
-                measurement=null
-                voice.say("السؤال محتاج مراجعة، المسيني عشان تشوفه")
-                conversation.decode()
-                sync()
-                display("لمراجعة السؤال قبل الإرسال اضغط هنا أو افتح Vee")
-                main.postDelayed({if(review===plan)end()},30000)
-                return
-            }
-        }
         val reply=handle(decision)
         val ticket=Handoff.current
         if(ticket!=null){
@@ -471,11 +440,7 @@ class WakeService:Service(){
         }
         if(decision.quiet(reply)){
             if(decision is Decision.Run && decision.task.skill==Skill.OPEN){
-                chatApp=when(Spoken.normalized(decision.task.value)){
-                    "الواتس","واتس","واتساب","الواتساب","واتس اب","الواتس اب","whatsapp"->Messenger.PERSONAL.pkg
-                    "واتساب بيزنس","واتس بيزنس","whatsapp business"->Messenger.BUSINESS.pkg
-                    else->null
-                }
+                chatApp=DeviceIndex.session.recent(now())
             }
             followQuietly()
         }else answer(reply.text,decision is Decision.Say && decision.waiting)

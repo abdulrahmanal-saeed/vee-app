@@ -1,5 +1,5 @@
 import {DurableObject} from 'cloudflare:workers'
-import {plan,fits,complete,catalog} from './core.mjs'
+import {plan,fits,complete,catalog,publicSpeech} from './core.mjs'
 import {sanitizeCommandId} from './plan.mjs'
 import {Bridge} from './bridge.mjs'
 export {Bridge}
@@ -42,7 +42,7 @@ export default {
     const enc=new TextEncoder()
     const expected=enc.encode('Bearer '+env.DEVICE_TOKEN), data=enc.encode(given)
     if(data.length!==expected.length || !crypto.subtle.timingSafeEqual(data,expected))return fail(401,'auth')
-    if(request.method!=='POST'|| !['/ask','/plan','/plan-step','/usage'].includes(path))return fail(404,'route')
+    if(request.method!=='POST'|| !['/speech','/ask','/plan','/plan-step','/usage'].includes(path))return fail(404,'route')
     if(+request.headers.get('Content-Length')>55000)return fail(413,'size')
     const ledger=env.LEDGER.getByName('personal')
     if(path==='/usage')return reply(await ledger.summary())
@@ -60,6 +60,7 @@ export default {
       }
       body=JSON.parse(new TextDecoder().decode(buffer.subarray(0,offset)))
     }catch{return fail(400,'input')}
+    if(path==='/speech')return publicSpeech(body,env,ledger)
     const reqBody=path==='/plan'?{...body,mode:'plan',audio:false}:
       (path==='/plan-step'?{...body,mode:'plan_step',audio:false}:body)
     const job=plan(reqBody,env)

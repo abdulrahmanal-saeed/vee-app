@@ -15,9 +15,11 @@ enum class Messenger(val title:String,val pkg:String){
     PERSONAL("واتساب","com.whatsapp"), BUSINESS("واتس الشغل","com.whatsapp.w4b")
 }
 data class ActionSpec(val op:Operation,val target:String="",val body:String="",val app:String="",
-                      val day:String="",val time:String="",val authored:Boolean=false,val alias:String="",val apology:Boolean=false)
+                      val day:String="",val time:String="",val authored:Boolean=false,val alias:String="",val apology:Boolean=false,val choices:Set<String> = emptySet())
 data class Person(val name:String,val number:String)
-data class Installed(val label:String,val pkg:String)
+data class Installed(val label:String,val pkg:String,val otherLabels:Set<String> = emptySet(),val category:Int = -1){
+    val keys by lazy { (otherLabels + label).map { Normalizer.normalize(it).lowercase() }.filter(String::isNotBlank) }
+}
 
 object Actions {
     private val chat=Regex("""^(?:(?:ابعت[ي]?|ارسل[ي]?|اكتب[ي]?|جهز[ي]?|send)(?: (?:رساله|رسالة|message))? +)?(?:ل|الى |الي |to )?(.+?) +(?:علي |on |ع |في )?(واتس الشغل|واتساب بيزنس|واتس بيزنس|whatsapp business|الواتساب|واتساب|واتس|whatsapp)(?=$|[:، ])""")

@@ -31,7 +31,7 @@ fun Context.respond(decision:Decision):Reply {
     }
     if(task.missing!=null)return failed(task.skill.slot)
     when(task.skill){
-        Skill.HELLO -> return Reply(currentStyle().ready,Mood.Wink)
+        Skill.HELLO -> return Reply("أهلاً، أنا معاك. تحب أعمل إيه على الموبايل؟",Mood.Wink)
         Skill.TIME -> return Reply(android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date()),Mood.Speaking)
         Skill.NOTE -> {
             prefs.edit().putString("notes",JSONArray(listOf(task.value)+notes()).toString()).apply()
@@ -48,23 +48,34 @@ fun Context.respond(decision:Decision):Reply {
         Skill.OPEN -> Unit
     }
     val name=task.value.normal().trimEnd('.','!','؟','?','،')
-    if(name in listOf("الاعدادات","settings")) return launch(Intent(android.provider.Settings.ACTION_SETTINGS),"طلبت فتح الإعدادات")
-    val learned=book().resolve(name,currentStyle().name)
-    if(name=="واتس الشغل" && learned==null)
-        return handle(Decision.Prepare(ActionSpec(Operation.APP,name,alias=name)))
-    val alias=learned ?: when(name){
-        "whatsapp business","واتساب بيزنس","واتس بيزنس" -> "com.whatsapp.w4b"
-        "whatsapp","واتس","الواتس","واتساب","الواتساب","واتس اب","الواتس اب" -> "com.whatsapp"
-        "الايميل","جيميل" -> "com.google.android.gm"
-        "الخرائط","خرائط" -> "com.google.android.apps.maps"
-        "youtube","يوتيوب","اليوتيوب" -> "com.google.android.youtube"
-        else -> null
+    if(task.packages.isNotEmpty()){
+        if(PlanRunner.isActive())return failed("فيه خطة شغالة، استنى لما تخلص")
+        val steps=task.packages.mapIndexed { i,pkg ->
+            PlanStep("s$i",PlanOp.APP_OPEN,pkg,dependsOn=if(i==0)emptyList() else listOf("s"+(i-1)),
+                onFail=OnFailPolicy.STOP_HANDOVER)
+        }
+        PlanRunner.start(this,StructuredPlan(PlanSchema.VERSION,"local-"+java.util.UUID.randomUUID(),
+            "فتح التطبيقات بالترتيب",PlanRisk.SAFE,true,steps))
+        return Reply("بدأت فتح التطبيقات بالترتيب",Mood.Wink)
     }
-    val pm=packageManager
-    val matches=if(alias==null)directory().filter {it.label.normal()==name} else emptyList()
-    if(matches.size>1)return handle(Decision.Prepare(ActionSpec(Operation.APP,task.value)))
-    val pkg=alias ?: matches.singleOrNull()?.pkg
-    val result=launch(pkg?.let { pm.getLaunchIntentForPackage(it) },"طلبت فتح $name")
-    if(pkg!=null && result.mood==Mood.Wink)openedFromVee(pkg)
+    val match=deviceMatch(name)
+    if(match is AppMatch.Blocked) return failed("التطبيق محمي أو مستبعد من التحكم")
+    if(match is AppMatch.Ambiguous) {
+        val spec=ActionSpec(Operation.APP,name,choices=match.candidates.map { it.pkg }.toSet())
+        return handle(Decision.Prepare(spec))
+    }
+    if(match !is AppMatch.Exact) {
+        if(name in listOf("الاعدادات","settings","الضبط") && "com.android.settings" !in book().excluded)
+            return launch(Intent(android.provider.Settings.ACTION_SETTINGS),"طلبت فتح الإعدادات")
+        if(MemoryBook.validAlias(name) && !Normalizer.isMultiStep(name)){
+            val excluded=book().excluded
+            val apps=directory().filter { it.pkg !in excluded && !PlanSchema.isBlockedPackage(it.pkg) }
+            return handle(AppKnowledge.ask(name,apps))
+        }
+        return failed("مش لاقية التطبيق بالاسم ده. اكتب اسمه زي ما ظاهر في تطبيقاتك أو علّمني اسم بديل.")
+    }
+    val app=match.app
+    val result=launch(packageManager.getLaunchIntentForPackage(app.pkg),"طلبت فتح "+app.label)
+    if(result.mood==Mood.Wink)openedFromVee(app.pkg)
     return result
 }

@@ -46,6 +46,10 @@ object Handoff {
         }
         current=null
         val result=try{
+            if(s.op in setOf(Operation.APP,Operation.CHAT)) {
+                require(s.app !in c.book().excluded && !PlanSchema.isBlockedPackage(s.app))
+                require(t.spec.choices.isEmpty() || s.app in t.spec.choices)
+            }
             val intent=when(s.op){
                 Operation.DIAL -> Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",requireNotNull(Actions.number(s.target)),null))
                 Operation.CHAT -> {
@@ -94,13 +98,7 @@ fun Context.activityLog():List<String>{
     val items=JSONArray(prefs.getString("activityLog","[]"))
     return List(items.length()){items.getString(it)}
 }
-fun Context.directory():List<Installed>{
-    val pm=packageManager
-    return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
-        .filter{it.activityInfo.exported && it.activityInfo.packageName!=packageName}
-        .map {Installed(it.loadLabel(pm).toString(),it.activityInfo.packageName)}
-        .distinctBy{it.pkg}.sortedBy{it.label}
-}
+fun Context.directory():List<Installed> = DeviceIndex.list(this)
 fun Context.searchPeople(query:String):List<Person>{
     if(query.isBlank())return emptyList()
     val uri=Uri.withAppendedPath(Phone.CONTENT_FILTER_URI,Uri.encode(query.trim()))
@@ -112,6 +110,8 @@ fun Context.searchPeople(query:String):List<Person>{
 }
 fun Context.handle(decision:Decision):Reply {
     if(decision is Decision.Prepare){
+        if(decision.spec.op==Operation.CHAT && Messenger.entries.none { m -> m.pkg !in book().excluded && directory().any { it.pkg==m.pkg } })
+            return Reply("مفيش نسخة واتساب متاحة. راجع تطبيقاتك والاستثناءات.",Mood.Confused)
         Handoff.begin(this,decision.spec)
         return Reply("راجع الطلب في Vee خلال ٣٠ ثانية",Mood.Listening)
     }

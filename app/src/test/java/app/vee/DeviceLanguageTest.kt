@@ -1,0 +1,62 @@
+package app.vee
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class DeviceLanguageTest {
+    private val chat=Installed("WhatsApp",Messenger.PERSONAL.pkg)
+    private val work=Installed("WhatsApp Business",Messenger.BUSINESS.pkg)
+    private val camera=Installed("Camera","com.sec.android.app.camera")
+    private val apps=listOf(camera,chat,Installed("Chrome","com.android.chrome"),Installed("Clock","com.sec.android.app.clockpackage"),Installed("Studio","app.example.studio",setOf("مرسم")))
+    private fun resolve(name:String)=AppResolver.resolve(name,apps,MemoryBook())
+    private fun parse(s:String,last:String?=null)=DeviceLanguage.parse(s,last,::resolve)
+    @Test fun egyptianOpen(){
+        listOf("يا في خشّي على الكاميرا","شغلي الكاميرا يا ڤي","افتح لي تطبيق الكاميرا","ممكن تفتحي الكاميرا".replace("تفتحي","افتحي"),"وديني على الكاميرا","افتحلي الكاميرا ي vee").forEach {
+            assertEquals(it,camera,(resolve((parse(it) as Decision.Run).task.value) as AppMatch.Exact).app)
+        }
+    }
+    @Test fun apps(){
+        listOf("الساعة","الكروم","الواتس آب","مرسم","Camera").forEach { assertTrue(it,resolve(it) is AppMatch.Exact) }
+        assertTrue(resolve("Camera please delete") is AppMatch.NotFound)
+        assertTrue(resolve("Chrame") is AppMatch.Ambiguous)
+    }
+    @Test fun draft(){
+        val d=(parse("افتحي واتساب وابعتي لأحمد أنا وصلت") as Decision.Prepare).spec
+        assertEquals(ActionSpec(Operation.CHAT,"أحمد","أنا وصلت",chat.pkg),d)
+        val second=(parse("ابعت لزيكو التجريبي قوله أنا وصلت! يا في",work.pkg) as Decision.Prepare).spec
+        assertEquals("زيكو التجريبي",second.target)
+        assertEquals("أنا وصلت! يا في",second.body)
+        assertEquals(work.pkg,second.app)
+        assertEquals("أحمد",(parse("ابعت لأحمد",chat.pkg) as Decision.Prepare).spec.target)
+        assertNull(parse("ابعت لزيكو على واتساب قوله أنا وصلت",work.pkg))
+        assertNull(parse("ملاحظة افتح الكاميرا"))
+    }
+    @Test fun session(){
+        val session=AppSession()
+        session.opened(work.pkg,1)
+        assertEquals(work.pkg,session.recent(30000))
+        assertNull(session.recent(30001))
+        session.opened(chat.pkg,40000)
+        session.opened(camera.pkg,41000)
+        assertNull(session.recent(41001))
+    }
+    @Test fun chains(){
+        assertEquals(listOf(camera.pkg,"com.android.chrome"),(parse("افتح الكاميرا وبعدين شغل كروم") as Decision.Run).task.packages)
+        assertTrue(parse("افتح الكاميرا وبعدين افتح غامض") is Decision.Say)
+        assertTrue(parse("افتح كروم وابعت لأحمد أنا وصلت") is Decision.Say)
+    }
+    @Test fun knowledge(){
+        val role=AppKnowledge.purpose("عايز أصور صورة")!!
+        assertEquals(camera.pkg,(AppKnowledge.choose(role,apps,MemoryBook(),"*") as Decision.Run).task.value)
+        val options=(AppKnowledge.choose("رسايل واتساب",apps+work,MemoryBook(),"*") as Decision.Prepare).spec
+        assertEquals(setOf(chat.pkg,work.pkg),options.choices)
+        val b=MemoryBook().alias("تعديل الصور","app.example.studio")
+        assertEquals("app.example.studio",(AppKnowledge.choose("تعديل الصور",apps,b,"*") as Decision.Run).task.value)
+        assertTrue(AppKnowledge.choose(role,apps,MemoryBook(excluded=setOf(camera.pkg)),"*") is Decision.Prepare)
+    }
+    @Test fun privacy(){
+        assertNull(PublicPhrases.key("طلبت فتح واتساب"))
+        assertNull(PublicPhrases.key("تمام، لغيت الطلب الخاص"))
+        assertEquals("cancel",PublicPhrases.key("تمام، لغيت الطلب"))
+    }
+}

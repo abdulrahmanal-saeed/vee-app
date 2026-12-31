@@ -113,3 +113,27 @@ test('abort restores command_budget slot while keeping request idempotent',()=>{
   assert.equal(l.reserve('st2_retry','normal',100,0,0,{id:'cmd_retry',kind:'plan_step'}),'ok')
   assert.equal(l.reserve('st3','normal',100,0,0,{id:'cmd_retry',kind:'plan_step'}),'plan_step_budget_exceeded')
 })
+
+test('public voice only uses fixed phrases, selected voice and monthly character ledger',async()=>{
+ const {publicSpeech}=await import('./core.mjs')
+ const ledger=make(), env={ELEVENLABS_API_KEY:'sample',ELEVENLABS_VOICE_ID:'test_voice_123'}
+ const b={id:crypto.randomUUID(),consent:true,phrase:'hello'}
+ let calls=0
+ const synth=async(url,init)=>{
+   calls++
+   assert.ok(url.includes('/test_voice_123/stream?output_format=pcm_16000'))
+   assert.equal(JSON.parse(init.body).model_id,'eleven_flash_v2_5')
+   return new Response(new Uint8Array([0,1]),{headers:{'content-type':'audio/pcm'}})
+ }
+ for(const invalid of [{...b,text:'secret'},{...b,consent:false},{...b,phrase:'unknown'}])
+   assert.equal((await publicSpeech(invalid,env,ledger,synth)).status,400)
+ const reply=await publicSpeech(b,env,ledger,synth)
+ assert.equal(reply.status,200)
+ const meta=JSON.parse((await reply.text()).split('\n')[0])
+ assert.equal(meta.provider,'elevenlabs')
+ assert.equal(ledger.summary().chars,meta.text.length)
+ assert.equal((await publicSpeech(b,env,ledger,synth)).status,429)
+ ledger.reserve('cap','normal',0,0,24000-meta.text.length)
+ assert.equal((await publicSpeech({...b,id:crypto.randomUUID()},env,ledger,synth)).status,429)
+ assert.equal(calls,1)
+})

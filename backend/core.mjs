@@ -130,3 +130,43 @@ export async function complete(job,body,env,fetcher=fetch){
   }
   return {text,audio,cost,speech,chars,stream}
 }
+
+// Only server-authored public phrases. Never forward the command or a phone-provided string.
+const phrases = Object.freeze({
+  hello:'أهلاً، أنا معاك. تحب أعمل إيه على الموبايل؟',
+  clarify:'تقصد أعمل إيه على الموبايل؟',
+  missing:'مش لاقية التطبيق بالاسم ده. ممكن تقولي اسمه تاني؟',
+  choose:'أفتح أنهي تطبيق؟',
+  review:'راجع الطلب في التطبيق قبل التنفيذ.',
+  cancel:'تمام، لغيت الطلب.',
+  repeat:'مسمعتش بوضوح، ممكن تعيد؟',
+  thanks:'العفو، أنا معاك.'
+})
+export async function publicSpeech(body,env,ledger,fetcher=fetch){
+  const fail=status=>Response.json({error:'voice_unavailable'},{status})
+  if(!body || body.consent!==true || typeof body.phrase!=='string' ||
+     !Object.hasOwn(phrases,body.phrase) || typeof body.id!=='string' ||
+     !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(body.id) ||
+     Object.keys(body).some(k=>!['phrase','consent','id'].includes(k)))return fail(400)
+  if(!env.ELEVENLABS_API_KEY || !/^[a-zA-Z0-9_-]{10,80}$/.test(env.ELEVENLABS_VOICE_ID||''))return fail(503)
+  const text=phrases[body.phrase]
+  const reserved=await ledger.reserve(body.id,'normal',0,0,text.length)
+  if(reserved!=='ok'){
+    if(reserved==='local')await ledger.abort(body.id)
+    return fail(429)
+  }
+  // Retain the reservation even if the upstream result is uncertain.
+  await ledger.settle(body.id,0,0,text.length)
+  try{
+    const result=await post(fetcher,'https://api.elevenlabs.io/v1/text-to-speech/'+env.ELEVENLABS_VOICE_ID+'/stream?output_format=pcm_16000',
+      {'xi-api-key':env.ELEVENLABS_API_KEY},{text,model_id:'eleven_flash_v2_5',language_code:'ar'})
+    if(!result.body || result.headers.get('content-type')?.includes('json'))return fail(502)
+    const header=new TextEncoder().encode(JSON.stringify({text,provider:'elevenlabs',phrase:body.phrase})+'\n')
+    const reader=result.body.getReader()
+    return new Response(new ReadableStream({
+      start(c){c.enqueue(header)},
+      async pull(c){const chunk=await reader.read(); if(chunk.done)c.close();else c.enqueue(chunk.value)},
+      cancel(reason){return reader.cancel(reason)}
+    }),{headers:{'Content-Type':'application/x-vee-pcm','Cache-Control':'no-store'}})
+  }catch{return fail(502)}
+}

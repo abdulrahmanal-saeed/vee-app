@@ -167,12 +167,9 @@ fun CloudSettings() {
                     Switch(active, { active = it; prefs.edit().putBoolean("cloud", it).apply() })
                 }
                 if (active) {
-                    setting("directChat", "رد مباشر على الأسئلة العادية والموبايل مفتوح")
-                    setting(
-                        "fastChat",
-                        "محادثة سريعة • GPT-5.4 mini",
-                        "الأسئلة العادية تمر عبر Cloudflare. بإيقاف الاختيار نستخدم OpenCode أو GPT-4.1 mini. ما تمليش أسرار."
-                    )
+                    Text("فهم الأوامر واختيار التطبيقات على الموبايل. الأسئلة غير الواضحة بتطلب توضيح من غير إرسال للسحابة.", style=MaterialTheme.typography.bodySmall)
+                    setting("publicSpeech","ElevenLabs للردود العامة","جمل ثابتة فقط من رصيد الحروف. الأسماء والرسائل والتفاصيل الخاصة تفضل على الجهاز.")
+                    if (Voice.lastSource.isNotBlank()) Text("آخر صوت اشتغل • "+Voice.lastSource)
                     HorizontalDivider(color = vc.cardBorder)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("صوت مولّد بالذكاء الاصطناعي", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -186,23 +183,18 @@ fun CloudSettings() {
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
-                                val plan = Cloud.propose(c, "قولي جملة ترحيب قصيرة بالمصري") ?: return@FilledTonalButton
-                                if (!plan.audio) { status = "فعّل نطق الردود واخرج من وضع التركيز"; return@FilledTonalButton }
+                                if (!Cloud.publicVoice(c)) { status="فعّل صوت ElevenLabs والردود العامة ونطق الردود واخرج من وضع التركيز"; return@FilledTonalButton }
                                 busy = true
                                 status = "بجهّز العينة…"
                                 scope.launch {
-                                    val start = android.os.SystemClock.elapsedRealtime()
                                     try {
-                                        val reply = withContext(Dispatchers.IO) { Cloud.ask(c, plan) }
-                                        val ms = android.os.SystemClock.elapsedRealtime() - start
-                                        if (!Main.foreground || !Cloud.enabled(c)) { reply.discard(); return@launch }
-                                        status = when {
-                                            reply.pcm != null -> "ElevenLabs • بداية الصوت بعد $ms ms"
-                                            reply.audio != null -> "Nova • وصل الصوت بعد $ms ms"
-                                            !reply.generated -> reply.text
-                                            else -> "الرد وصل بدون صوت سحابي. راجع رصيد الصوت."
+                                        val reply=withContext(Dispatchers.IO){ Cloud.publicClip(c,"hello") }
+                                        if(!Main.foreground || !Cloud.publicVoice(c)){reply?.discard(); return@launch}
+                                        if(reply==null) status="تعذّر جلب صوت ElevenLabs. راجع الربط ورصيد الحروف."
+                                        else {
+                                            status="وصلت التحية من ElevenLabs"
+                                            demo.play(reply)
                                         }
-                                        if (reply.generated) demo.play(reply)
                                     } finally {
                                         busy = false
                                     }
@@ -212,7 +204,7 @@ fun CloudSettings() {
                         setting(
                             "eleven",
                             "صوتي على ElevenLabs • Flash",
-                            "بنبعت نص الرد فقط لـ ElevenLabs، أو لـ OpenAI Nova عند الإيقاف."
+                            "للردود العامة فقط. لو الصوت مش متاح هتسمع صوت الجهاز."
                         )
                     }
                 }

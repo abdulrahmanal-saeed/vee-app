@@ -15,21 +15,27 @@ object AppResolver {
 
     // Canonical lowercase normalized key -> candidate package prefixes/names & aliases
     private val synonymGroups: Map<String, Set<String>> = mapOf(
-        "whatsapp" to setOf("whatsapp", "واتس", "واتساب", "الواتس", "الواتساب", "واتس اب", "wats", "watsab", "watss"),
-        "whatsapp_business" to setOf("whatsapp business", "واتس الشغل", "واتساب بيزنس", "واتس بيزنس", "بيزنس"),
+        "whatsapp" to setOf("whatsapp", "واتس", "واتساب", "الواتس", "الواتساب", "واتس اب", "الواتس اب", "واتس آب", "واتس أب", "واتسآب", "واتس اب العادي", "واتساب العادي", "what's app", "whats app", "whats", "wats", "watsab", "watss"),
+        "whatsapp_business" to setOf("whatsapp business", "واتس الشغل", "واتساب بيزنس", "الواتساب بيزنس", "واتس بيزنس", "واتس اب بيزنس", "واتساب الاعمال", "بيزنس"),
         "netflix" to setOf("netflix", "نتفلكس", "نت فلكس", "netfliks", "netflex"),
-        "youtube" to setOf("youtube", "يوتيوب", "اليوتيوب", "yutub", "yotube"),
+        "youtube" to setOf("youtube", "يوتيوب", "يو تيوب", "اليوتيوب", "اليو تيوب", "yutub", "yotube"),
         "spotify" to setOf("spotify", "سبوتيفاي", "سبوتفاي", "spotfy"),
         "maps" to setOf("maps", "google maps", "خرائط", "خرايط", "الخرائط", "الماب", "مابس"),
-        "chrome" to setOf("chrome", "google chrome", "كروم", "الكروم", "متصفح", "browser"),
+        "chrome" to setOf("chrome", "google chrome", "كروم", "الكروم", "جوجل كروم", "غوغل كروم", "متصفح", "browser"),
         "gmail" to setOf("gmail", "جيميل", "الايميل", "البريد", "email", "mail", "gmel", "gmal"),
-        "instagram" to setOf("instagram", "انستجرام", "انستا", "انستقرام", "instgram", "insta"),
-        "facebook" to setOf("facebook", "فيسبوك", "الفيس", "فيس", "fecbook", "fecebook"),
+        "instagram" to setOf("instagram", "انستجرام", "انستغرام", "الانستا", "انستا", "انستقرام", "instgram", "insta"),
+        "facebook" to setOf("facebook", "فيسبوك", "فيس بوك", "الفيس بوك", "الفيس", "فيس", "fecbook", "fecebook"),
         "telegram" to setOf("telegram", "تليجرام", "تليغرام", "تيلجرام"),
-        "phone" to setOf("phone", "dialer", "الهاتف", "التليفون", "المكالمات"),
-        "clock" to setOf("clock", "alarm", "الساعة", "المنبه", "ساعة"),
+        "phone" to setOf("phone", "dialer", "الهاتف", "التليفون", "التلفون", "المكالمات"),
+        "clock" to setOf("clock", "alarm", "الساعة", "الساعه", "ساعه", "المنبه", "ساعة"),
         "calendar" to setOf("calendar", "التقويم", "النتيجة", "المواعيد"),
-        "camera" to setOf("camera", "الكاميرا", "كاميرا"),
+        "camera" to setOf("camera", "الكاميرا", "كاميرا", "الكامره", "الكامرة", "الكاميرا بتاعتي"),
+        "gallery" to setOf("gallery","الاستوديو","استوديو","المعرض","الصور"),
+        "files" to setOf("my files","ملفاتي","الملفات"),
+        "calculator" to setOf("calculator","الحاسبه","الحاسبة","الالة الحاسبة","الاله الحاسبه"),
+        "tiktok" to setOf("tiktok","تيك توك","تيكتوك","التيك توك"),
+        "messenger" to setOf("messenger","ماسنجر","الماسنجر"),
+        "snapchat" to setOf("snapchat","سناب","السناب","سناب شات"),
         "settings" to setOf("settings", "الاعدادات", "الضبط"),
         "uber" to setOf("uber", "اوبر"),
         "careem" to setOf("careem", "كريم"),
@@ -50,12 +56,25 @@ object AppResolver {
         "phone" to listOf("com.google.android.dialer", "com.android.dialer", "com.samsung.android.dialer"),
         "clock" to listOf("com.google.android.deskclock", "com.android.deskclock", "com.sec.android.app.clockpackage"),
         "calendar" to listOf("com.google.android.calendar", "com.samsung.android.calendar"),
+        "camera" to listOf("com.sec.android.app.camera","com.android.camera","com.android.camera2","com.google.android.GoogleCamera"),
+        "settings" to listOf("com.android.settings"),
+        "gallery" to listOf("com.sec.android.gallery3d","com.google.android.apps.photos"),
+        "files" to listOf("com.sec.android.app.myfiles","com.google.android.apps.nbu.files"),
+        "calculator" to listOf("com.sec.android.app.popupcalculator","com.google.android.calculator"),
+        "tiktok" to listOf("com.zhiliaoapp.musically","com.ss.android.ugc.trill"),
+        "messenger" to listOf("com.facebook.orca"),
+        "snapchat" to listOf("com.snapchat.android"),
         "uber" to listOf("com.ubercab"),
         "careem" to listOf("com.careem.acma"),
     )
 
     private fun norm(raw: String): String =
         Normalizer.normalize(raw).lowercase().trim()
+
+    private val groups by lazy { synonymGroups.flatMap { (group, words) ->
+        words.map { norm(it) to group }
+    }.toMap() }
+    private fun labels(app:Installed) = app.keys
 
     fun resolve(
         hint: String,
@@ -87,7 +106,7 @@ object AppResolver {
         // Check if query matches a blocked/excluded installed app by label directly
         val blockedByLabel = installed.firstOrNull {
             (PlanSchema.isBlockedPackage(it.pkg) || it.pkg in book.excluded) &&
-                norm(it.label) == norm(raw)
+                norm(raw) in labels(it)
         }
         if (blockedByLabel != null) {
             val reason = if (PlanSchema.isBlockedPackage(blockedByLabel.pkg)) "protected_or_financial_package" else "user_excluded_package"
@@ -105,14 +124,9 @@ object AppResolver {
         val q = norm(raw)
 
         // 3. Synonym group matching (business checked before generic whatsapp)
-        val matchedGroup = when {
-            synonymGroups["whatsapp_business"]!!.any { norm(it) == q || q.contains(norm(it)) } -> "whatsapp_business"
-            else -> synonymGroups.entries.firstOrNull { (group, words) ->
-                group != "whatsapp_business" && words.any { norm(it) == q }
-            }?.key
-        }
+        val matchedGroup = groups[q]
         if (matchedGroup != null) {
-            val pkgs = groupPackages[matchedGroup].orEmpty()
+            val pkgs = if (q.endsWith("العادي")) listOf("com.whatsapp") else groupPackages[matchedGroup].orEmpty()
             val hits = allowed.filter { it.pkg in pkgs }
             if (hits.size == 1) return AppMatch.Exact(hits[0])
             if (hits.size > 1) return AppMatch.Ambiguous(hits)
@@ -120,30 +134,29 @@ object AppResolver {
         }
 
         // 4. Exact / prefix normalized label match
-        val exactLabels = allowed.filter { norm(it.label) == q }
+        val exactLabels = allowed.filter { q in labels(it) }
         if (exactLabels.size == 1) return AppMatch.Exact(exactLabels[0])
         if (exactLabels.size > 1) return AppMatch.Ambiguous(exactLabels)
 
         val prefixLabels = allowed.filter {
-            val l = norm(it.label)
-            q.length >= 3 && (l.startsWith(q) || q.startsWith(l))
+            q.length >= 3 && labels(it).any { label -> label.startsWith(q) }
         }
-        if (prefixLabels.size == 1) return AppMatch.Exact(prefixLabels[0])
-        if (prefixLabels.size > 1) return AppMatch.Ambiguous(prefixLabels)
+        if (prefixLabels.isNotEmpty()) return AppMatch.Ambiguous(prefixLabels)
 
         // 5. Fuzzy matching (bounded Levenshtein)
-        if (q.length >= 3) {
+        if (q.length in 4..64) {
             val scored = allowed.mapNotNull { app ->
                 val label = norm(app.label)
+                if (kotlin.math.abs(q.length-label.length)>2) return@mapNotNull null
                 val dist = levenshtein(q, label)
                 val maxLen = maxOf(q.length, label.length).coerceAtLeast(1)
                 val sim = 1.0 - dist.toDouble() / maxLen.toDouble()
-                if (sim >= 0.72 || (q.length >= 4 && dist <= 2)) app to sim else null
+                if (sim >= 0.75 && dist <= 2) app to sim else null
             }.sortedByDescending { it.second }
             if (scored.isNotEmpty()) {
                 val topScore = scored[0].second
                 val nearTop = scored.filter { topScore - it.second <= 0.08 }.map { it.first }
-                return if (nearTop.size == 1) AppMatch.Exact(nearTop[0]) else AppMatch.Ambiguous(nearTop)
+                return AppMatch.Ambiguous(nearTop)
             }
         }
 

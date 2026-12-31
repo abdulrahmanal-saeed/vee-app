@@ -489,7 +489,7 @@ class PlanStateMachine(
         }
 
         // Capture pre-step baseline when armed
-        if (resolvedPkg.isNotEmpty()) {
+        if (resolvedPkg.isNotEmpty() && (step.op != PlanOp.APP_OPEN || step.expect.type != ExpectType.NONE)) {
             arm(resolvedPkg)
             val (snap, composer) = env.captureSnapshot(resolvedPkg)
             screenHashBefore = snap?.let { UiLookup.screenHash(it) }.orEmpty()
