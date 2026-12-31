@@ -16,7 +16,9 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.net.ssl.HttpsURLConnection
 
-data class CloudReply(val text:String,val audio:ByteArray?=null,val generated:Boolean=false)
+data class CloudReply(val text:String,val audio:ByteArray?=null,val generated:Boolean=false,val pcm:java.io.InputStream?=null){
+    fun discard(){pcm?.let{Thread{runCatching{it.close()}}.start()};audio?.fill(0)}
+}
 object Cloud {
     private const val host="https://vee-personal-bebo-7d92.wayshift.workers.dev"
     private const val alias="vee.device.v1"
@@ -44,10 +46,25 @@ object Cloud {
     fun propose(c:Context,text:String):CloudPlan? {
         if(!enabled(c))return null
         return CloudPlan.create(text,c.prefs.getBoolean("voice",true) && c.currentStyle()!=Style.FOCUS &&
-            c.prefs.getBoolean("aiVoice",true),SystemClock.elapsedRealtime())
+            c.prefs.getBoolean("aiVoice",true),SystemClock.elapsedRealtime())?.let{
+            val quick=it.tier!=Tier.HARD && c.prefs.getBoolean("fastChat",true) && it.ordinary()
+            it.copy(tier=if(quick)Tier.NORMAL else it.tier,fast=quick,eleven=it.audio && c.prefs.getBoolean("eleven",true))
+        }
     }
-    private fun send(route:String,code:String,body:JSONObject):JSONObject {
+    fun direct(c:Context,p:CloudPlan)=enabled(c) && c.prefs.getBoolean("directChat",true) && p.ordinary()
+    private fun header(input:java.io.InputStream):JSONObject{
+        val line=java.io.ByteArrayOutputStream()
+        while(line.size()<64000){
+            val b=input.read()
+            require(b>=0)
+            if(b==10)return JSONObject(line.toString("UTF-8"))
+            line.write(b)
+        }
+        error("invalid header")
+    }
+    private fun send(route:String,code:String,body:JSONObject,onStream:((java.io.InputStream)->Unit)?=null):JSONObject {
         val connection=URL(host+route).openConnection() as HttpsURLConnection
+        var streaming=false
         try{
             connection.instanceFollowRedirects=false
             connection.useCaches=false
@@ -61,8 +78,18 @@ object Cloud {
             connection.setFixedLengthStreamingMode(bytes.size)
             connection.outputStream.use {it.write(bytes)}
             if(connection.responseCode!=200)return JSONObject().put("failure",connection.responseCode)
+            if(onStream!=null && connection.contentType?.startsWith("application/x-vee-pcm")==true){
+                val input=connection.inputStream.buffered()
+                val meta=header(input)
+                require(meta.getString("text").isNotBlank())
+                onStream(object:java.io.FilterInputStream(input){
+                    override fun close(){try{super.close()}finally{connection.disconnect()}}
+                })
+                streaming=true
+                return meta
+            }
             return JSONObject(connection.inputStream.bufferedReader().use {it.readText()})
-        }finally{connection.disconnect()}
+        }finally{if(!streaming)connection.disconnect()}
     }
     fun usage(c:Context,code:String?=null):String{
         val r=send("/usage",code ?: token(c),JSONObject())
@@ -70,16 +97,18 @@ object Cloud {
         val accounts=r.getJSONObject("accounts")
         fun usd(value:Long)=String.format(java.util.Locale.US,"%.4f",value/1e6)
         return "تقدير الشهر "+usd(r.getLong("total"))+" من "+r.getInt("cap")+" دولار، منهم للصوت "+usd(r.getLong("voice"))+
-            "\nمن بداية الربط • OpenAI "+usd(accounts.getLong("openai"))+" • Claude "+usd(accounts.getLong("claude"))+" • OpenCode "+usd(accounts.getLong("zen"))
+            "\nمن بداية الربط • OpenAI "+usd(accounts.getLong("openai"))+" • Claude "+usd(accounts.getLong("claude"))+" • OpenCode "+usd(accounts.getLong("zen"))+
+            "\nElevenLabs • "+if(r.optBoolean("eleven"))r.optInt("chars").toString()+" / 24000 حرف في Vee" else "مش مربوط"
     }
     fun ask(c:Context,p:CloudPlan):CloudReply=try {
         val code=token(c)
         if(!enabled(c)||SystemClock.elapsedRealtime()>=p.until)CloudReply("اتلغى الطلب قبل الإرسال")
         else {
+            var stream:java.io.InputStream?=null
             val r=send("/ask",code,JSONObject().put("id",UUID.randomUUID().toString()).put("consent",true)
-                .put("tier",p.tier.name.lowercase()).put("text",p.text).put("audio",p.audio))
+                .put("tier",p.tier.name.lowercase()).put("text",p.text).put("audio",p.audio).put("fast",p.fast).put("voice",if(p.eleven)"eleven" else "nova")){stream=it}
             when(r.optInt("failure")){
-                0 -> CloudReply(r.getString("text"),if(r.isNull("audio"))null else Base64.decode(r.getString("audio"),Base64.DEFAULT),true)
+                0 -> CloudReply(r.getString("text"),if(r.isNull("audio"))null else Base64.decode(r.getString("audio"),Base64.DEFAULT),true,stream)
                 409 -> CloudReply("الميزانية مش كفاية أو الطلب اتنفذ قبل كده")
                 401,503 -> CloudReply("راجع رمز الربط في إعدادات الذكاء")
                 else -> CloudReply("الخدمة ما ردّتش. مفيش إعادة إرسال تلقائية")

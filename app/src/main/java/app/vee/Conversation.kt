@@ -59,7 +59,8 @@ object Spoken {
     private val marks=Regex("[ًٌٍَُِّْـ]+")
     fun normalized(text:String)=clean.replace(marks.replace(text,"")," ").replace(Regex("[إأآ]"),"ا").lowercase()
         .replace("ى","ي").trim().replace(Regex("\\s+")," ")
-    private val prefix=Regex("^(?:(?:بقولك(?: ايه)?|ايه(?: الدنيا)?) )?(?:يا|ي|هاي|هي|hey) ?(?:ڤي+|في+|vee|v)(?: |$)",RegexOption.IGNORE_CASE)
+    private val prefix=Regex("^(?:(?:بقولك(?: ايه?)?|ايه?(?: الدنيا)?) )?(?:يا|ي|هاي|هي|hey) ?(?:ڤي+|في+|vee|v)(?: |$)",RegexOption.IGNORE_CASE)
+    fun addressed(text:String)=prefix.containsMatchIn(normalized(text))
     fun commandText(text:String):String {
         val words=Regex("""[^،؟!.,:؛…\s]+""").findAll(text).toList()
         val match=prefix.find(normalized(text)) ?: return text.trim()

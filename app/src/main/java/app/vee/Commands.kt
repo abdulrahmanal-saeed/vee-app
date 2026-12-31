@@ -47,14 +47,14 @@ fun Context.respond(decision:Decision):Reply {
         }
         Skill.OPEN -> Unit
     }
-    val name=task.value.normal()
+    val name=task.value.normal().trimEnd('.','!','؟','?','،')
     if(name in listOf("الاعدادات","settings")) return launch(Intent(android.provider.Settings.ACTION_SETTINGS),"طلبت فتح الإعدادات")
     val learned=book().resolve(name,currentStyle().name)
     if(name=="واتس الشغل" && learned==null)
         return handle(Decision.Prepare(ActionSpec(Operation.APP,name,alias=name)))
     val alias=learned ?: when(name){
         "whatsapp business","واتساب بيزنس","واتس بيزنس" -> "com.whatsapp.w4b"
-        "whatsapp","واتس","الواتس","واتساب","الواتساب" -> "com.whatsapp"
+        "whatsapp","واتس","الواتس","واتساب","الواتساب","واتس اب","الواتس اب" -> "com.whatsapp"
         "الايميل","جيميل" -> "com.google.android.gm"
         "الخرائط","خرائط" -> "com.google.android.apps.maps"
         "youtube","يوتيوب","اليوتيوب" -> "com.google.android.youtube"

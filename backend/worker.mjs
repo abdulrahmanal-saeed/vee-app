@@ -5,7 +5,7 @@ const fail=(status,error)=>reply({error},status)
 export default {
   async fetch(request,env){
     const path=new URL(request.url).pathname
-    if(path==='/health' && request.method==='GET')return reply({service:'vee',version:1})
+    if(path==='/health' && request.method==='GET')return reply({service:'vee',version:2})
     if(!env.DEVICE_TOKEN || env.DEVICE_TOKEN.length<24)return fail(503,'unpaired')
     const given=request.headers.get('Authorization')||''
     const enc=new TextEncoder()
@@ -31,12 +31,27 @@ export default {
     }catch{return fail(400,'input')}
     const job=plan(body,env)
     if(!job)return fail(400,'config')
-    const result=await ledger.reserve(body.id,body.tier,job.reserve,job.speech)
+    const result=await ledger.reserve(body.id,body.tier,job.reserve,job.speech,job.chars)
     if(result==='silent')job.speech=0
+    else if(result==='local')job.chars=0
     else if(result!=='ok')return fail(409,result)
     try{
-      const {text,audio,cost,speech}=await complete(job,body,env)
-      await ledger.settle(body.id,cost,speech)
+      const {text,audio,cost,speech,chars,stream}=await complete(job,body,env)
+      await ledger.settle(body.id,cost,speech,chars)
+      if(stream){
+        // Prefix PCM with one UTF-8 JSON line. The phone can speak before the final byte.
+        const reader=stream.getReader()
+        const output=new ReadableStream({
+          start(c){c.enqueue(new TextEncoder().encode(JSON.stringify({text,model:job.spec.model})+'\n'))},
+          async pull(c){
+            const frame=await reader.read()
+            if(frame.done)c.close()
+            else c.enqueue(frame.value)
+          },
+          cancel(reason){return reader.cancel(reason)}
+        })
+        return new Response(output,{headers:{'Content-Type':'application/x-vee-pcm','Cache-Control':'no-store'}})
+      }
       return reply({text,audio,model:job.spec.model})
     }catch{return fail(502,'provider')}
   }
@@ -45,6 +60,7 @@ export class Ledger extends DurableObject{
   constructor(ctx,env){
     super(ctx,env)
     this.sql=ctx.storage.sql
+    this.sql.exec('CREATE TABLE IF NOT EXISTS speech_chars(id TEXT PRIMARY KEY,month TEXT,chars INTEGER)')
     this.sql.exec('CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY,month TEXT,account TEXT,cost INTEGER,speech INTEGER,done INTEGER DEFAULT 0)')
   }
   summary(){
@@ -56,12 +72,13 @@ export class Ledger extends DurableObject{
       accounts.openai+=row.s
       if(row.month===month){total+=row.c+row.s;voice+=row.s}
     }
-    return {month,total,voice,accounts,cap:Number(this.env.MONTH_USD),ready:Object.keys(catalog).filter(t=>!!this.env[catalog[t].key])}
+    const chars=this.sql.exec('SELECT coalesce(sum(chars),0) AS n FROM speech_chars WHERE month=?',month).toArray()[0].n
+    return {month,total,voice,accounts,chars,eleven:!!(this.env.ELEVENLABS_API_KEY && this.env.ELEVENLABS_VOICE_ID),cap:Number(this.env.MONTH_USD),ready:Object.keys(catalog).filter(t=>!!this.env[catalog[t].key])}
   }
-  reserve(id,tier,reserve,speech){
+  reserve(id,tier,reserve,speech,requested=0){
     return this.ctx.storage.transactionSync(()=>{
       if(this.sql.exec('SELECT id FROM requests WHERE id=?',id).toArray().length)return 'duplicate'
-      const {month,total,accounts,cap}=this.summary()
+      const {month,total,accounts,cap,chars}=this.summary()
       const spec=catalog[tier]
       const silent=!fits(total,accounts,{spec,reserve,speech},cap)
       if(silent){
@@ -69,10 +86,16 @@ export class Ledger extends DurableObject{
         speech=0
       }
       this.sql.exec('INSERT INTO requests(id,month,account,cost,speech) VALUES(?,?,?,?,?)',id,month,spec.account,reserve,speech)
+      if(requested){
+        if(chars+requested>24000)return 'local'
+        this.sql.exec('INSERT INTO speech_chars(id,month,chars) VALUES(?,?,?)',id,month,requested)
+      }
       return silent?'silent':'ok'
     })
   }
-  settle(id,cost,speech){
+  settle(id,cost,speech,chars=0){
+    if(this.sql.exec('SELECT done FROM requests WHERE id=?',id).toArray()[0]?.done!==0)return
+    this.sql.exec('UPDATE speech_chars SET chars=min(chars,?) WHERE id=?',chars,id)
     this.sql.exec('UPDATE requests SET cost=?,speech=?,done=1 WHERE id=? AND done=0',cost,speech,id)
   }
 }

@@ -10,6 +10,7 @@ import java.security.MessageDigest
 class TaskReceiver:BroadcastReceiver(){
     override fun onReceive(context:Context,intent:Intent){
         TaskClock.tick(context)
+        SkillClock.tick(context)
     }
 }
 
@@ -106,9 +107,10 @@ object TaskClock{
         val level=battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
         val access=access(c)
         val list=load(c)
+        val privacy=c.book().copy(enabled=true)
         val pairs=list.map {old->
             val row=old.inZone(zone)
-            old to (row.check(now,zone,access,level,battery.isCharging) ?: if(old!=row)Outcome(row) else null)
+            old to (row.check(now,zone,access && (!row.cycle.watch || privacy.canLearn(row.pkg)),level,battery.isCharging) ?: if(old!=row)Outcome(row) else null)
         }
         commit(c,pairs,now)
     }
@@ -119,7 +121,7 @@ object TaskClock{
         })
     }
     fun notification(c:Context,pkg:String,key:String,posted:Long,priority:Boolean,read:()->String){
-        if(!access(c) || !unlocked(c))return
+        if(!access(c) || !unlocked(c) || !c.book().copy(enabled=true).canLearn(pkg))return
         val now=System.currentTimeMillis()
         recent.entries.removeAll{it.value<now-3600000}
         val hash=MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).take(12).joinToString(""){"%02x".format(it)}
@@ -127,7 +129,6 @@ object TaskClock{
             Bubble.running?.peek()
         val list=load(c)
         if(list.none{it.active && it.cycle.watch && it.pkg==pkg && it.due>now && posted>=it.started})return
-        if(!c.book().copy(enabled=true).canLearn(pkg))return
         val text=read().take(2048)
         if(text.isBlank() || Signals.sensitive(text))return
         val signal=Signal(pkg,text,posted,hash)
@@ -141,7 +142,15 @@ object TaskClock{
         }
         if(updates.any{it.second!=null})commit(c,updates,now)
     }
-    fun propose(c:Context,draft:TaskDraft){
+    fun quick(c:Context,draft:TaskDraft,raw:String):Boolean{
+        if(!unlocked(c) || !allowed(c) || draft.cycle!=Cycle.ONCE || draft.minutes.isBlank() ||
+            !Regex("""^(فكريني|فكرني|ذكرني|ذكريني|remind me) """).containsMatchIn(Spoken.normalized(raw)))return false
+        val now=System.currentTimeMillis()
+        val item=draft.build(now,ZoneId.systemDefault())?:return false
+        if(load(c).any{it.active && it.title==item.title && kotlin.math.abs(it.due-item.due)<30000})return true
+        return replace(c,item)
+    }
+    fun propose(draft:TaskDraft){
         val pending=TaskRequest(draft,SystemClock.elapsedRealtime()+30000)
         request=pending
         Handler(Looper.getMainLooper()).postDelayed({if(request===pending)request=null},30000)

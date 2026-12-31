@@ -58,3 +58,35 @@ test('manual redirect mode works on Workers and refuses to forward credentials',
  }),/provider/)
  assert.equal(count,1)
 })
+
+test('fast speech streams only the reply to ElevenLabs',async()=>{
+ const cfg={...env,ELEVENLABS_API_KEY:'eleven',ELEVENLABS_VOICE_ID:'sample_voice'}
+ const request={...body,tier:'normal',voice:'eleven',fast:true}
+ const job=plan(request,cfg)
+ const calls=[]
+ const result=await complete(job,request,cfg,async(url,init)=>{
+   calls.push([url,init.headers,JSON.parse(init.body)])
+   if(calls.length===1)return Response.json({choices:[{message:{content:'hello'}}]})
+   return new Response('sound')
+ })
+ assert.equal(calls[0][2].model,'gpt-5.4-mini')
+ assert.equal(calls[0][2].reasoning_effort,'none')
+ assert.equal(calls[1][2].text,'hello')
+ assert.equal(calls[1][1]['xi-api-key'],'eleven')
+ assert.equal(calls[1][1].Authorization,undefined)
+ assert.equal(result.chars,5)
+ assert.equal(result.speech,0)
+ assert.equal(await new Response(result.stream).text(),'sound')
+ assert.equal(plan(request,env).speech,0)
+ assert.equal(plan(request,env).chars,0)
+})
+test('eleven failure leaves text, no second provider',async()=>{
+ const cfg={...env,ELEVENLABS_API_KEY:'example',ELEVENLABS_VOICE_ID:'example_voice'}
+ const request={...body,voice:'eleven'}
+ let calls=0
+ const reply=await complete(plan(request,cfg),request,cfg,async()=>++calls===1?Response.json({choices:[{message:{content:'ok'}}]}):new Response(null,{status:403}))
+ assert.equal(calls,2)
+ assert.equal(reply.text,'ok')
+ assert.equal(reply.stream,null)
+ assert.equal(reply.audio,null)
+})

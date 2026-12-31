@@ -49,7 +49,7 @@ data class Reminder(
         }
     }
     fun change(now:Long,label:String,life:Life=state)=copy(result=label,stamp=now,state=life)
-    fun snooze(now:Long)=copy(deferred=now+600000,state=Life.ACTIVE).change(now,"اتأجل ١٠ دقايق")
+    fun snooze(now:Long)=copy(deferred=(if(active)maxOf(now,next) else now)+600000,state=Life.ACTIVE).change(now,"اتأجل ١٠ دقايق")
     fun check(now:Long,zone:ZoneId,access:Boolean,level:Int,charging:Boolean):Outcome?{
         if(!active)return null
         if(cycle.watch && !access)return Outcome(change(now,"اتوقفت • إذن المتابعة اتسحب",Life.PAUSED))
@@ -91,11 +91,11 @@ object Signals{
         val s=digits(text).replace('٫','.').replace('٬',',')
         val pattern=Regex("""(?i)(?:^|[^\d.,])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\s*(?:جنيه|ج\.م|EGP)""")
         return pattern.findAll(s).any {
-            val price=it.groupValues[1].replace(",","").toDoubleOrNull()?:return@any false
+            val price=(it.groupValues[1].replace(",","")+"."+it.groupValues[2].ifBlank{"0"}).toDoubleOrNull()?:return@any false
             price>0 && price<limit
         }
     }
-    fun sensitive(text:String)=Regex("""(?i)\botp\b|passcode|password|verification code|رمز|كود|كلم[هة] السر|تحقق|(?:\p{Nd}[- ]?){12}""").containsMatchIn(text)
+    fun sensitive(text:String)=Regex("""(?i)\botp\b|passcode|password|passcode|sk-|verification code|رمز|كود|كلم[هة] السر|تحقق|(?:\p{Nd}[- ]?){12}""").containsMatchIn(text)
     fun digest(text:String):String{
         val n=Spoken.normalized(text)
         val time=Regex("""(?:الساعة|الساعه|at) +[0-9٠-٩]{1,2}(?::[0-9٠-٩]{2})?""",RegexOption.IGNORE_CASE).find(text)?.value

@@ -2,10 +2,19 @@ package app.vee
 
 import android.graphics.*
 import android.content.SharedPreferences
+import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
+import android.view.MotionEvent
 import android.view.SurfaceHolder
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 object WallpaperArt {
+    /** Where Vee floats on the wallpaper, as fractions of the screen: centre x, centre y, square size by width. */
+    const val VEE_X=.5f
+    const val VEE_Y=.42f
+    const val VEE_SIZE=.62f
+
     fun draw(canvas:Canvas,w:Float,h:Float,tone:Int,dark:Boolean){
         if(w<=0f || h<=0f) return
         fun mix(a:Int,b:Int,t:Float):Int {
@@ -30,28 +39,83 @@ object WallpaperArt {
     }
 }
 
+/**
+ * Vee's live wallpaper: the colour gradient as before, with the 3D Vee floating on it.
+ * She breathes and blinks, turns her head when you swipe between home pages, looks where you tap,
+ * and wears what you chose in the studio. Drawn at 20 fps only while the wallpaper is visible.
+ */
 class VeeWallpaper:WallpaperService(){
     override fun onCreateEngine()=VeeEngine()
     inner class VeeEngine:Engine(),SharedPreferences.OnSharedPreferenceChangeListener {
-        private var visible=false
-        private var ready=false
+        private var loop:VeeLoop?=null
+        private val director=VeeDirector()
+        private val cam=VeeCamera().apply { clear=false }
+        @Volatile private var backChanged=true
+        @Volatile private var lookChanged=true
+        @Volatile private var pageX=.5f
+        @Volatile private var tapX=0f
+        @Volatile private var tapY=0f
+        @Volatile private var tapAt=0L
+        private val lookListener={ lookChanged=true }
+
         override fun onCreate(holder:SurfaceHolder){
             super.onCreate(holder)
+            setTouchEventsEnabled(true)
+            VeeLook.load(this@VeeWallpaper)
+            VeeLook.listen(lookListener)
             prefs.registerOnSharedPreferenceChangeListener(this)
         }
-        override fun onVisibilityChanged(value:Boolean){visible=value; render()}
-        override fun onSurfaceChanged(holder:SurfaceHolder,format:Int,width:Int,height:Int){ready=true;render()}
-        override fun onSurfaceDestroyed(holder:SurfaceHolder){ready=false;super.onSurfaceDestroyed(holder)}
-        override fun onSharedPreferenceChanged(shared:SharedPreferences,key:String?){
-            if(key=="accent" || key=="darkWall") render()
+        override fun onVisibilityChanged(value:Boolean){ loop?.visible=value }
+        override fun onSurfaceChanged(holder:SurfaceHolder,format:Int,width:Int,height:Int){
+            backChanged=true
+            val l=loop
+            if(l==null) start(holder,width,height) else l.resize(width,height)
         }
-        private fun render(){
-            if(!ready || !visible || !surfaceHolder.surface.isValid) return
-            val canvas=surfaceHolder.lockCanvas() ?: return
-            try { WallpaperArt.draw(canvas,canvas.width.toFloat(),canvas.height.toFloat(),accent,prefs.getBoolean("darkWall",false)) }
-            finally { surfaceHolder.unlockCanvasAndPost(canvas) }
+        override fun onSurfaceDestroyed(holder:SurfaceHolder){
+            loop?.finish(); loop=null
+            super.onSurfaceDestroyed(holder)
+        }
+        override fun onSharedPreferenceChanged(shared:SharedPreferences,key:String?){
+            if(key=="accent" || key=="darkWall"){ backChanged=true; lookChanged=true }
+        }
+        override fun onOffsetsChanged(xOffset:Float,yOffset:Float,xStep:Float,yStep:Float,xPixels:Int,yPixels:Int){ pageX=xOffset }
+        override fun onTouchEvent(event:MotionEvent){
+            if(event.actionMasked==MotionEvent.ACTION_UP){
+                val holder=surfaceHolder.surfaceFrame
+                tapX=(event.x/holder.width().coerceAtLeast(1)-WallpaperArt.VEE_X)*2
+                tapY=(event.y/holder.height().coerceAtLeast(1)-WallpaperArt.VEE_Y)*2
+                tapAt=SystemClock.uptimeMillis()
+            }
+        }
+
+        private fun start(holder:SurfaceHolder,width:Int,height:Int){
+            val app=this@VeeWallpaper
+            loop=VeeLoop(app,holder.surface,width,height,frameMs=50,samples=2,onDemand=false){ scene,w,h,now ->
+                val tone=app.accent
+                if(backChanged){
+                    backChanged=false
+                    val bw=min(w,720); val bh=(h.toFloat()*bw/w.coerceAtLeast(1)).roundToInt().coerceAtLeast(1)
+                    val bmp=Bitmap.createBitmap(bw,bh,Bitmap.Config.ARGB_8888)
+                    WallpaperArt.draw(Canvas(bmp),bw.toFloat(),bh.toFloat(),tone,app.prefs.getBoolean("darkWall",false))
+                    scene.background(bmp); bmp.recycle()
+                }
+                if(lookChanged){ lookChanged=false; scene.look(tone,VeeLook.ear) }
+                scene.drawBackground(w,h)
+                val p=director.pose(now)
+                // she looks toward a tap for a couple of seconds, and turns a little with the home pages
+                val tap=((2500-(now-tapAt))/2500f).coerceIn(0f,1f)
+                p.lookX+=tapX*.5f*tap; p.lookY+=tapY*.4f*tap
+                val size=(w*WallpaperArt.VEE_SIZE).roundToInt()
+                cam.w=size; cam.h=size
+                cam.x=(w*WallpaperArt.VEE_X-size/2f).roundToInt()
+                cam.y=(h-(h*WallpaperArt.VEE_Y+size/2f)).roundToInt()
+                cam.yaw=(pageX-.5f)*.5f
+                scene.draw(p,tone,VeeLook.worn,cam,now/1000f)
+            }.also { it.visible=isVisible; it.start() }
         }
         override fun onDestroy(){
+            loop?.finish(); loop=null
+            VeeLook.unlisten(lookListener)
             prefs.unregisterOnSharedPreferenceChangeListener(this)
             super.onDestroy()
         }

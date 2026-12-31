@@ -8,10 +8,11 @@ import androidx.compose.runtime.*
 import java.util.Locale
 
 class Voice(private val context:Context){
+    var onAudio:(()->Unit)?=null
     private val handler=Handler(Looper.getMainLooper())
     private var engine:TextToSpeech?=null
     private var closed=false
-    private var serial=0
+    @Volatile private var serial=0
     private var finished:(()->Unit)?=null
     var options by mutableStateOf<List<String>>(emptyList())
         private set
@@ -62,6 +63,7 @@ class Voice(private val context:Context){
         handler.post {
             if(!closed && id==serial.toString()){
                 speaking=active
+                if(active)onAudio?.invoke()
                 if(!active){val callback=finished;finished=null;callback?.invoke()}
                 if(error) status="تعذّر تشغيل الصوت العربي"
                 android.util.Log.i("VeeVoice",if(error) "Error" else if(active) "Playing" else "Done")
@@ -78,7 +80,25 @@ class Voice(private val context:Context){
         if(engine?.speak(text,TextToSpeech.QUEUE_FLUSH,null,id)!=TextToSpeech.SUCCESS) update(id,false,true)
     }
     private var player:android.media.MediaPlayer?=null
+    private var streaming:CloudReply?=null
     fun play(reply:CloudReply,done:(()->Unit)?=null){
+        if(closed || !context.prefs.getBoolean("voice",true)){reply.discard();done?.invoke();return}
+        if(reply.pcm!=null){
+            stop()
+            val id=serial
+            streaming=reply
+            speaking=true
+            Thread{
+                val played=playPcm(reply.pcm,{serial==id}){handler.post{if(id==serial)onAudio?.invoke()}}
+                handler.post{
+                    if(id==serial){
+                        streaming=null;speaking=false
+                        if(!played)say(reply.text,done) else done?.invoke()
+                    }
+                }
+            }.start()
+            return
+        }
         val bytes=reply.audio
         if(bytes==null){say(reply.text,done);return}
         if(!context.prefs.getBoolean("voice",true)){done?.invoke();return}
@@ -103,7 +123,7 @@ class Voice(private val context:Context){
                 }
                 override fun close(){bytes.fill(0)}
             })
-            mp.setOnPreparedListener {if(id==serial)it.start()}
+            mp.setOnPreparedListener {if(id==serial){it.start();onAudio?.invoke()}}
             mp.setOnCompletionListener {finish(false)}
             mp.setOnErrorListener {_,_,_->finish(true);true}
             mp.prepareAsync()
@@ -111,6 +131,7 @@ class Voice(private val context:Context){
     }
     fun stop(){
         serial++
+        streaming?.discard();streaming=null
         player?.release();player=null
         finished=null
         speaking=false

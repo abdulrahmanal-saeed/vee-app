@@ -44,3 +44,40 @@ test('unconfigured deployment fails closed',async()=>{
   const request=new Request('https://example.org/ask',{method:'POST'})
   assert.equal((await worker.fetch(request,{})).status,503)
 })
+
+test('character budget is separate and falls back to local speech',()=>{
+ const l=make()
+ for(let i=0;i<40;i++)assert.equal(l.reserve('req'+i,'normal',500,0,600),'ok')
+ assert.equal(l.reserve('over','normal',500,0,600),'local')
+ assert.equal(l.summary().chars,24000)
+ l.settle('req0',10,0,20)
+ l.settle('req0',1,0,0)
+ assert.equal(l.summary().chars,23420)
+ assert.equal(l.summary().voice,0)
+})
+
+test('authorized voice request carries a UTF8 header and untouched PCM',async t=>{
+ const ledger=make()
+ const token=crypto.randomUUID()
+ const env={LEDGER:{getByName:()=>ledger},DEVICE_TOKEN:token,OPENAI_API_KEY:'model',
+   ELEVENLABS_API_KEY:'speech',ELEVENLABS_VOICE_ID:'test_voice_123'}
+ const raw=new Uint8Array([0,10,255,23,0,25])
+ const text='أهلا يا بيبو'
+ const saved=globalThis.fetch
+ const {timingSafeEqual}=await import('node:crypto')
+ crypto.subtle.timingSafeEqual=timingSafeEqual; t.after(()=>{delete crypto.subtle.timingSafeEqual})
+ let calls=0
+ globalThis.fetch=async()=>++calls===1?Response.json({choices:[{message:{content:text}}]}):new Response(raw)
+ try{
+   const req=new Request('https://example.org/ask',{method:'POST',headers:{Authorization:'Bearer '+token},
+     body:JSON.stringify({id:crypto.randomUUID(),consent:true,tier:'normal',audio:true,voice:'eleven',fast:true,text:'hi'})})
+   const r=await worker.fetch(req,env)
+   assert.equal(r.status,200)
+   assert.equal(r.headers.get('content-type'),'application/x-vee-pcm')
+   const b=new Uint8Array(await r.arrayBuffer())
+   const end=b.indexOf(10)
+   assert.equal(JSON.parse(new TextDecoder().decode(b.slice(0,end))).text,text)
+   assert.deepEqual(b.slice(end+1),raw)
+   assert.equal(ledger.summary().chars,text.length)
+ }finally{globalThis.fetch=saved}
+})

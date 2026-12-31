@@ -13,7 +13,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_app_vee_LocalDecoder_open(JNIEnv* env, j
     return reinterpret_cast<jlong>(ctx);
 }
 
-extern "C" JNIEXPORT jbyteArray JNICALL Java_app_vee_LocalDecoder_decode(JNIEnv* env,jobject,jlong handle,jshortArray pcm) {
+extern "C" JNIEXPORT jbyteArray JNICALL Java_app_vee_LocalDecoder_decode(JNIEnv* env,jobject,jlong handle,jshortArray pcm,jboolean short_context) {
     auto* ctx=reinterpret_cast<whisper_context*>(handle);
     if(!ctx || !pcm) return nullptr;
     const auto len=env->GetArrayLength(pcm);
@@ -25,6 +25,8 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_app_vee_LocalDecoder_decode(JNIEnv*
     for(const auto s:samples) audio.push_back(s/32768.f);
     auto p=whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     p.n_threads=3;
+    // 512 encoder positions cover 10.24s at 16kHz. Keep extra padding for short commands.
+    if(short_context && len<=96000 && whisper_n_audio_ctx(ctx)>=512) p.audio_ctx=512;
     p.no_context=true;
     p.no_timestamps=true;
     p.single_segment=true;

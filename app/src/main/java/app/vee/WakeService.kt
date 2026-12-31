@@ -34,6 +34,8 @@ class Alerts:NotificationListenerService(){
 
 class WakeService:Service(){
     companion object {
+        var timing by mutableStateOf("")
+            private set
         var status by mutableStateOf("")
         var review by mutableStateOf<CloudPlan?>(null)
             private set
@@ -46,8 +48,121 @@ class WakeService:Service(){
     }
     private val main=Handler(Looper.getMainLooper())
     private val conversation=Conversation()
-    private val voice by lazy { Voice(this) }
-    private val panel by lazy { Caption(this,{ if(review!=null || Handoff.current!=null || TaskClock.request!=null)openReview() else interrupt() },{ end() }) }
+    private var measurement:TurnTime?=null
+    private fun mark(label:String){
+        val m=measurement?:return
+        timing=m.summary(now(),label)
+        measurement=null
+    }
+    private val voice by lazy { Voice(this).also{it.onAudio={mark("بدء التشغيل")}} }
+    private var chatApp:String?=null
+    private var selected:Person?=null
+    private var candidates:List<Person> =emptyList()
+    private var dictated:Dictation?=null
+    private var awaiting:Dictation?=null
+    private fun resetChat(){
+        candidates=emptyList();dictated=null;awaiting=null;chatApp=null;selected=null
+        ChatAccess.current?.cancel()
+    }
+    private fun followQuietly(){
+        mark("تسليم الأمر")
+        val id=conversation.answer(false)
+        conversation.finishReply(now(),id)
+        if(!conversation.active)end() else {sync();display("")}
+    }
+    private fun deliver(d:Dictation,p:Person){
+        if(locked()){end();return}
+        if(Actions.international(p.number)==null){answer("محتاجة رقم دولي واضح");return}
+        if(d.text.isEmpty()){
+            val number=Actions.international(p.number)?:return
+            try{
+                val uri=android.net.Uri.parse("whatsapp://send?phone="+number)
+                startActivity(Intent(Intent.ACTION_VIEW,uri).setPackage(d.app).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                selected=p
+                followQuietly()
+            }catch(_:Exception){answer("تعذّر فتح المحادثة")}
+            return
+        }
+        val token=conversation.decode()
+        sync()
+        if(!openDictation(d,p){clicked->
+            if(alive && generation==token){
+                if(locked())end()
+                else if(clicked)followQuietly()
+                else answer("راجع المسودة في واتساب. ما ضغطتش إرسال")
+            }
+        })answer("مش قادرة أفتح واتساب على الرقم ده")
+    }
+    private fun chatCommand(raw:String):Boolean{
+        val options=candidates
+        val pending=dictated
+        if(pending!=null){
+            dictated=null;candidates=emptyList()
+            val n=Spoken.normalized(raw)
+            val chosen=when(n){
+                "الاول","الاولاني","واحد","1","١"->options.getOrNull(0)
+                "التاني","الثاني","اتنين","2","٢"->options.getOrNull(1)
+                "التالت","الثالث","تلاتة","3","٣"->options.getOrNull(2)
+                else->options.singleOrNull{Spoken.normalized(it.name)==n}
+            }
+            if(chosen==null)answer("الاسم مش واضح، لغيت الإرسال") else deliver(pending,chosen)
+            return true
+        }
+        val prior=awaiting
+        awaiting=null
+        val n=Actions.key(raw)
+        val app=chatApp
+        val contact=selected
+        selected=null
+        if(app!=null && contact!=null && prior==null){
+            val body=QuickChat.followup(raw)
+            if(body!=null){
+                val msg=Dictation(contact.name.ifBlank{contact.number},body,app)
+                if(QuickChat.allowed(msg))deliver(msg,contact) else answer("راجع النص بنفسك")
+                return true
+            }
+        }
+        val target=if(app!=null && prior==null && !n.contains("وابع") && !n.contains("وارسل"))QuickChat.thread(raw) else null
+        val d=if(target!=null)Dictation(target,"",app!!) else if(prior!=null){
+            if(Spoken.normalized(raw) in setOf("لا","بلاش","الغاء","خلاص","الغي")){end();return true}
+            if(Regex("""^(افتح|اتصل|كلم|ابعت|ارسل|الغ|بلاش|خلاص|لا |استني)""").containsMatchIn(n)){
+                answer("لغيت الإرسال");return true
+            }
+            prior.copy(text=raw)
+        }else QuickChat.parse(raw,chatApp) ?: run{
+            if(chatApp!=null && Regex("""^(?:ابعتي|ابعت|ارسلي|ارسل) ل[^:،]+$""").matches(n) && !n.contains("واتس")){
+                awaiting=Dictation(raw.substringAfter(" ").drop(1).trim(),"",chatApp!!)
+                answer("أبعت إيه بالنص؟",true)
+                return true
+            }
+            return false
+        }
+        if(target==null && !QuickChat.allowed(d)){answer("مش هبعت النص ده تلقائي. راجعه بنفسك");return true}
+        if(target==null)chatApp=d.app
+        if(Actions.international(d.target)!=null){deliver(d,Person("",d.target));return true}
+        if(checkSelfPermission(android.Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED){
+            answer("محتاجة إذن جهات الاتصال مرة واحدة من إعدادات Vee، أو قول الرقم");return true
+        }
+        val token=conversation.decode()
+        sync()
+        Thread{
+            val people=runCatching{searchPeople(d.target)}.getOrDefault(emptyList())
+            main.post{
+                if(!alive || generation!=token)return@post
+                if(locked()){end();return@post}
+                when(people.size){
+                    0->answer("مش لاقية الاسم ده في جهات الاتصال")
+                    1->deliver(d,people.single())
+                    2,3->{
+                        candidates=people;dictated=d
+                        answer("تقصد مين؟ "+people.mapIndexed{i,p->(i+1).toString()+" "+p.name+" آخره "+p.number.takeLast(3)}.joinToString("، "),true)
+                    }
+                    else->answer("في أكتر من تلاتة بالاسم ده، قول الاسم كامل")
+                }
+            }
+        }.start()
+        return true
+    }
     private val keyguard by lazy {getSystemService(KeyguardManager::class.java)}
     private val power by lazy {getSystemService(PowerManager::class.java)}
     private val audioManager by lazy {getSystemService(AudioManager::class.java)}
@@ -131,9 +246,8 @@ class WakeService:Service(){
         Bubble.running?.engaged(conversation.active)
     }
     private fun display(message:String){
-        if(locked()){panel.clear();caption="";return}
+        if(locked()){caption="";return}
         caption=message
-        panel.show(message)
     }
     private val timer=object:Runnable{
         override fun run(){
@@ -159,12 +273,14 @@ class WakeService:Service(){
         voice.stop()
         val token=conversation.decode()
         sync()
+        measurement?.networkStart=now()
         display("بجهّز الرد…")
         Thread {
             val result=Cloud.ask(this,plan)
             main.post {
-                if(!alive || conversation.generation!=token)return@post
-                if(locked() || !Cloud.enabled(this) || callInProgress()){end();return@post}
+                if(!alive || conversation.generation!=token){result.discard();return@post}
+                if(locked() || !Cloud.enabled(this) || callInProgress()){result.discard();end();return@post}
+                measurement?.networkEnd=now()
                 answer(result.text,cloud=result)
             }
         }.start()
@@ -176,6 +292,8 @@ class WakeService:Service(){
         understanding.clear()
         review=null
 
+        measurement=null
+        resetChat()
         beganLocked=locked()
         conversation.begin(if(beganLocked)ChatMode.ONE else defaultMode(),now())
         sync()
@@ -185,6 +303,7 @@ class WakeService:Service(){
         main.post(timer)
     }
     fun interrupt(){
+        if(phase==Turn.DECODING)ChatAccess.current?.cancel()
         if(review!=null || Handoff.current!=null || TaskClock.request!=null){openReview();return}
         if(!conversation.active)return
         voice.stop()
@@ -193,6 +312,8 @@ class WakeService:Service(){
         display("سامعاك…")
     }
     fun end(){
+        measurement=null
+        resetChat()
         if(conversation.active && phase==Turn.DECODING && TaskClock.request!=null)TaskClock.clear()
         voiceTicket?.let {Handoff.cancel(this,it)}
         voiceTicket=null
@@ -203,7 +324,7 @@ class WakeService:Service(){
 
         main.removeCallbacks(timer)
         sync()
-        panel.clear();caption=""
+        caption=""
         Bubble.running?.endSession()
         if(!listenForWake)stopSelf()
     }
@@ -221,17 +342,17 @@ class WakeService:Service(){
                 }
             }
         }
-        if((voice.ready || cloud?.audio!=null) && prefs.getBoolean("voice",true) && currentStyle()!=Style.FOCUS){
+        if((voice.ready || cloud?.audio!=null || cloud?.pcm!=null) && prefs.getBoolean("voice",true) && currentStyle()!=Style.FOCUS){
             if(cloud!=null)voice.play(cloud,finished) else voice.say(text,finished)
             main.postDelayed({if(conversation.generation==id){voice.stop();finished()}},30000)
-        } else main.postDelayed({finished()},if(!wait && conversation.mode==ChatMode.ONE) 2400 else 0)
+        } else {cloud?.discard();main.postDelayed({finished()},if(!wait && conversation.mode==ChatMode.ONE) 2400 else 0)}
     }
     private fun process(raw:String){
         if(!conversation.active || !alive)return
         if(locked() && !beganLocked){end();return}
         val text=Spoken.afterCall(raw)
         val norm=Spoken.normalized(text)
-        if(text.isBlank() || norm in setOf("شكرا","شكرا علي المشاهدة","اشتركوا في القناة")){
+        if(text.isBlank() || norm in setOf("شكرا علي المشاهدة","اشتركوا في القناة")){
             if(beganLocked){end();return}
             answer("مسمعتش بوضوح، ممكن تعيد؟",true)
             return
@@ -249,10 +370,26 @@ class WakeService:Service(){
             return
         }
         val original=Spoken.commandText(raw)
+        if(chatCommand(original))return
+        if(Spoken.normalized(original) in setOf("شكرا","تسلمي","ميرسي")){answer("العفو يا بيبو");return}
+        if(Skills.requested(original)){
+            end()
+            if(Main.foreground)runCatching{startActivity(Intent(this,SkillActivity::class.java).putExtra("command",original).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}
+            else android.widget.Toast.makeText(this,"افتح مهاراتي والروتينات من إعدادات Vee",android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        if(VisionText.requested(original)){
+            end()
+            if(Main.foreground)runCatching{startActivity(Intent(this,Vision::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}
+            else android.widget.Toast.makeText(this,"افتح فهم الشاشة من إعدادات Vee أو شارك المحتوى معاها",android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         val taskDraft=TaskDraft.parse(original,java.time.LocalDate.now())
         if(taskDraft!=null){
             understanding.clear()
-            TaskClock.propose(this,taskDraft)
+            if(TaskClock.quick(this,taskDraft,original)){followQuietly();return}
+            TaskClock.propose(taskDraft)
+            voice.say("محتاجة تفاصيل التذكير، المسيني للمراجعة")
             val proposal=TaskClock.request
             val generationId=conversation.decode()
             sync()
@@ -270,6 +407,9 @@ class WakeService:Service(){
             val plan=Cloud.propose(this,text)
             if(plan!=null){
                 review=plan
+                if(Cloud.direct(this,plan)){approve(plan,true);return}
+                measurement=null
+                voice.say("السؤال محتاج مراجعة، المسيني عشان تشوفه")
                 conversation.decode()
                 sync()
                 display("لمراجعة السؤال قبل الإرسال اضغط هنا أو افتح Vee")
@@ -280,6 +420,7 @@ class WakeService:Service(){
         val reply=handle(decision)
         val ticket=Handoff.current
         if(ticket!=null){
+            voice.say("المسيني لمراجعة الطلب")
             voiceTicket=ticket
             conversation.decode()
             sync()
@@ -293,22 +434,34 @@ class WakeService:Service(){
             checkReview()
             return
         }
-        answer(reply.text,decision is Decision.Say && decision.waiting)
+        if(decision.quiet(reply)){
+            if(decision is Decision.Run && decision.task.skill==Skill.OPEN){
+                chatApp=when(Spoken.normalized(decision.task.value)){
+                    "الواتس","واتس","واتساب","الواتساب","واتس اب","الواتس اب","whatsapp"->Messenger.PERSONAL.pkg
+                    "واتساب بيزنس","واتس بيزنس","whatsapp business"->Messenger.BUSINESS.pkg
+                    else->null
+                }
+            }
+            followQuietly()
+        }else answer(reply.text,decision is Decision.Say && decision.waiting)
     }
-    private fun onUtteranceReady(token:Int){
+    private fun onUtteranceReady(token:Int,ended:Long?=null){
         if(!alive || token!=conversation.generation || !conversation.active)return
         if(conversation.expire(now())){end();return}
+        measurement=TurnTime(ended,now())
         conversation.decode()
         sync()
         display("بفهم طلبك…")
     }
     private fun handleAudio(token:Int,pcm:ShortArray,decoder:LocalDecoder,afterWake:Boolean=false){
         // Decode off the main thread. UI cancellation or locking invalidates the token.
-        val result=try { decoder.transcribe(pcm) } catch(_:Exception){""} catch(_:UnsatisfiedLinkError){""}
+        val result=try { decoder.transcribe(pcm,live=true) } catch(_:Exception){""} catch(_:UnsatisfiedLinkError){""}
         main.post {
             if(!alive || generation!=token || phase!=Turn.DECODING)return@post
             if(callInProgress() || (locked() && !beganLocked)){ end();return@post }
-            if(afterWake && (Spoken.afterCall(result).isBlank() || result.isBlank())) begin()
+            measurement?.recognized=now()
+            if(afterWake && !Spoken.addressed(result)){end();return@post}
+            if(afterWake && Spoken.afterCall(result).isBlank()) begin()
             else process(result)
         }
     }
@@ -343,8 +496,10 @@ class WakeService:Service(){
         val wakePattern=Regex("""\b(?:hey|yeah|yah|ya) (?:v|vee|fee)\b""")
         var lastWake=-5000L
         LocalDecoder(this).use { decoder ->
+            runCatching{decoder.prepare()}
             Model(modelPath()).use { model ->
                 Recognizer(model,rate.toFloat(),"""["hey v","hey vee","yeah v","ya v","yah v","ya fee","yeah fee","hey fee","[unk]"]""").use { recognizer ->
+                    recognizer.setWords(true)
                     while(alive) {
                         if(!canListen()){Thread.sleep(350);continue}
                         val audio=AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,rate,mono,pcm,
@@ -372,6 +527,7 @@ class WakeService:Service(){
                             var onset=-1L
                             var lastCheck=0L
                             var silenced=false
+                            var lastSpeech=0L
                             var becameActive=now()
                             while(canListen()){
                                 val count=audio.read(buffer,0,buffer.size)
@@ -402,9 +558,10 @@ class WakeService:Service(){
                                 samples.add(buffer,count)
                                 if(turn==Turn.IDLE){
                                     if(!recognizer.acceptWaveForm(buffer,count))continue
-                                    val words=JSONObject(recognizer.result).optString("text").trim()
+                                    val result=JSONObject(recognizer.result)
+                                    val words=result.optString("text").trim()
                                     val match=wakePattern.find(words)
-                                    if(match!=null && time-lastWake>2400){
+                                    if(match!=null && time-lastWake>2400 && WakeCheck.confident(result,match.value)){
                                         lastWake=time
                                         val combined=match.range.last<words.lastIndex
                                         val audioCopy=if(combined) samples.take() else null
@@ -424,8 +581,9 @@ class WakeService:Service(){
                                 val rms=kotlin.math.sqrt(sum/count)
                                 val talking=turn==Turn.SPEAKING
                                 val threshold=if(talking) maxOf(1150.0,noise*5.0) else maxOf(225.0,noise*2.7)
-                                if(rms>threshold && (!talking || time-becameActive>340)){
+                                if(rms>threshold && (!talking || time-becameActive>260)){
                                     if(onset<0)onset=time
+                                    lastSpeech=time
                                     voiced++
                                     silence=0
                                 } else {
@@ -439,10 +597,11 @@ class WakeService:Service(){
                                     continue
                                 }
                                 if(voiced<3 && silence>4){onset=-1;voiced=0}
-                                if(!talking && voiced>=3 && (silence>=14 || time-onset>=10800)){
+                                if(!talking && voiced>=3 && (silence>=9 || time-onset>=10800)){
                                     val length=((time-onset+300)*16).toInt()
                                     val clip=samples.take(length)
-                                    main.post { onUtteranceReady(token) }
+                                    val ended=lastSpeech
+                                    main.post { onUtteranceReady(token,ended) }
                                     handleAudio(token+1,clip,decoder)
                                     samples.clear()
                                     onset=-1;voiced=0;silence=0
@@ -470,13 +629,13 @@ class WakeService:Service(){
         }
     }
     override fun onDestroy(){
+        resetChat()
         review=null
         alive=false
         main.removeCallbacksAndMessages(null)
         prefs.unregisterOnSharedPreferenceChangeListener(preference)
         current=null
         voice.close()
-        panel.clear()
         Bubble.running?.engaged(false)
         status="";phase=Turn.IDLE;caption=""
         super.onDestroy()

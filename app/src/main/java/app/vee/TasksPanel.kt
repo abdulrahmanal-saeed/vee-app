@@ -31,6 +31,7 @@ private fun fresh():TaskDraft{
     var message by remember {mutableStateOf("")}
     var filter by remember {mutableStateOf("")}
     val scroll=rememberScrollState()
+    var saving by remember{mutableStateOf(false)}
     var remaining by remember{mutableIntStateOf(30)}
     var permissionRefresh by remember{mutableIntStateOf(0)}
     val askPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){
@@ -40,7 +41,7 @@ private fun fresh():TaskDraft{
     val allowed=remember(TaskClock.version,permissionRefresh){TaskClock.allowed(this)}
     val access=remember(TaskClock.version,permissionRefresh){TaskClock.access(this)}
     val apps=installedApps(this)
-    fun close(){TaskClock.clear();edit=null;draft=null;filter=""}
+    fun close(){TaskClock.clear();edit=null;draft=null;filter="";saving=false}
     fun replace(r:Reminder,next:Reminder?){
         message=if(TaskClock.replace(this,next,r))next?.result?:"اتمسحت المهمة" else TaskClock.warning
     }
@@ -130,14 +131,18 @@ private fun fresh():TaskDraft{
             if(preview!=null)Text((if(d.cycle.condition)"تنتهي " else "المرة الجاية ")+moment(preview.due))
             if(!valid)Text("راجع العنوان والموعد أو شروط المتابعة والإذن. ما تضيفش أسرار.")
             Row{
-                Button(enabled=valid,onClick={
+                Button(enabled=valid && !saving,onClick={
+                    if(saving || draft!==d)return@Button
                     val live=d.build(System.currentTimeMillis(),ZoneId.systemDefault(),edit)
                     if(live==null || !Main.foreground || !TaskClock.unlocked(this@TasksPanel))return@Button
-                    if(timed && (pending==null || pending!==TaskClock.request || pending.expires<=SystemClock.elapsedRealtime())){
+                    if((pending!=null || timed) && (pending==null || pending!==TaskClock.request || pending.expires<=SystemClock.elapsedRealtime())){
                         close();message="انتهت المهلة";return@Button
                     }
-                    if(live.cycle.watch && !TaskClock.access(this@TasksPanel))return@Button
-                    if(TaskClock.replace(this@TasksPanel,live,edit)){close();tab=0;message="حفظت المهمة على الجهاز"}
+                    if(live.cycle.watch && (!TaskClock.access(this@TasksPanel) || !book().copy(enabled=true).canLearn(live.pkg)))return@Button
+                    saving=true
+                    if(TaskClock.replace(this@TasksPanel,live,edit)){
+                        close();tab=if(live.cycle.condition)1 else 0;message="حفظت المهمة على الجهاز"
+                    }else saving=false
                 }){Text("حفظ")}
                 TextButton(onClick={close();message="اتلغى التعديل"}){Text("إلغاء")}
             }
@@ -146,17 +151,26 @@ private fun fresh():TaskDraft{
             FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 listOf("القادمة","المتابعات","السابقة").forEachIndexed{i,s->FilterChip(tab==i,{tab=i;message=""},{Text(s)})}
             }
+            if(tab==1)TaskAudio()
             val visible=rows.filter{r->when(tab){
                 0->!r.cycle.condition && r.state in setOf(Life.ACTIVE,Life.PAUSED)
                 1->r.cycle.condition && r.state in setOf(Life.ACTIVE,Life.PAUSED)
-                else->r.state in setOf(Life.DONE,Life.CANCELLED) || r.lastHit>0
-            }}.sortedBy{if(tab==2)-it.stamp else it.next}
+                else->r.state in setOf(Life.DONE,Life.CANCELLED) || r.lastHit>0 || r.result.contains("التنبيه")
+            }}.sortedWith(compareBy<Reminder>{if(tab==2 && it.result.contains("مهم •"))0 else 1}.thenBy{if(tab==2)-it.stamp else it.next})
             if(visible.isEmpty())Text("مفيش مهام هنا دلوقتي")
+            if(tab==2){
+                val counts=visible.filter{it.lastHit>0}.groupBy{it.pkg}
+                counts.forEach{(pkg,hits)->
+                    val top=hits.count{it.result.startsWith("مهم •")}
+                    Text((apps.find{it.pkg==pkg}?.label?:pkg)+" • "+hits.size+" متابعات مطابقة، منها "+top+" مهمة")
+                }
+            }
             visible.forEach {r->
                 Column(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color.White.copy(.8f),RoundedCornerShape(20.dp)).padding(14.dp)){
                     Text(r.title,style=MaterialTheme.typography.titleMedium)
                     Text(r.cycle.label+" • "+(if(r.cycle.condition)"لحد " else "")+moment(r.next))
                     if(r.cycle.watch)Text((apps.find{it.pkg==r.pkg}?.label?:r.pkg)+" • "+r.word)
+                    if(r.cycle.watch && r.state==Life.PAUSED)Text("المتابعة متوقفة")
                     Text(r.result,style=MaterialTheme.typography.bodySmall)
                     if(r.stamp>0)Text(moment(r.stamp),style=MaterialTheme.typography.bodySmall)
                     FlowRow{
@@ -173,7 +187,7 @@ private fun fresh():TaskDraft{
                                 }
                             }){Text(if(r.active)"إيقاف" else "استئناف")}
                             if(!r.cycle.condition && r.active){
-                                TextButton(onClick={replace(r,r.snooze(System.currentTimeMillis()))}){Text("بعد ١٠ د")}
+                                TextButton(onClick={replace(r,r.snooze(System.currentTimeMillis()))}){Text("تأجيل ١٠ د")}
                                 if(r.cycle.periodic)TextButton(onClick={
                                     val now=System.currentTimeMillis()
                                     replace(r,r.advance(now,ZoneId.systemDefault()).change(now,"تخطيت مرة"))

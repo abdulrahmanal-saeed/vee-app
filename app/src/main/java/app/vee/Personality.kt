@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.viewinterop.AndroidView
 import java.util.Calendar
 import kotlin.math.roundToInt
 
@@ -93,6 +94,9 @@ fun Main.Designer(tone:Color){
             androidx.compose.foundation.Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))){
                 drawContext.canvas.nativeCanvas.let { WallpaperArt.draw(it,size.width,size.height,tone.toArgb(),dark) }
             }
+            // the 3D Vee where the live wallpaper puts her (centre 42% down, 62% of the width)
+            AndroidView(factory={ Vee3DView(it) },modifier=Modifier.align(Alignment.TopCenter).offset(y=(254*WallpaperArt.VEE_Y-138*WallpaperArt.VEE_SIZE/2).dp)
+                .size((138*WallpaperArt.VEE_SIZE).dp),update={ it.recolor(tone.toArgb()); it.show(Mood.Idle) })
         }
         Row(verticalAlignment=Alignment.CenterVertically){
             Text("خلفية داكنة",Modifier.weight(1f))

@@ -32,7 +32,7 @@ data class TaskDraft(
                 val clock=runCatching{LocalTime.parse(Signals.digits(time).padStart(5,'0'))}.getOrNull()?:return null
                 val start=first.atTime(clock)
                 if(zone.rules.getValidOffsets(start).size!=1)return null
-                anchor=day.dayOfMonth
+                anchor=if(old!=null && old.cycle==Cycle.MONTHLY && cycle==Cycle.MONTHLY && old.local.substringBefore("T")==day.toString())old.anchor else day.dayOfMonth
                 local=start.toString()
                 start.atZone(zone).toInstant().toEpochMilli()
             }
@@ -52,7 +52,16 @@ data class TaskDraft(
         private val relative=Regex("""(?:^| )(?:بعد|in) +(نص ساع[هة]|ربع ساع[هة]|ساعتين|ساع[هة]|دقيق[هة]|دقيقتين|[0-9]+ +(?:دقايق|دقائق|دقيق[هة]|ساعات|ساع[هة]|minutes?|hours?))(?= |$)""")
         fun parse(raw:String,today:LocalDate):TaskDraft? {
             var n=Signals.digits(Actions.key(raw.trim())).replace(Regex("[،؟!?]")," ").replace(Regex("\\s+")," ").trim()
-            if(Regex("^(ملاحظة|ملاحظه|note|ابعتي|ابعت|واتس|واتساب|ايميل|email|افتحي|افتح|علمي|افتكري) ").containsMatchIn(n))return null
+            if(Regex("^(send|message|whatsapp|mail|اكتبي|اكتب|ملاحظة|ملاحظه|note|ابعتي|ابعت|واتس|واتساب|ايميل|email|افتحي|افتح|علمي|افتكري) ").containsMatchIn(n))return null
+            if(n.startsWith("لو ") && (n.contains("مردش") || n.contains("ما ردش"))){
+                val hours=when{
+                    n.contains("يومين")->"48"
+                    n.contains("يوم")->"24"
+                    else->""
+                }
+                return TaskDraft("متابعة الرد",Cycle.ABSENT,duration=hours)
+            }
+            if(n.startsWith("لما التحميل يخلص"))return TaskDraft("انتهاء التحميل",Cycle.DOWNLOAD)
             if(n.startsWith("راقبي ")||n.startsWith("تابعي ")||n.startsWith("watch ")){
                 val text=n.substringAfter(" ")
                 val kind=when{
@@ -64,6 +73,7 @@ data class TaskDraft(
                 return TaskDraft(title=text,cycle=kind)
             }
             val introMatch=intro.find(n)?:return null
+            if(introMatch.range.first==0 && Regex("""^(الساعة|الساعه|at) .*(خليها|خليه|قصدي|make it|actually) """).containsMatchIn(n.substring(introMatch.range.last+1)))return null
             n=n.replaceRange(introMatch.range," ").trim()
             val relativeMatch=relative.find(n)
             if(relativeMatch!=null){
@@ -83,7 +93,7 @@ data class TaskDraft(
             if(battery!=null)return TaskDraft(n.removeRange(battery.range).trim(),Cycle.LOW,threshold=battery.groupValues[1])
             val charge=Regex("""لما (?:اوصل|احط) الشاحن""").find(n)
             if(charge!=null)return TaskDraft(n.removeRange(charge.range).trim(),Cycle.CHARGE)
-            val pattern=Regex("""اول كل شهر|كل شهر|كل يوم|كل اسبوع|ايام (?:العمل|الشغل)|من الاحد للخميس|كل (?:يوم )?(?:الاحد|احد|الاتنين|الثلاثاء|الاربعاء|الخميس|الجمعة|السبت)|daily|weekly|monthly""")
+            val pattern=Regex("""اول كل شهر|كل شهر|كل اسبوع|ايام (?:العمل|الشغل)|من الاحد للخميس|كل (?:يوم )?(?:الاحد|احد|الاتنين|الثلاثاء|الاربعاء|الخميس|الجمعة|السبت)|كل يوم|daily|weekly|monthly""")
             val recurrence=pattern.find(n)?.value
             var date=today
             val cycle=when(recurrence){
@@ -104,6 +114,7 @@ data class TaskDraft(
                 date=Actions.date(day.groupValues[1],today)?:date
                 n=n.replaceRange(day.range," ").trim()
             }
+            n=n.replace(Regex(" +")," ").trim()
             val clock=Regex("""(?:^| )(?:الساع[هة]|at) +(.+)""").find(n)
             var time=""
             if(clock!=null){

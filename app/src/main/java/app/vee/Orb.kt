@@ -2,21 +2,34 @@ package app.vee
 
 import android.content.Context
 import android.graphics.*
+import android.os.SystemClock
+import android.view.TextureView
 import android.view.View
+import android.widget.FrameLayout
 import kotlin.math.*
 
-
-/** Render the cutout on a deformable grid. Only the eye areas follow a touch. */
-class Orb(context:Context,val side:Int):View(context){
-    private val face=floatingFace(resources,side)
-    private val ink=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+/**
+ * The floating orb, now the 3D Vee. Bubble drives it with the same properties as the old 2D cutout
+ * (closed, wink, gaze, tilt, compact, shift, tab, pulse, spark) and calls invalidate() each step.
+ * Vee is drawn only when one of them changes, so a tucked or idle orb costs nothing.
+ * The window must be hardware accelerated for the TextureView (Bubble sets the flag).
+ */
+class Orb(context:Context,val side:Int):FrameLayout(context),TextureView.SurfaceTextureListener {
+    private val texture=TextureView(context).apply { isOpaque=false }
     private val glow=Paint(Paint.ANTI_ALIAS_FLAG)
-    private val n=40
-    private val mesh=FloatArray((n+1)*(n+1)*2)
-    private val weights=FloatArray(mesh.size/2)
+    private val overlay=object:View(context){ override fun onDraw(canvas:Canvas){ drawOverlay(canvas) } }
+    private var loop:VeeLoop?=null
+    private var ready=false
+    @Volatile private var lookChanged=true
+    private val cam=VeeCamera().apply { distance=5.2f; targetY=0f; shadow=false }
+    private val lookListener:()->Unit={ lookChanged=true; loop?.request() }
+
     var tint=context.accent
-        set(value){ field=value;ink.colorFilter=shellFilter(value);invalidate() }
+        set(value){ field=value; lookChanged=true; invalidate() }
     var shift=0f
+        set(value){ field=value; texture.translationX=value }
+    var shiftY=0f
+        set(value){field=value;texture.translationY=value}
     var closed=0f
     var tilt=0f
     var tab=0f
@@ -28,24 +41,67 @@ class Orb(context:Context,val side:Int):View(context){
     var wink=0f
     var spark=0f
     private val bolt=Path().apply {
-        moveTo(.82f*side,.61f*side)
-        lineTo(.73f*side,.75f*side)
-        lineTo(.80f*side,.75f*side)
-        lineTo(.77f*side,.85f*side)
-        lineTo(.88f*side,.70f*side)
-        lineTo(.81f*side,.70f*side)
-        close()
+        moveTo(.82f*side,.61f*side); lineTo(.73f*side,.75f*side); lineTo(.80f*side,.75f*side)
+        lineTo(.77f*side,.85f*side); lineTo(.88f*side,.70f*side); lineTo(.81f*side,.70f*side); close()
     }
+
     init {
-        tint=context.accent
         contentDescription="فتح Vee"
-        for(j in 0..n) for(i in 0..n) {
-            val dx=(abs(i.toFloat()/n-.5f)-.17f)/.16f
-            val dy=(j.toFloat()/n-.46f)/.17f
-            weights[j*(n+1)+i]=((1.25f-dx*dx-dy*dy)*2).coerceIn(0f,1f)
-        }
+        addView(texture,LayoutParams(side,side))
+        addView(overlay,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
+        texture.surfaceTextureListener=this
+        VeeLook.load(context)
+        ready=true
     }
-    override fun onDraw(canvas:Canvas){
+
+    /** Bubble calls this after every change: redraw the 3D Vee and the glow layer. */
+    override fun invalidate(){
+        super.invalidate()
+        if(!ready) return // called by View's own constructor, before these fields exist
+        overlay.invalidate()
+        texture.alpha=if(tab>=1f) 0f else 1f-.32f*closed
+        loop?.request()
+    }
+
+    override fun onAttachedToWindow(){ super.onAttachedToWindow(); VeeLook.listen(lookListener) }
+    override fun onDetachedFromWindow(){ VeeLook.unlisten(lookListener); super.onDetachedFromWindow() }
+    override fun onWindowVisibilityChanged(v:Int){ super.onWindowVisibilityChanged(v); loop?.visible=v==VISIBLE }
+
+    override fun onSurfaceTextureAvailable(s:SurfaceTexture,w:Int,h:Int){
+        lookChanged=true
+        loop=VeeLoop(context,s,w,h,frameMs=33,samples=2,onDemand=true){ scene,vw,vh,now ->
+            if(lookChanged){ lookChanged=false; scene.look(tint,VeeLook.ear) }
+            cam.w=vw; cam.h=vh
+            scene.draw(pose(now),tint,VeeLook.worn,cam,now/1000f)
+        }.also { it.visible=windowVisibility==VISIBLE; it.start() }
+    }
+    override fun onSurfaceTextureSizeChanged(s:SurfaceTexture,w:Int,h:Int){ loop?.resize(w,h) }
+    override fun onSurfaceTextureDestroyed(s:SurfaceTexture):Boolean { loop?.finish(); loop=null; return true }
+    override fun onSurfaceTextureUpdated(s:SurfaceTexture){}
+
+    /** The orb's properties as a rig pose. Bubble owns the blink, so there is no idle blink here. */
+    private fun pose(now:Long)=VeePose().apply {
+        val sec=(now%3_600_000L)/1000f
+        val shut=max(closed,wink)
+        openL=max(.08f,1f-shut); openR=max(.08f,1f-closed)
+        if(closed>.7f) eye="closed"
+        if(closed>.7f) mouth="small"
+        screenDim=.4f*closed
+        lookX=gazeX*.6f; lookY=gazeY*.45f
+        this.tilt=this@Orb.tilt
+        sx=compact; sy=compact
+        ringPhase=sec/5; ringGlow=1f-.5f*closed
+        if(tab<1f && closed<.7f)when(WakeService.phase){
+            Turn.SPEAKING->{mouth="open";mouthOpen=.25f+.6f*abs(sin(sec*14));ringGlow=1.25f}
+            Turn.DECODING->{lookY=-.45f;lookX=.35f;mouth="small";ringGlow=1f+.22f*sin(sec*6)}
+            Turn.LISTEN,Turn.FOLLOW,Turn.WAIT->{this.tilt+=6f;mouth="small";ringGlow=1.2f}
+            else->Unit
+        }
+        if(spark>0f){ ringColor=0xFF7CF5C8.toInt(); ringGlow=1f+.15f*spark }
+    }
+
+    /** The edge tab, the listening pulse and the charging badge, as before. */
+    private fun drawOverlay(canvas:Canvas){
         val r=side*.5f
         val d=resources.displayMetrics.density
         if(tab>0){
@@ -63,50 +119,18 @@ class Orb(context:Context,val side:Int):View(context){
         }
         if(tab>=1f) return
         canvas.save()
-        canvas.translate(shift,0f)
+        canvas.translate(shift,shiftY)
         canvas.rotate(tilt,r,r)
         canvas.scale(compact,compact,r,r)
-        ink.alpha=((1f-.32f*closed)*255).roundToInt()
-        var k=0
-        for(j in 0..n) for(i in 0..n){
-            val weight=weights[k/2]
-            val squash=if(i<n/2) max(closed,wink) else closed
-            val x=i.toFloat()/n
-            val y=j.toFloat()/n
-            mesh[k++]=(x+weight*gazeX*.026f*(1f-squash))*side
-            mesh[k++]=(y+weight*((.47f-y)*squash*.94f+gazeY*.024f*(1f-squash)))*side
-        }
-        canvas.drawBitmapMesh(face,n,n,mesh,0,null,0,ink)
-        if(closed>0f || wink>0f){
-            for(i in 0..1){
-                val amount=if(i==0) max(wink,closed) else closed
-                if(amount<=0f) continue
-                val cx=side*(if(i==0) .33f else .67f)
-                val cy=side*.47f
-                glow.color=Color.rgb(32,30,54)
-                glow.alpha=(amount*230).toInt()
-                canvas.drawOval(cx-.078f*side,cy-.047f*side,cx+.078f*side,cy+.047f*side,glow)
-                glow.color=Color.rgb(230,228,255)
-                glow.alpha=(amount*229).toInt()
-                glow.style=Paint.Style.STROKE
-                glow.strokeWidth=1.65f*d
-                glow.strokeCap=Paint.Cap.ROUND
-                canvas.drawArc(cx-.055f*side,cy-.054f*side,cx+.055f*side,cy+.016f*side,14f,152f,false,glow)
-                glow.style=Paint.Style.FILL
-            }
-        }
         if(spark>0f){
-            glow.color=Color.rgb(22,109,85)
-            glow.alpha=(spark*246).toInt()
+            glow.color=Color.rgb(22,109,85); glow.alpha=(spark*246).toInt()
             canvas.drawCircle(.80f*side,.73f*side,.137f*side,glow)
-            glow.color=Color.WHITE
-            glow.alpha=(spark*255).toInt()
+            glow.color=Color.WHITE; glow.alpha=(spark*255).toInt()
             canvas.drawPath(bolt,glow)
         }
         if(pulse>0f){
             val x=if(onRight) side*.095f else side*.905f
-            glow.color=Color.WHITE
-            glow.alpha=(pulse*245).toInt()
+            glow.color=Color.WHITE; glow.alpha=(pulse*245).toInt()
             canvas.drawOval(x-d*1.7f,r-d*6,x+d*1.7f,r+d*6,glow)
             glow.alpha=(pulse*80).toInt()
             canvas.drawCircle(x,r,d*9,glow)
@@ -114,5 +138,3 @@ class Orb(context:Context,val side:Int):View(context){
         canvas.restore()
     }
 }
-
-

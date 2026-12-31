@@ -21,7 +21,8 @@ class Bubble:Service(){
     private lateinit var view:Orb
     private val p by lazy {
         WindowManager.LayoutParams(size,size,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT).apply {
             gravity=Gravity.TOP or Gravity.LEFT
             softInputMode=WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
@@ -143,6 +144,7 @@ class Bubble:Service(){
         view=Orb(this,size)
         view.setOnClickListener {
             if(WakeService.phase!=Turn.IDLE) WakeService.current?.interrupt()
+            else if(WakeService.current!=null && prefs.getBoolean("wake",false))WakeService.current?.begin()
             else if(stage==Stage.TUCK || stage==Stage.PEEK || stage==Stage.CHARGE || stage==Stage.SLEEPY) wake()
             else {
                 reset()
@@ -321,17 +323,23 @@ class Bubble:Service(){
         }
         view.pulse=if(stage==Stage.PEEK) (.55f+.45f*sin(8*t))*a else if(WakeService.phase in listOf(Turn.LISTEN,Turn.FOLLOW,Turn.WAIT)) .5f+.4f*sin(t*5) else 0f
         if(time-gazeTime>650){view.gazeX*=.8f;view.gazeY*=.8f}
-        place()
+        // Float inside the existing window. Move the window only for drags and transitions.
+        if(u>=1f && (stage==Stage.ACTIVE || nap)){
+            val baseX=anchor()-sign*d*(if(nap && presence.docked){if(keyboard>0)4f else 24f}else if(nap)5f else 9f)
+            val baseY=(if(presence.docked)dockY else homeY).coerceIn(0f,maxY.toFloat())
+            place(baseX,if(keyboard>0)min(baseY,maxY-8*d) else baseY)
+        }else place()
         if(tuck && u>=1f) return
-        view.postDelayed(tick,if(u<1f || stage==Stage.WAKE) 16L else if(nap) 100L else 50L)
+        view.postDelayed(tick,if(u<1f || stage==Stage.WAKE) 33L else if(nap) 100L else if(WakeService.phase==Turn.IDLE) 66L else 50L)
     }
-    private fun place(){
-        val left=x.roundToInt().coerceIn(0,maxX)
-        val top=y.roundToInt().coerceIn(0,maxY)
+    private fun place(windowX:Float=x,windowY:Float=y){
+        val left=windowX.roundToInt().coerceIn(0,maxX)
+        val top=windowY.roundToInt().coerceIn(0,maxY)
         val width=if(view.tab>=1f) (19*d).roundToInt() else if(stage==Stage.PEEK && abs(x-anchor())>=size*.48f) size/2 else size
         val xx=if(right && width<size) w-width else left
         view.onRight=right
         view.shift=x-xx
+        view.shiftY=(y-windowY).coerceIn(-8*d,8*d)
         if(p.x!=xx || p.y!=top || p.width!=width){
             p.x=xx;p.y=top;p.width=width
             wm.updateViewLayout(view,p)

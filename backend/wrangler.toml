@@ -8,7 +8,7 @@ preview_urls = false
 enabled = false
 
 [vars]
-MONTH_USD = "20"
+MONTH_USD = "19"
 
 [[durable_objects.bindings]]
 name = "LEDGER"

@@ -7,6 +7,7 @@ export const catalog = {
   hard: {key:'ANTHROPIC_API_KEY', account:'claude', model:'claude-sonnet-4-6', input:3, output:15,
     url:'https://api.anthropic.com/v1/messages'}
 }
+const fast={...catalog.normal,model:'gpt-5.4-mini',input:0.75,output:4.50}
 const system='أنتِ Vee مساعدة بيبو. ردي بالمصري بشكل طبيعي ومختصر في ٣ جمل، أو بنفس لغة المستخدم. لا تدّعي تنفيذ إجراءات. لا تطلبي كلمات مرور أو مفاتيح.'
 const bytes=s=>new TextEncoder().encode(s).length
 const maxTokens=512
@@ -14,10 +15,13 @@ export function plan(body,env){
   if(!body || typeof body.text!=='string' || !body.text.trim() || bytes(body.text)>8000 ||
     !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(body.id) ||
     !Object.hasOwn(catalog,body.tier) || body.consent!==true || typeof body.audio!=='boolean') return null
-  const spec=catalog[body.tier]
-  if(!env[spec.key] || (body.audio && !env.OPENAI_API_KEY))return null
+  const quick=body.fast===true && body.tier==='normal'
+  const spec=quick?fast:catalog[body.tier]
+  const eleven=body.audio && body.voice==='eleven'
+  const chars=eleven && env.ELEVENLABS_API_KEY && /^[a-zA-Z0-9_-]{10,80}$/.test(env.ELEVENLABS_VOICE_ID||'')?600:0
+  if(!env[spec.key] || (body.audio && !eleven && !env.OPENAI_API_KEY))return null
   const reserve=Math.ceil((bytes(system)+bytes(body.text)+512)*spec.input+maxTokens*spec.output)
-  return {spec,reserve,speech:body.audio?600*15:0}
+  return {spec,reserve,quick,chars,speech:body.audio&&!eleven?600*15:0}
 }
 export function fits(total,accounts,job,cap){
   const {spec,reserve,speech}=job
@@ -37,6 +41,11 @@ export async function complete(job,body,env,fetcher=fetch){
   const messages=[{role:'user',content:body.text}]
   const headers=claude?{'x-api-key':key,'anthropic-version':'2023-06-01'}:{Authorization:'Bearer '+key}
   const data={model:spec.model,messages,max_tokens:maxTokens}
+  if(job.quick){
+    delete data.max_tokens
+    data.max_completion_tokens=240
+    data.reasoning_effort='none'
+  }
   if(claude)data.system=system
   else messages.unshift({role:'system',content:system})
   if(spec.account==='openai')data.store=false
@@ -61,6 +70,15 @@ export async function complete(job,body,env,fetcher=fetch){
       }
     }catch{ /* Ambiguous billing. Keep speech charge, return text. */ }
   }
-  return {text,audio,cost,speech}
+  let stream=null,chars=0
+  if(job.chars && text.length<=job.chars && cost<=job.reserve){
+    chars=text.length
+    try{
+      const response=await post(fetcher,'https://api.elevenlabs.io/v1/text-to-speech/'+env.ELEVENLABS_VOICE_ID+'/stream?output_format=pcm_16000',
+        {'xi-api-key':env.ELEVENLABS_API_KEY},{text,model_id:'eleven_flash_v2_5'})
+      if(!response.headers.get('content-type')?.includes('json'))stream=response.body
+    }catch{ /* Keep the character charge on ambiguous errors. Never send to a second voice provider. */ }
+  }
+  return {text,audio,cost,speech,chars,stream}
 }
 

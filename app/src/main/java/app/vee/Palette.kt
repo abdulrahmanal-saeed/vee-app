@@ -102,7 +102,7 @@ private fun ColorPicker(initial:Int,dismiss:()->Unit,save:(Int)->Unit){
         Surface(shape=RoundedCornerShape(28.dp),color=Color(0xfffffbfa)){
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),horizontalAlignment=Alignment.CenterHorizontally){
                 Text("اختار لون Vee",fontSize=20.sp,fontWeight=FontWeight.Bold)
-                AndroidView(factory={Face(it)},modifier=Modifier.size(138.dp),
+                AndroidView(factory={Vee3DView(it)},modifier=Modifier.size(138.dp),
                     update={it.recolor(selected);it.show(Mood.Idle)})
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr){
                     Canvas(Modifier.fillMaxWidth().height(144.dp).clip(RoundedCornerShape(16.dp))
