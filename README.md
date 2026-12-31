@@ -2,7 +2,7 @@
 
 [تعليمات الاستئناف](AGENTS.md) · [الخطة](PLAN.md) · [آخر حالة](PROGRESS.md) · [دليل البناء](docs/RUNBOOK.md) · [معاينة OpenCode](docs/OPENCODE.md)
 
-**مصدر الحقيقة هو GitHub `main`:** <https://github.com/abdulrahmanal-saeed/vee-app> — فيه نسخة 0.14.2 كاملة وفرع `vee-3d` مدموج فيها (2027-01-01). أحدث بناء محلي [Vee-0.15.apk](Vee-0.15.apk) (versionCode 17، 133 اختبار محلي و`assembleDebug` ناجحان وتوقيع v2 متحقق، SHA256 `685B5AF1…C6993`) ومثبت على Galaxy A15 ومحتاج معاينة؛ الـAPK والصور واللوجات محلية ومستبعدة من Git. راجع [تفاصيل الصوت والأداء](docs/OPENCODE-0.14.2.md) و[تفاصيل الـ3D](docs/vee-3d.md). راجع [المرحلة الثامنة](docs/phases/phase-8.md). معاينة 0.6 مستقلة. تفاصيل 0.1 و0.4 تحت للتاريخ فقط. راجع حالة المشروع قبل تفسير أي سلوك قديم.
+**مصدر الحقيقة هو GitHub `main`:** <https://github.com/abdulrahmanal-saeed/vee-app> — فيه نسخة 0.14.2 + دمج `vee-3d` + دمج PRs #2–#8 (Routing/Plan/Bridge/Perf/Security). أحدث بناء محلي [Vee-0.16.apk](Vee-0.16.apk) (versionCode 18، 177 اختبار محلي ناجح وتوقيع v2 متحقق، SHA256 `3B38B109…11BA8`) ومثبت على Galaxy A15 ومحتاج معاينة؛ الـAPK والصور واللوجات محلية ومستبعدة من Git. راجع [تفاصيل الصوت والأداء](docs/OPENCODE-0.14.2.md) و[تفاصيل الـ3D](docs/vee-3d.md). راجع [المرحلة الثامنة](docs/phases/phase-8.md). معاينة 0.6 مستقلة. تفاصيل 0.1 و0.4 تحت للتاريخ فقط. راجع حالة المشروع قبل تفسير أي سلوك قديم.
 
 تطبيق أندرويد مستقل. افتح مجلد المشروع في Android Studio واستخدم JDK 17 أو أحدث وAndroid SDK 36. للبناء على ويندوز شغّل ` .\gradlew.bat :app:assembleDebug ` من جذر المشروع.
 

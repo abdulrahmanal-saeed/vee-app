@@ -723,7 +723,7 @@ object PlanRunner {
     const val PLAN_NOTIFICATION_ID = 41
     const val PLAN_NOTIFICATION_CHANNEL = "plan"
 
-    private val main = Handler(Looper.getMainLooper())
+    private val main by lazy { Handler(Looper.getMainLooper()) }
     private val cancelRx = Regex(
         """^(?:يا\s+(?:في|ڤي|vee)\s+)?(?:وقفي|وقف|اوقفي|اوقف|خلاص|الغي|إلغاء|الغاء|ستوب|stop|cancel)(?:\s+(?:يا\s+(?:في|ڤي|vee)|الخطة|الخطه|التنفيذ|plan))?$""",
         RegexOption.IGNORE_CASE
