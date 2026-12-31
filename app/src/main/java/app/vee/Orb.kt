@@ -62,24 +62,32 @@ class Orb(context:Context,val side:Int):FrameLayout(context),TextureView.Surface
         super.invalidate()
         if(!ready) return // called by View's own constructor, before these fields exist
         overlay.invalidate()
+        val hidden=tab>=1f && !director.animating
         texture.alpha=if(tab>=1f) 0f else 1f-.32f*closed
-        loop?.request()
+        loop?.let {
+            val shouldShow=windowVisibility==VISIBLE && !hidden
+            if(it.visible!=shouldShow) it.visible=shouldShow
+            if(!hidden) it.request()
+        }
     }
 
     override fun onAttachedToWindow(){ super.onAttachedToWindow(); VeeLook.listen(lookListener) }
     override fun onDetachedFromWindow(){ VeeLook.unlisten(lookListener); super.onDetachedFromWindow() }
-    override fun onWindowVisibilityChanged(v:Int){ super.onWindowVisibilityChanged(v); loop?.visible=v==VISIBLE }
+    override fun onWindowVisibilityChanged(v:Int){
+        super.onWindowVisibilityChanged(v)
+        loop?.visible=v==VISIBLE && (tab<1f || director.animating)
+    }
 
     override fun onSurfaceTextureAvailable(s:SurfaceTexture,w:Int,h:Int){
         lookChanged=true
-        loop=VeeLoop(context,s,w,h,frameMs=33,samples=2,onDemand=true){ scene,vw,vh,now ->
+        loop=VeeLoop(context,s,w,h,frameMs=33,samples=0,onDemand=true){ scene,vw,vh,now ->
             if(lookChanged){ lookChanged=false; scene.look(tint,VeeLook.ear) }
             cam.w=vw; cam.h=vh
             val p=if(director.animating) director.pose(now).also { it.sx*=compact; it.sy*=compact } else pose(now)
             p.weatherAt(VeeLook.weather.ifEmpty { null },now/1000f,tint)
             scene.draw(p,tint,VeeLook.worn,cam,now/1000f)
             if(director.animating) loop?.request() // keep drawing while a gesture plays
-        }.also { it.visible=windowVisibility==VISIBLE; it.start() }
+        }.also { it.visible=windowVisibility==VISIBLE && (tab<1f || director.animating); it.start() }
     }
     override fun onSurfaceTextureSizeChanged(s:SurfaceTexture,w:Int,h:Int){ loop?.resize(w,h) }
     override fun onSurfaceTextureDestroyed(s:SurfaceTexture):Boolean { loop?.finish(); loop=null; return true }

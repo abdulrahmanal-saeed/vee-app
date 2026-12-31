@@ -22,7 +22,7 @@ data class CloudReply(val text:String,val audio:ByteArray?=null,val generated:Bo
 data class StructuredPlanReply(val plan:StructuredPlan?=null,val message:String="")
 data class StepActionReply(val action:StepAction?=null,val message:String="")
 object Cloud {
-    private const val host="https://vee-personal-bebo-7d92.wayshift.workers.dev"
+    private val host=BuildConfig.VEE_WORKER_URL.trimEnd('/')
     private const val alias="vee.device.v1"
     private fun key():SecretKey {
         val store=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}

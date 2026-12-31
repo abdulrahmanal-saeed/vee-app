@@ -73,9 +73,9 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
     override fun onSurfaceTextureAvailable(s:SurfaceTexture,w:Int,h:Int){
         var sx=0f; var sy=0f; var hadFx=false
         lookChanged=true
-        loop=VeeLoop(context,s,w,h,frameMs=33,samples=2,onDemand=false){ scene,vw,vh,now ->
+        loop=VeeLoop(context,s,w,h,frameMs=33,samples=0,onDemand=false){ scene,vw,vh,now ->
             val p=director.pose(now)
-            loop?.minimumFrameMs=if(resting && !orbit && !director.animating)66L else 33L
+            loop?.minimumFrameMs=if(resting && !orbit && !director.animating && !director.listening)100L else 33L
             // eyes follow the finger in the studio when no gesture is playing
             sx+=(lookX-sx)*.08f; sy+=(lookY-sy)*.08f
             if(!director.animating){ p.lookX+=sx*.6f; p.lookY+=sy*.4f }
@@ -153,13 +153,13 @@ internal class VeeLoop(private val context:Context,private val window:Any,@Volat
     @Volatile private var running=true
     @Volatile private var dirty=true
     @Volatile var visible=true
-        set(value){ field=value; wake() }
+        set(value){ synchronized(lock){ field=value; lock.notifyAll() } }
     private val lock=Object()
     fun resize(nw:Int,nh:Int){ w=nw; h=nh; request() }
-    fun request(){ dirty=true; wake() }
+    fun request(){ synchronized(lock){ dirty=true; lock.notifyAll() } }
     private fun wake(){ synchronized(lock){ lock.notifyAll() } }
     /** Stops the thread and waits for it, so the surface can be released safely. */
-    fun finish(){ running=false; wake(); runCatching { join(1500) } }
+    fun finish(){ synchronized(lock){ running=false; lock.notifyAll() }; runCatching { join(1500) } }
 
     override fun run(){
         val egl=VeeEgl(window,samples)
@@ -168,11 +168,16 @@ internal class VeeLoop(private val context:Context,private val window:Any,@Volat
             if(!egl.ok) return
             scene=VeeScene(context)
             while(running){
-                if(!visible || (onDemand && !dirty)){
-                    synchronized(lock){ if(running && (!visible || (onDemand && !dirty))) lock.wait(1000) }
-                    continue
+                var draw=false
+                synchronized(lock){
+                    if(!visible || (onDemand && !dirty)){
+                        if(running) lock.wait()
+                    } else {
+                        dirty=false
+                        draw=running
+                    }
                 }
-                dirty=false
+                if(!draw) continue
                 val start=SystemClock.uptimeMillis()
                 frame(scene,w,h,start)
                 egl.swap()

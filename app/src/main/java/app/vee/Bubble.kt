@@ -339,19 +339,37 @@ class Bubble:Service(){
         if(tuck && u>=1f) return
         view.postDelayed(tick,if(u<1f || stage==Stage.WAKE) 33L else if(nap) 100L else if(WakeService.phase==Turn.IDLE) 66L else 50L)
     }
+    private var lastShift=Float.NaN
+    private var lastShiftY=Float.NaN
+    private var lastVisualSig=0
     private fun place(windowX:Float=x,windowY:Float=y){
         val left=windowX.roundToInt().coerceIn(0,maxX)
         val top=windowY.roundToInt().coerceIn(0,maxY)
         val width=if(view.tab>=1f) (19*d).roundToInt() else if(stage==Stage.PEEK && abs(x-anchor())>=size*.48f) size/2 else size
         val xx=if(right && width<size) w-width else left
+        val nextShift=x-xx
+        val nextShiftY=(y-windowY).coerceIn(-8*d,8*d)
         view.onRight=right
-        view.shift=x-xx
-        view.shiftY=(y-windowY).coerceIn(-8*d,8*d)
-        if(p.x!=xx || p.y!=top || p.width!=width){
-            p.x=xx;p.y=top;p.width=width
+        view.shift=nextShift
+        view.shiftY=nextShiftY
+        val edgeSnap=(xx==0 || xx==maxX) && p.x!=xx
+        val ySnap=(top==0 || top==maxY) && p.y!=top
+        val moved=abs(p.x-xx)>1 || abs(p.y-top)>1 || p.width!=width || p.height!=size || edgeSnap || ySnap
+        if(moved){
+            p.x=xx;p.y=top;p.width=width;p.height=size
             wm.updateViewLayout(view,p)
         }
-        view.invalidate()
+        val sig=java.util.Objects.hash(
+            right,(view.closed*100).roundToInt(),(view.tab*100).roundToInt(),
+            (view.compact*100).roundToInt(),(view.tilt*10).roundToInt(),
+            (view.wink*100).roundToInt(),(view.pulse*100).roundToInt(),
+            (view.spark*100).roundToInt(),(view.gazeX*50).roundToInt(),(view.gazeY*50).roundToInt()
+        )
+        val shifted=!lastShift.isFinite() || abs(nextShift-lastShift)>0.25f || abs(nextShiftY-lastShiftY)>0.25f
+        if(moved || shifted || sig!=lastVisualSig){
+            lastShift=nextShift;lastShiftY=nextShiftY;lastVisualSig=sig
+            view.invalidate()
+        }
     }
     private var startX=0f
     private var startY=0f
@@ -444,6 +462,5 @@ class Bubble:Service(){
         super.onDestroy()
     }
 }
-
 
 
