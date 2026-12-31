@@ -154,6 +154,7 @@ class Main:ComponentActivity(){
         LaunchedEffect(interacting) { Bubble.running?.engaged(interacting) }
         DisposableEffect(Unit){ onDispose { Bubble.running?.engaged(false) } }
         var preview by remember { mutableStateOf(Mood.Listening) }
+        var vee by remember { mutableStateOf<Vee3DView?>(null) }
         var audible by remember { mutableStateOf(prefs.getBoolean("voice",true)) }
         var saved by remember { mutableStateOf(notes()) }
         var job by remember { mutableStateOf<Job?>(null) }
@@ -299,7 +300,7 @@ class Main:ComponentActivity(){
                     Spacer(Modifier.width(10.dp))
                     Text(name,maxLines=1,modifier=Modifier.widthIn(max=125.dp),overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,fontSize=25.sp,fontWeight=FontWeight.Bold)
                 } else {
-                    Text(when(page){"tasks"->"المهام والمتابعة";"memory"->"ذاكرة Vee";"actions"->"التطبيقات والسجل";"intelligence"->"الذكاء والخصوصية";"faces"->"إيماءات Vee";"personality"->"شخصية Vee";"designer"->"Vee Designer";"notes"->"ملاحظاتي";else->"إعدادات Vee"},fontSize=22.sp,fontWeight=FontWeight.Bold)
+                    Text(when(page){"tasks"->"المهام والمتابعة";"memory"->"ذاكرة Vee";"actions"->"التطبيقات والسجل";"intelligence"->"الذكاء والخصوصية";"faces"->"استوديو Vee";"personality"->"شخصية Vee";"designer"->"Vee Designer";"notes"->"ملاحظاتي";else->"إعدادات Vee"},fontSize=22.sp,fontWeight=FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick={if(page=="tasks")TaskClock.clear();page=if(page in listOf("faces","personality","designer","intelligence","memory")) "settings" else "home"}){Text("رجوع")}
                 }
@@ -350,32 +351,21 @@ class Main:ComponentActivity(){
                 Turn.DECODING->Mood.Thinking
                 else->Mood.Listening
             } else if(voice.speaking && page!="faces") Mood.Speaking else when(page){"faces"->preview;"settings"->Mood.Idle;else->mood}
-            val bob by rememberInfiniteTransition(label="hover").animateFloat(-5f,5f,
-                infiniteRepeatable(tween(2100,easing=FastOutSlowInEasing),RepeatMode.Reverse),label="height")
-            Box(Modifier.size(if(home) 248.dp else 186.dp).offset(y=if(expression==Mood.Idle) (bob*motion).dp else 0.dp)
+            val studio=page=="faces"
+            Box(Modifier.size(if(home) 248.dp else if(studio) 300.dp else 186.dp)
                 .background(Brush.radialGradient(listOf(tone.copy(alpha=.24f),Color.Transparent)))
-                .clip(CircleShape).clickable { if(session!=Turn.IDLE) WakeService.current?.interrupt()
+                .clip(CircleShape).clickable(enabled=!studio) { if(session!=Turn.IDLE) WakeService.current?.interrupt()
                     else if(voice.speaking) voice.stop()
                     else if(home && mood!=Mood.Thinking){
                         react(Mood.Surprised,style.ready)
                         if(style!=Style.FOCUS) voice.say(style.ready)
                     } else if(!home) page="faces" }){
-                AndroidView(factory={ Face(it) },modifier=Modifier.fillMaxSize().graphicsLayer { compositingStrategy=CompositingStrategy.Offscreen }.drawWithContent { drawContent(); drawRect(Brush.radialGradient(0f to Color.White,.7f to Color.White,1f to Color.Transparent),blendMode=BlendMode.DstIn) },
-                    update={ it.recolor(tone.toArgb()); it.show(expression) })
+                // Vee in 3D (assets/vee.glb). Her own idle bob replaces the old hover offset.
+                AndroidView(factory={ Vee3DView(it).also { v -> vee=v } },modifier=Modifier.fillMaxSize(),
+                    update={ it.recolor(tone.toArgb()); it.orbit=studio; if(!studio) it.show(expression) })
             }
             if(page=="faces"){
-                Text(preview.title,fontSize=20.sp,fontWeight=FontWeight.Bold)
-                Spacer(Modifier.height(12.dp))
-                Mood.entries.drop(1).chunked(2).forEach { pair ->
-                    Spacer(Modifier.height(9.dp))
-                    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                        pair.forEach { m ->
-                            Button(onClick={preview=m},modifier=Modifier.weight(1f).heightIn(min=56.dp),
-                                colors=ButtonDefaults.buttonColors(containerColor=if(preview==m) ink else glass,
-                                    contentColor=if(preview==m) Color.White else ink)){Text(m.title)}
-                        }
-                    }
-                }
+                VeeStudio(vee,ink,glass)
             } else if(page=="settings"){
                 Column(Modifier.fillMaxWidth().background(glass,RoundedCornerShape(26.dp)).padding(20.dp)){
                     Palette(tone,choose)
@@ -401,7 +391,7 @@ class Main:ComponentActivity(){
                     }
                     Text(voice.status,fontSize=13.sp)
                     TextButton(enabled=voice.ready && audible,onClick={voice.say("أهلاً، أنا ڤي. تحب أساعدك في إيه النهارده؟")}){Text("جرّب الصوت")}
-                    Button(onClick={page="faces"},modifier=Modifier.fillMaxWidth().height(52.dp)){Text("معاينة الإيماءات العشرة")}
+                    Button(onClick={page="faces"},modifier=Modifier.fillMaxWidth().height(52.dp)){Text("استوديو Vee 3D")}
                     FilledTonalButton(onClick={page="tasks"},modifier=Modifier.fillMaxWidth()){Text("المهام والمتابعة")}
                     FilledTonalButton(onClick={page="memory"},modifier=Modifier.fillMaxWidth()){Text("الذاكرة وأسلوب الكتابة")}
                     FilledTonalButton(onClick={page="intelligence"},modifier=Modifier.fillMaxWidth()){Text("الذكاء والخصوصية")}

@@ -7,3 +7,6 @@ See APACHE-2.0.txt.
 Local speech decoding uses whisper.cpp v1.7.6 (MIT, see whisper-cpp-LICENSE.txt) and the multilingual OpenAI Whisper base model (MIT, see whisper-model-LICENSE.txt).
 https://github.com/ggml-org/whisper.cpp/tree/v1.7.6
 https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-base-q5_1.bin
+
+Vee 3D model (vee.glb), face drawing and motion rig: design "Main Character" and "Claude Duet" in the vee-character repo by the app owner.
+https://github.com/abdulrahmanal-saeed/vee-character/tree/main/Claude%20Duet/3d
