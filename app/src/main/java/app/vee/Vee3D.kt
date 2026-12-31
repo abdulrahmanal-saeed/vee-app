@@ -286,6 +286,8 @@ internal class VeeScene(val context:Context){
     private val earMats=HashMap<String,Mat>()
     private val wardrobe=HashMap<String,Node>()
     private var headphoneCups:List<Node> = emptyList()
+    private val accentMats=ArrayList<Pair<Mat,(Int)->Int>>()
+    private var balloon:Node?=null
     // live face
     private val faceW=640; private val faceH=472
     private val faceBitmap=Bitmap.createBitmap(faceW,faceH,Bitmap.Config.ARGB_8888)
@@ -404,9 +406,7 @@ internal class VeeScene(val context:Context){
             n.at((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2)
         }
     }
-    private val accentMats=ArrayList<Pair<Mat,(Int)->Int>>()
     private fun accentMat(rough:Float,colour:(Int)->Int)=Mat(floatArrayOf(1f,1f,1f,1f),rough=rough).also { accentMats+=it to colour }
-    private var balloon:Node?=null
 
     private fun buildWardrobe(){
         val pi=PI.toFloat()

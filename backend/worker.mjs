@@ -1,14 +1,44 @@
 import {DurableObject} from 'cloudflare:workers'
 import {plan,fits,complete,catalog} from './core.mjs'
 import {sanitizeCommandId} from './plan.mjs'
+import {Bridge} from './bridge.mjs'
+export {Bridge}
 const reply=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store'}})
 const fail=(status,error)=>reply({error},status)
 export default {
   async fetch(request,env){
-    const path=new URL(request.url).pathname
+    const url=new URL(request.url)
+    const path=url.pathname
     if(path==='/health' && request.method==='GET')return reply({service:'vee',version:2})
     if(!env.DEVICE_TOKEN || env.DEVICE_TOKEN.length<24)return fail(503,'unpaired')
     const given=request.headers.get('Authorization')||''
+    if(path.startsWith('/bridge/')){
+      if(!env.BRIDGE)return fail(503,'bridge_unconfigured')
+      if(+request.headers.get('Content-Length')>55000)return fail(413,'size')
+      const token=given.startsWith('Bearer ')?given.slice(7).trim():''
+      if(!token)return fail(401,'auth')
+      let body=null
+      if(request.method==='POST' || request.method==='PUT' || request.method==='PATCH'){
+        try{
+          const reader=request.body?.getReader()
+          if(reader){
+            const buffer=new Uint8Array(55000)
+            let offset=0
+            for(;;){
+              const {done,value}=await reader.read()
+              if(done)break
+              if(offset+value.length>buffer.length){reader.cancel();return fail(413,'size')}
+              buffer.set(value,offset)
+              offset+=value.length
+            }
+            const raw=new TextDecoder().decode(buffer.subarray(0,offset)).trim()
+            body=raw?JSON.parse(raw):{}
+          }else body={}
+        }catch{return fail(400,'input')}
+      }
+      const query=Object.fromEntries(url.searchParams.entries())
+      return env.BRIDGE.getByName('personal').handle({method:request.method,path,query,token,body})
+    }
     const enc=new TextEncoder()
     const expected=enc.encode('Bearer '+env.DEVICE_TOKEN), data=enc.encode(given)
     if(data.length!==expected.length || !crypto.subtle.timingSafeEqual(data,expected))return fail(401,'auth')
