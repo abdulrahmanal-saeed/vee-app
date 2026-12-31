@@ -1,0 +1,19 @@
+name = "vee-personal-bebo-7d92"
+main = "worker.mjs"
+compatibility_date = "2026-05-01"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false
+
+[vars]
+MONTH_USD = "20"
+
+[[durable_objects.bindings]]
+name = "LEDGER"
+class_name = "Ledger"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Ledger"]

@@ -1,0 +1,136 @@
+package app.vee
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class Audience(val label:String,val professional:Boolean){
+    FRIEND("صديق",false),CLIENT("عميل",true),MANAGER("مدير",true),FAMILY("عيلة",false),
+    LINKEDIN("LinkedIn",true),OFFICIAL("رسمي",true)
+}
+enum class Greeting(val text:String){ NONE(""),HELLO("أهلاً"),MORNING("صباح الخير"),EVENING("مساء الخير"),PEACE("السلام عليكم"),DEAR("عزيزي") }
+data class Tone(val greeting:Greeting,val formal:Boolean,val brief:Boolean,val heart:Boolean){
+    fun describe()=listOf(if(formal)"مهني" else "مصري ودي",if(brief)"مختصر" else "مفصّل",
+        greeting.text.ifBlank{"بدون تحية"},if(heart)"قلب في النهاية" else "بدون رموز").joinToString(" • ")
+    fun encode()=listOf(greeting.name,formal,brief,heart).joinToString("|")
+    fun writingRequest(a:Audience,prompt:String):String =
+        "اكتب نص الرسالة فقط. المستلم "+a.label+"، الأسلوب "+describe()+". "+prompt
+    fun apology():String {
+        val start=if(greeting==Greeting.NONE)"" else greeting.text+"، "
+        val apology=if(formal)"أعتذر لحضرتك عن عدم تمكّني من الحضور اليوم." else "معلش، مش هقدر أحضر النهارده."
+        val extra=if(brief)"" else if(formal)" يسعدني نحدد موعدًا آخر يناسب حضرتك." else " نعوّضها قريب إن شاء الله."
+        return start+apology+extra+if(heart)" ❤️" else ""
+    }
+    companion object{
+        fun default(a:Audience)=Tone(if(a.professional)Greeting.HELLO else Greeting.NONE,a.professional,!a.professional,false)
+        fun decode(text:String):Tone?=runCatching{
+            val parts=text.split('|')
+            Tone(Greeting.valueOf(parts[0]),parts[1].toBooleanStrict(),parts[2].toBooleanStrict(),parts[3].toBooleanStrict())
+        }.getOrNull()
+        fun learn(a:Audience,example:String):Tone? {
+            val s=Spoken.normalized(example)
+            if(!MemoryBook.safe(example) || s.length !in 4..800)return null
+            val greeting=Greeting.entries.firstOrNull{it!=Greeting.NONE && s.startsWith(Spoken.normalized(it.text))} ?: Greeting.NONE
+            val formal=when {
+                Regex("حضرت|استاذ|سيادت|تحياتي|اتشرف|اعتذر|لكم").containsMatchIn(s)->true
+                Regex("معلش|يا صاحبي|ازيك|حبيبي|مش ه").containsMatchIn(s)->false
+                else -> a.professional
+            }
+            return Tone(greeting,formal,s.split(" ").size<=12,example.contains("❤")||example.contains("♥"))
+        }
+    }
+}
+enum class MemoryType(val title:String){ ALIAS("اسم بديل"),CHOICE("اختيار تطبيق"),ROUTINE("عادة فتح"),TONE("أسلوب كتابة") }
+enum class Origin(val title:String){ USER("تعليم مباشر"),PICK("اختيارك في المراجعة"),CHANGE("تصحيحك"),OPEN("فتح من Vee"),SAMPLE("مثال اخترته") }
+data class MemoryItem(val type:MemoryType,val key:String,val scope:String,val value:String,val origin:Origin,
+                      val count:Int=1,val lastDay:Long=0){
+    fun sameSlot(other:MemoryItem)=type==other.type && key==other.key && scope==other.scope
+}
+data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptySet(),val items:List<MemoryItem> = emptyList()){
+    fun canLearn(pkg:String)=enabled && pkg !in excluded && pkg.isNotBlank() && !protectedPackage.containsMatchIn(pkg)
+    private fun put(m:MemoryItem):MemoryBook {
+        if(!enabled || (m.type!=MemoryType.TONE && !canLearn(m.value)))return this
+        val rest=items.filterNot{it.sameSlot(m)}
+        val merged=listOf(m)+rest
+        return copy(items=merged.filter{it.type!=MemoryType.ROUTINE}+merged.filter{it.type==MemoryType.ROUTINE}.take(80))
+    }
+    fun forget(m:MemoryItem)=copy(items=items.filterNot{it.sameSlot(m)})
+    fun wipe()=copy(items=emptyList())
+    fun exclude(pkg:String,block:Boolean)=if(block)copy(excluded=excluded+pkg,items=items.filterNot{it.value==pkg})
+        else copy(excluded=excluded-pkg)
+    fun alias(label:String,pkg:String,origin:Origin=Origin.USER,scope:String="*"):MemoryBook {
+        if(!validAlias(label))return this
+        return put(MemoryItem(MemoryType.ALIAS,Spoken.normalized(label),scope,pkg,origin))
+    }
+    fun resolve(label:String,scope:String):String? {
+        val key=Spoken.normalized(label)
+        val options=items.filter{it.type==MemoryType.ALIAS && it.key==key && it.value !in excluded}
+        return (options.find{it.scope==scope} ?: options.find{it.scope=="*"})?.value
+    }
+    fun prefer(op:Operation,scope:String,pkg:String,origin:Origin)=
+        if(op !in setOf(Operation.CHAT,Operation.RIDE))this
+        else put(MemoryItem(MemoryType.CHOICE,op.name,scope,pkg,origin))
+    fun preferred(op:Operation,scope:String)=items.find{it.type==MemoryType.CHOICE && it.key==op.name && it.scope==scope && it.value !in excluded}?.value
+    fun prepare(s:ActionSpec,scope:String):ActionSpec {
+        if(s.op==Operation.CHAT && s.alias.isNotEmpty()){
+            val learned=resolve(s.alias,scope)
+            return s.copy(app=learned?.takeIf{p->Messenger.entries.any{it.pkg==p}}.orEmpty())
+        }
+        if(s.app.isNotBlank())return s
+        return when(s.op){
+            Operation.CHAT,Operation.RIDE -> s.copy(app=preferred(s.op,scope).orEmpty())
+            else -> s
+        }
+    }
+    fun opened(pkg:String,scope:String,day:Long):MemoryBook {
+        if(!canLearn(pkg))return this
+        val old=items.find {it.type==MemoryType.ROUTINE && it.scope==scope && it.value==pkg}
+        if(old!=null && old.lastDay>=day)return this
+        return put(MemoryItem(MemoryType.ROUTINE,pkg,scope,pkg,Origin.OPEN,(old?.count?:0)+1,day))
+    }
+    fun suggestions(scope:String)=items.filter {it.type==MemoryType.ROUTINE && it.scope==scope && it.count>=3 && it.value !in excluded}
+    fun tone(a:Audience)=items.find{it.type==MemoryType.TONE && it.key==a.name}?.let{Tone.decode(it.value)} ?: Tone.default(a)
+    fun learnTone(a:Audience,t:Tone,source:Origin)=put(MemoryItem(MemoryType.TONE,a.name,"*",t.encode(),source))
+    fun encode():String {
+        val list=JSONArray()
+        items.forEach { m->list.put(JSONArray(listOf(m.type.name,m.key,m.scope,m.value,m.origin.name,m.count,m.lastDay))) }
+        return JSONObject().put("enabled",enabled).put("blocked",JSONArray(excluded.toList())).put("items",list).toString()
+    }
+    companion object{
+        private val protectedPackage=Regex("vault|securefolder|password|authenticator|bitwarden|keepass|lastpass|dashlane",RegexOption.IGNORE_CASE)
+        fun safe(text:String):Boolean {
+            val n=Spoken.normalized(text)
+            return text.isNotBlank() && !Regex("""(?i)(\p{Nd}|@|https?://|www\.|كلم[هة] (ال)?(سر|مرور)|باسورد|باس وورد|سري|خزنة|خزنه|محمي|رمز|مفتاح|تحقق|كود|password|passcode|secret|private|api.?key|otp|token|pin\b|sk-|vault|[\u202a-\u202e\u2066-\u2069])""").containsMatchIn(n)
+                && CloudPlan.create(text,false,0)!=null
+        }
+        fun validAlias(label:String)=safe(label) && label.trim().matches(Regex("""[\p{L} ]{2,32}""")) &&
+            Spoken.normalized(label) !in setOf("الاعدادات","settings","واتساب","واتساب بيزنس","whatsapp","whatsapp business")
+        fun decode(raw:String?):MemoryBook {
+            if(raw==null)return MemoryBook()
+            return runCatching{
+                val json=JSONObject(raw)
+                val blocked=json.getJSONArray("blocked")
+                val excluded=List(blocked.length()){blocked.getString(it)}.toSet()
+                val list=json.getJSONArray("items")
+                val rows=List(list.length()){i->
+                    val r=list.getJSONArray(i)
+                    MemoryItem(MemoryType.valueOf(r.getString(0)),r.getString(1),r.getString(2),r.getString(3),
+                        Origin.valueOf(r.getString(4)),r.getInt(5),r.getLong(6))
+                }.filterNot{it.value in excluded}
+                MemoryBook(json.getBoolean("enabled"),excluded,rows)
+            }.getOrElse{MemoryBook(enabled=false)}
+        }
+    }
+}
+
+/** Only explicitly taught names and known shortcuts can change local routing. */
+object MemoryWords {
+    private val prefix=Regex("""^(?:افتكري|احفظي ان|اتعلمي ان|لما اقول|remember|انسي|انس|forget|وقفي التعلم|وقف التعلم|pause learning|امسحي الذاكر[هة])(?: |$)""")
+    private val assignment=Regex("""^(?:(?:افتكري|احفظي ان|اتعلمي ان|لما اقول|remember) )?(?:لا |قصدي )?(.+?) (?:يعني|يبقي|اقصد|means) (.+)$""")
+    fun instruction(n:String)=assignment.matchEntire(n)
+    fun handles(input:String,b:MemoryBook):Boolean {
+        val n=Spoken.normalized(input)
+        if(prefix.containsMatchIn(n))return true
+        val key=instruction(n)?.groupValues?.get(1) ?: return false
+        return key=="واتس الشغل" || b.items.any{it.type==MemoryType.ALIAS && it.key==key}
+    }
+}

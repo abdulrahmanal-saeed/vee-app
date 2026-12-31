@@ -1,0 +1,126 @@
+package app.vee
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.speech.tts.*
+import androidx.compose.runtime.*
+import java.util.Locale
+
+class Voice(private val context:Context){
+    private val handler=Handler(Looper.getMainLooper())
+    private var engine:TextToSpeech?=null
+    private var closed=false
+    private var serial=0
+    private var finished:(()->Unit)?=null
+    var options by mutableStateOf<List<String>>(emptyList())
+        private set
+    private var installed=listOf<android.speech.tts.Voice>()
+    var speaking by mutableStateOf(false)
+        private set
+    var ready by mutableStateOf(false)
+        private set
+    var status by mutableStateOf("بجهّز الصوت…")
+        private set
+
+    fun start(pkg:String?=null){
+        engine=TextToSpeech(context,{ result ->
+            handler.post {
+                if(closed) return@post
+                val tts=engine ?: return@post
+                if(result==TextToSpeech.SUCCESS){
+                    val arabic=tts.voices.orEmpty().filter {
+                        it.locale.language=="ar" && !it.isNetworkConnectionRequired &&
+                            TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
+                    }.sortedByDescending { (if(it.locale.country=="EG") 1000 else 0)+it.quality }
+                    installed=arabic
+                    options=arabic.map { it.name }
+                    val voice=arabic.firstOrNull { tts.setVoice(it)==TextToSpeech.SUCCESS }
+                    if(voice!=null){
+                        tts.setOnUtteranceProgressListener(object:UtteranceProgressListener(){
+                            override fun onStart(id:String?)=update(id,true)
+                            override fun onDone(id:String?)=update(id,false)
+                            override fun onError(id:String?)=update(id,false,true)
+                        })
+                        ready=true
+                        status="صوت الجهاز • "+voice.locale.toLanguageTag()
+                        android.util.Log.i("VeeVoice","Ready: "+voice.locale.toLanguageTag())
+                        return@post
+                    }
+                }
+                tts.shutdown()
+                engine=null
+                when(pkg){
+                    null -> start("com.google.android.tts")
+                    "com.google.android.tts" -> start("com.samsung.SMT")
+                    else -> status="نزّل صوت عربي من إعدادات تحويل النص لكلام على الجهاز"
+                }
+            }
+        },pkg)
+    }
+    private fun update(id:String?,active:Boolean,error:Boolean=false){
+        handler.post {
+            if(!closed && id==serial.toString()){
+                speaking=active
+                if(!active){val callback=finished;finished=null;callback?.invoke()}
+                if(error) status="تعذّر تشغيل الصوت العربي"
+                android.util.Log.i("VeeVoice",if(error) "Error" else if(active) "Playing" else "Done")
+            }
+        }
+    }
+    fun say(text:String,done:(()->Unit)?=null){
+        if(!ready || !context.prefs.getBoolean("voice",true)){ done?.invoke(); return }
+        val selected=context.prefs.getString("ttsName","")
+        (installed.firstOrNull { it.name==selected } ?: installed.firstOrNull())?.let {engine?.voice=it}
+        engine?.setSpeechRate(context.prefs.getFloat("speechRate",1f))
+        finished=done
+        val id=(++serial).toString()
+        if(engine?.speak(text,TextToSpeech.QUEUE_FLUSH,null,id)!=TextToSpeech.SUCCESS) update(id,false,true)
+    }
+    private var player:android.media.MediaPlayer?=null
+    fun play(reply:CloudReply,done:(()->Unit)?=null){
+        val bytes=reply.audio
+        if(bytes==null){say(reply.text,done);return}
+        if(!context.prefs.getBoolean("voice",true)){done?.invoke();return}
+        stop()
+        val id=serial
+        val mp=android.media.MediaPlayer()
+        player=mp
+        speaking=true
+        fun finish(failed:Boolean){
+            if(id!=serial || player!==mp)return
+            stop()
+            if(failed)say(reply.text,done) else done?.invoke()
+        }
+        try{
+            mp.setDataSource(object:android.media.MediaDataSource(){
+                override fun getSize()=bytes.size.toLong()
+                override fun readAt(position:Long,buffer:ByteArray,offset:Int,size:Int):Int {
+                    if(position<0 || position>=bytes.size)return -1
+                    val count=minOf(size,bytes.size-position.toInt())
+                    bytes.copyInto(buffer,offset,position.toInt(),position.toInt()+count)
+                    return count
+                }
+                override fun close(){bytes.fill(0)}
+            })
+            mp.setOnPreparedListener {if(id==serial)it.start()}
+            mp.setOnCompletionListener {finish(false)}
+            mp.setOnErrorListener {_,_,_->finish(true);true}
+            mp.prepareAsync()
+        }catch(_:Exception){finish(true)}
+    }
+    fun stop(){
+        serial++
+        player?.release();player=null
+        finished=null
+        speaking=false
+        engine?.stop()
+    }
+    fun close(){
+        closed=true
+        stop()
+        engine?.shutdown()
+        engine=null
+    }
+}
+

@@ -1,0 +1,89 @@
+package app.vee
+
+import android.app.KeyguardManager
+import android.content.Context
+import android.os.SystemClock
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import org.json.JSONObject
+import java.net.URL
+import java.security.KeyStore
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import javax.net.ssl.HttpsURLConnection
+
+data class CloudReply(val text:String,val audio:ByteArray?=null,val generated:Boolean=false)
+object Cloud {
+    private const val host="https://vee-personal-bebo-7d92.wayshift.workers.dev"
+    private const val alias="vee.device.v1"
+    private fun key():SecretKey {
+        val store=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
+        return store.getKey(alias,null) as? SecretKey ?: KeyGenerator.getInstance("AES","AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes("GCM").setEncryptionPaddings("NoPadding").setKeySize(256).build())
+        }.generateKey()
+    }
+    fun save(context:Context,code:String){
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE,key())
+        val data=cipher.iv+cipher.doFinal(code.toByteArray())
+        context.prefs.edit().putString("paired",Base64.encodeToString(data,Base64.NO_WRAP)).apply()
+    }
+    private fun token(context:Context):String{
+        val data=Base64.decode(context.prefs.getString("paired",""),Base64.NO_WRAP)
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,data,0,12))
+        return String(cipher.doFinal(data,12,data.size-12))
+    }
+    fun enabled(c:Context)=c.prefs.contains("paired") && c.prefs.getBoolean("cloud",false) &&
+        !c.getSystemService(KeyguardManager::class.java).isDeviceLocked
+    fun propose(c:Context,text:String):CloudPlan? {
+        if(!enabled(c))return null
+        return CloudPlan.create(text,c.prefs.getBoolean("voice",true) && c.currentStyle()!=Style.FOCUS &&
+            c.prefs.getBoolean("aiVoice",true),SystemClock.elapsedRealtime())
+    }
+    private fun send(route:String,code:String,body:JSONObject):JSONObject {
+        val connection=URL(host+route).openConnection() as HttpsURLConnection
+        try{
+            connection.instanceFollowRedirects=false
+            connection.useCaches=false
+            connection.connectTimeout=6500
+            connection.readTimeout=36000
+            connection.requestMethod="POST"
+            connection.doOutput=true
+            connection.setRequestProperty("Content-Type","application/json")
+            connection.setRequestProperty("Authorization","Bearer "+code)
+            val bytes=body.toString().toByteArray()
+            connection.setFixedLengthStreamingMode(bytes.size)
+            connection.outputStream.use {it.write(bytes)}
+            if(connection.responseCode!=200)return JSONObject().put("failure",connection.responseCode)
+            return JSONObject(connection.inputStream.bufferedReader().use {it.readText()})
+        }finally{connection.disconnect()}
+    }
+    fun usage(c:Context,code:String?=null):String{
+        val r=send("/usage",code ?: token(c),JSONObject())
+        require(r.getJSONArray("ready").length()==3)
+        val accounts=r.getJSONObject("accounts")
+        fun usd(value:Long)=String.format(java.util.Locale.US,"%.4f",value/1e6)
+        return "تقدير الشهر "+usd(r.getLong("total"))+" من "+r.getInt("cap")+" دولار، منهم للصوت "+usd(r.getLong("voice"))+
+            "\nمن بداية الربط • OpenAI "+usd(accounts.getLong("openai"))+" • Claude "+usd(accounts.getLong("claude"))+" • OpenCode "+usd(accounts.getLong("zen"))
+    }
+    fun ask(c:Context,p:CloudPlan):CloudReply=try {
+        val code=token(c)
+        if(!enabled(c)||SystemClock.elapsedRealtime()>=p.until)CloudReply("اتلغى الطلب قبل الإرسال")
+        else {
+            val r=send("/ask",code,JSONObject().put("id",UUID.randomUUID().toString()).put("consent",true)
+                .put("tier",p.tier.name.lowercase()).put("text",p.text).put("audio",p.audio))
+            when(r.optInt("failure")){
+                0 -> CloudReply(r.getString("text"),if(r.isNull("audio"))null else Base64.decode(r.getString("audio"),Base64.DEFAULT),true)
+                409 -> CloudReply("الميزانية مش كفاية أو الطلب اتنفذ قبل كده")
+                401,503 -> CloudReply("راجع رمز الربط في إعدادات الذكاء")
+                else -> CloudReply("الخدمة ما ردّتش. مفيش إعادة إرسال تلقائية")
+            }
+        }
+    } catch(_:Exception){CloudReply("تعذر الاتصال. راجع الشبكة والربط")}
+}
