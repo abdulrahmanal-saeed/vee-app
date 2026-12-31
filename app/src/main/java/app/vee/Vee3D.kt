@@ -21,8 +21,7 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
     private val director=VeeDirector()
     @Volatile private var accent=VeeColor.ACCENT
     @Volatile internal var frame:FxFrame?=null
-    @Volatile private var visible=true
-    private var thread:RenderThread?=null
+    private var loop:VeeLoop?=null
     private val texture=TextureView(context).apply { isOpaque=false }
     private val fxLayer=object:View(context){
         override fun onDraw(canvas:Canvas){
@@ -36,12 +35,11 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
     /** Studio mode: drag to turn around her, pinch to zoom, double tap to face her again. */
     var orbit=false
         set(value){ if(field && !value) front(); field=value }
-    @Volatile internal var yaw=0f
-    @Volatile internal var pitch=.0624f
-    @Volatile internal var distance=7.2f
+    private val cam=VeeCamera()
     @Volatile private var lookX=0f
     @Volatile private var lookY=0f
-    private val lookListener={ thread?.lookChanged=true }
+    @Volatile private var lookChanged=true
+    private val lookListener={ lookChanged=true }
 
     init {
         contentDescription="Vee"
@@ -51,25 +49,35 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
         VeeLook.load(context)
     }
 
-    fun recolor(color:Int){ if(accent!=color){ accent=color; thread?.lookChanged=true } }
+    fun recolor(color:Int){ if(accent!=color){ accent=color; lookChanged=true } }
     fun show(mood:Mood){ director.act(mood,SystemClock.uptimeMillis()); contentDescription=mood.title }
     fun express(id:String){ director.express(id,SystemClock.uptimeMillis()) }
     fun play(id:String){ director.play(id,SystemClock.uptimeMillis()) }
     fun hop(){ director.hop(SystemClock.uptimeMillis()) }
-    fun front(){ yaw=0f; pitch=.0624f; distance=7.2f }
+    fun front(){ cam.yaw=0f; cam.pitch=VeeCamera.PITCH; cam.distance=VeeCamera.DISTANCE }
 
     override fun onAttachedToWindow(){ super.onAttachedToWindow(); VeeLook.listen(lookListener) }
     override fun onDetachedFromWindow(){ VeeLook.unlisten(lookListener); super.onDetachedFromWindow() }
-    override fun onWindowVisibilityChanged(v:Int){ super.onWindowVisibilityChanged(v); visible=v==VISIBLE; thread?.wake() }
+    override fun onWindowVisibilityChanged(v:Int){ super.onWindowVisibilityChanged(v); loop?.visible=v==VISIBLE }
 
     override fun onSurfaceTextureAvailable(s:SurfaceTexture,w:Int,h:Int){
-        thread=RenderThread(s,w,h).also { it.start() }
+        var sx=0f; var sy=0f; var hadFx=false
+        lookChanged=true
+        loop=VeeLoop(context,s,w,h,frameMs=33,samples=4,onDemand=false){ scene,vw,vh,now ->
+            val p=director.pose(now)
+            // eyes follow the finger in the studio when no gesture is playing
+            sx+=(lookX-sx)*.08f; sy+=(lookY-sy)*.08f
+            if(!director.animating){ p.lookX+=sx*.6f; p.lookY+=sy*.4f }
+            if(lookChanged){ lookChanged=false; scene.look(accent,VeeLook.ear) }
+            cam.w=vw; cam.h=vh
+            val f=scene.draw(p,accent,VeeLook.worn,cam,now/1000f)
+            val fx=p.fx.particles
+            if(fx || hadFx){ frame=FxFrame(p,f[0],f[1],f[2]); fxLayer.postInvalidateOnAnimation() }
+            hadFx=fx
+        }.also { it.visible=windowVisibility==VISIBLE; it.start() }
     }
-    override fun onSurfaceTextureSizeChanged(s:SurfaceTexture,w:Int,h:Int){ thread?.resize(w,h) }
-    override fun onSurfaceTextureDestroyed(s:SurfaceTexture):Boolean {
-        thread?.finish(); thread=null
-        return true
-    }
+    override fun onSurfaceTextureSizeChanged(s:SurfaceTexture,w:Int,h:Int){ loop?.resize(w,h) }
+    override fun onSurfaceTextureDestroyed(s:SurfaceTexture):Boolean { loop?.finish(); loop=null; return true }
     override fun onSurfaceTextureUpdated(s:SurfaceTexture){}
 
     // ------------------------------------------------------------------ touch (studio only)
@@ -86,10 +94,10 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
             MotionEvent.ACTION_POINTER_DOWN -> if(e.pointerCount==2) pinch=span(e)
             MotionEvent.ACTION_MOVE -> {
                 if(e.pointerCount>=2){
-                    val s=span(e); if(pinch>0 && s>0) distance=(distance*pinch/s).coerceIn(3.5f,11f); pinch=s
+                    val s=span(e); if(pinch>0 && s>0) cam.distance=(cam.distance*pinch/s).coerceIn(3.5f,11f); pinch=s
                 } else {
                     val d=resources.displayMetrics.density
-                    yaw-=(e.x-lastX)/(90*d); pitch=(pitch+(e.y-lastY)/(120*d)).coerceIn(-.5f,1.1f)
+                    cam.yaw-=(e.x-lastX)/(90*d); cam.pitch=(cam.pitch+(e.y-lastY)/(120*d)).coerceIn(-.5f,1.1f)
                     lastX=e.x; lastY=e.y
                 }
                 lookX=(e.x/width-.5f)*2; lookY=(e.y/height-.5f)*2
@@ -100,88 +108,104 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
     }
     private fun span(e:MotionEvent)=hypot(e.getX(0)-e.getX(1),e.getY(0)-e.getY(1))
 
-    // ------------------------------------------------------------------ render thread
     internal class FxFrame(val pose:VeePose,val cx:Float,val cy:Float,val k:Float)
+}
 
-    private inner class RenderThread(val surface:SurfaceTexture,@Volatile var w:Int,@Volatile var h:Int):Thread("Vee3D"){
-        @Volatile private var running=true
-        @Volatile var lookChanged=true
-        private val lock=Object()
-        fun resize(nw:Int,nh:Int){ w=nw; h=nh; wake() }
-        fun wake(){ synchronized(lock){ lock.notifyAll() } }
-        fun finish(){ running=false; wake(); runCatching { join(1500) } }
+/** Where the camera looks from and which part of the surface Vee is drawn into. */
+internal class VeeCamera {
+    companion object { const val PITCH=.0624f; const val DISTANCE=7.2f }
+    @Volatile var yaw=0f
+    @Volatile var pitch=PITCH
+    @Volatile var distance=DISTANCE
+    @Volatile var targetY=-.05f
+    var x=0; var y=0; var w=1; var h=1
+    var clear=true
+    var shadow=true
+}
 
-        override fun run(){
-            val egl=Egl(surface)
-            var scene:VeeScene?=null
-            try {
-                if(!egl.ok) return
-                scene=VeeScene(context)
-                var hadFx=false
-                var sx=0f; var sy=0f
-                while(running){
-                    if(!visible){ synchronized(lock){ if(running && !visible) lock.wait(1000) }; continue }
-                    val start=SystemClock.uptimeMillis()
-                    val p=director.pose(start)
-                    // eyes follow the finger in the studio when no gesture is playing
-                    sx+=(lookX-sx)*.08f; sy+=(lookY-sy)*.08f
-                    if(!director.animating){ p.lookX+=sx*.6f; p.lookY+=sy*.4f }
-                    if(lookChanged){ lookChanged=false; scene.look(accent,VeeLook.ear) }
-                    val f=scene.draw(p,accent,VeeLook.worn,w,h,yaw,pitch,distance,start/1000f)
-                    egl.swap()
-                    val fx=p.fx.particles
-                    if(fx || hadFx){ frame=FxFrame(p,f[0],f[1],f[2]); fxLayer.postInvalidateOnAnimation() }
-                    hadFx=fx
-                    val spent=SystemClock.uptimeMillis()-start
-                    if(spent<33) sleep(33-spent)
+/**
+ * The render thread shared by every 3D Vee (in the app, the floating orb and the wallpaper).
+ * It owns the EGL context, runs [frame] at most every frameMs, sleeps while not [visible],
+ * and in onDemand mode draws only after [request].
+ */
+internal class VeeLoop(private val context:Context,private val window:Any,@Volatile private var w:Int,@Volatile private var h:Int,
+                       private val frameMs:Long,private val samples:Int,private val onDemand:Boolean,
+                       private val frame:(scene:VeeScene,w:Int,h:Int,now:Long)->Unit):Thread("Vee3D"){
+    @Volatile private var running=true
+    @Volatile private var dirty=true
+    @Volatile var visible=true
+        set(value){ field=value; wake() }
+    private val lock=Object()
+    fun resize(nw:Int,nh:Int){ w=nw; h=nh; request() }
+    fun request(){ dirty=true; wake() }
+    private fun wake(){ synchronized(lock){ lock.notifyAll() } }
+    /** Stops the thread and waits for it, so the surface can be released safely. */
+    fun finish(){ running=false; wake(); runCatching { join(1500) } }
+
+    override fun run(){
+        val egl=VeeEgl(window,samples)
+        var scene:VeeScene?=null
+        try {
+            if(!egl.ok) return
+            scene=VeeScene(context)
+            while(running){
+                if(!visible || (onDemand && !dirty)){
+                    synchronized(lock){ if(running && (!visible || (onDemand && !dirty))) lock.wait(1000) }
+                    continue
                 }
-            } catch(e:InterruptedException){
-            } catch(e:Throwable){
-                Log.e("Vee3D","3D Vee stopped",e)
-            } finally {
-                runCatching { scene?.release() }
-                egl.release()
+                dirty=false
+                val start=SystemClock.uptimeMillis()
+                frame(scene,w,h,start)
+                egl.swap()
+                val spent=SystemClock.uptimeMillis()-start
+                if(spent<frameMs) sleep(frameMs-spent)
             }
+        } catch(e:InterruptedException){
+        } catch(e:Throwable){
+            Log.e("Vee3D","3D Vee stopped",e)
+        } finally {
+            runCatching { scene?.release() }
+            egl.release()
         }
     }
+}
 
-    /** EGL on the TextureView's SurfaceTexture: RGBA with alpha, depth, 4x MSAA when the phone has it. */
-    private class Egl(surface:SurfaceTexture){
-        private var display=EGL14.EGL_NO_DISPLAY
-        private var context=EGL14.EGL_NO_CONTEXT
-        private var target=EGL14.EGL_NO_SURFACE
-        var ok=false; private set
-        init {
-            try {
-                display=EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
-                val v=IntArray(2)
-                check(EGL14.eglInitialize(display,v,0,v,1))
-                fun choose(samples:Int):EGLConfig? {
-                    val a=mutableListOf(EGL14.EGL_RED_SIZE,8,EGL14.EGL_GREEN_SIZE,8,EGL14.EGL_BLUE_SIZE,8,EGL14.EGL_ALPHA_SIZE,8,
-                        EGL14.EGL_DEPTH_SIZE,16,EGL14.EGL_RENDERABLE_TYPE,EGL14.EGL_OPENGL_ES2_BIT)
-                    if(samples>0){ a+=EGL14.EGL_SAMPLE_BUFFERS; a+=1; a+=EGL14.EGL_SAMPLES; a+=samples }
-                    a+=EGL14.EGL_NONE
-                    val cfg=arrayOfNulls<EGLConfig>(1); val n=IntArray(1)
-                    return if(EGL14.eglChooseConfig(display,a.toIntArray(),0,cfg,0,1,n,0) && n[0]>0) cfg[0] else null
-                }
-                val config=choose(4) ?: choose(0) ?: error("no EGL config")
-                context=EGL14.eglCreateContext(display,config,EGL14.EGL_NO_CONTEXT,intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION,2,EGL14.EGL_NONE),0)
-                check(context!=EGL14.EGL_NO_CONTEXT)
-                target=EGL14.eglCreateWindowSurface(display,config,surface,intArrayOf(EGL14.EGL_NONE),0)
-                check(target!=EGL14.EGL_NO_SURFACE)
-                check(EGL14.eglMakeCurrent(display,target,target,context))
-                ok=true
-            } catch(e:Throwable){ Log.e("Vee3D","EGL setup failed",e) }
-        }
-        fun swap(){ EGL14.eglSwapBuffers(display,target) }
-        fun release(){
-            if(display==EGL14.EGL_NO_DISPLAY) return
-            EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT)
-            if(target!=EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display,target)
-            if(context!=EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display,context)
-            EGL14.eglTerminate(display)
-            display=EGL14.EGL_NO_DISPLAY
-        }
+/** EGL on a SurfaceTexture or Surface: RGBA with alpha, depth, MSAA when the phone has it. */
+private class VeeEgl(window:Any,samples:Int){
+    private var display=EGL14.EGL_NO_DISPLAY
+    private var context=EGL14.EGL_NO_CONTEXT
+    private var target=EGL14.EGL_NO_SURFACE
+    var ok=false; private set
+    init {
+        try {
+            display=EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+            val v=IntArray(2)
+            check(EGL14.eglInitialize(display,v,0,v,1))
+            fun choose(n:Int):EGLConfig? {
+                val a=mutableListOf(EGL14.EGL_RED_SIZE,8,EGL14.EGL_GREEN_SIZE,8,EGL14.EGL_BLUE_SIZE,8,EGL14.EGL_ALPHA_SIZE,8,
+                    EGL14.EGL_DEPTH_SIZE,16,EGL14.EGL_RENDERABLE_TYPE,EGL14.EGL_OPENGL_ES2_BIT)
+                if(n>0){ a+=EGL14.EGL_SAMPLE_BUFFERS; a+=1; a+=EGL14.EGL_SAMPLES; a+=n }
+                a+=EGL14.EGL_NONE
+                val cfg=arrayOfNulls<EGLConfig>(1); val count=IntArray(1)
+                return if(EGL14.eglChooseConfig(display,a.toIntArray(),0,cfg,0,1,count,0) && count[0]>0) cfg[0] else null
+            }
+            val config=(if(samples>0) choose(samples) else null) ?: choose(0) ?: error("no EGL config")
+            context=EGL14.eglCreateContext(display,config,EGL14.EGL_NO_CONTEXT,intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION,2,EGL14.EGL_NONE),0)
+            check(context!=EGL14.EGL_NO_CONTEXT)
+            target=EGL14.eglCreateWindowSurface(display,config,window,intArrayOf(EGL14.EGL_NONE),0)
+            check(target!=EGL14.EGL_NO_SURFACE)
+            check(EGL14.eglMakeCurrent(display,target,target,context))
+            ok=true
+        } catch(e:Throwable){ Log.e("Vee3D","EGL setup failed",e) }
+    }
+    fun swap(){ EGL14.eglSwapBuffers(display,target) }
+    fun release(){
+        if(display==EGL14.EGL_NO_DISPLAY) return
+        EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT)
+        if(target!=EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display,target)
+        if(context!=EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display,context)
+        EGL14.eglTerminate(display)
+        display=EGL14.EGL_NO_DISPLAY
     }
 }
 
@@ -223,12 +247,12 @@ private fun srgb(c:Int,a:Float=1f)=floatArrayOf(((c shr 16) and 255)/255f,((c sh
 private fun linear(c:Int,a:Float=1f)=srgb(c,a).let { v -> floatArrayOf(lin(v[0]),lin(v[1]),lin(v[2]),a) }
 private fun lin(v:Float)=if(v<=.04045f) v/12.92f else ((v+.055f)/1.055f).pow(2.4f)
 
-private class VeeScene(val context:Context){
+internal class VeeScene(val context:Context){
     private val program=Shader()
     private val meshes=ArrayList<GpuMesh>()
     private val textures=ArrayList<Int>()
     private val root=Node("Vee")
-    private lateinit var body:Node; private lateinit var head:Node
+    private lateinit var body:Node; private lateinit var head:Node; private var shadowNode:Node?=null
     private val rings=ArrayList<Node>(); private val ringBase=ArrayList<FloatArray>()
     private val spins=ArrayList<Node>(); private val spinBase=ArrayList<Float>()
     private val tubes=ArrayList<Draw>()
@@ -276,7 +300,7 @@ private class VeeScene(val context:Context){
         val top=build(glb.roots.first())
         root.kids+=top.kids
         fun find(n:Node,name:String):Node? { if(n.name==name) return n; for(k in n.kids) find(k,name)?.let { return it }; return null }
-        body=find(root,"body")!!; head=find(root,"head")!!
+        body=find(root,"body")!!; head=find(root,"head")!!; shadowNode=find(root,"shadow")
         for(i in 1..2){
             val r=find(root,"ring_$i")!!; rings+=r; ringBase+=r.r.copyOf()
             val s=find(root,"ring_${i}_spin")!!; spins+=s; spinBase+=2*atan2(s.r[1],s.r[3])
@@ -396,11 +420,12 @@ private class VeeScene(val context:Context){
 
     // ------------------------------------------------------------------ one frame
     private val proj=FloatArray(16); private var view=FloatArray(16); private val vp=FloatArray(16)
-    private val cam=FloatArray(3)
+    private val eye=FloatArray(3)
     private val opaque=ArrayList<Pair<Node,Draw>>(); private val clear=ArrayList<Triple<Node,Draw,Float>>()
 
     /** Draws the pose and returns the screen centre (x,y) and pixels per rig unit, for the particle layer. */
-    fun draw(p:VeePose,accent:Int,worn:Map<String,String>,w:Int,h:Int,yaw:Float,pitch:Float,distance:Float,sec:Float):FloatArray {
+    fun draw(p:VeePose,accent:Int,worn:Map<String,String>,cam:VeeCamera,sec:Float):FloatArray {
+        val w=cam.w; val h=cam.h; val yaw=cam.yaw; val pitch=cam.pitch; val distance=cam.distance
         val pi=PI.toFloat()
         // body: bob, tilt, squash
         body.t[0]=p.x/300; body.t[1]=-p.y/300; body.t[2]=0f
@@ -434,21 +459,22 @@ private class VeeScene(val context:Context){
         // camera
         val aspect=w/max(1f,h.toFloat())
         val fov=30f
-        val target=floatArrayOf(0f,-.05f,0f)
-        cam[0]=target[0]+distance*sin(yaw)*cos(pitch); cam[1]=target[1]+distance*sin(pitch); cam[2]=target[2]+distance*cos(yaw)*cos(pitch)
+        val target=floatArrayOf(0f,cam.targetY,0f)
+        eye[0]=target[0]+distance*sin(yaw)*cos(pitch); eye[1]=target[1]+distance*sin(pitch); eye[2]=target[2]+distance*cos(yaw)*cos(pitch)
         // keep her whole in a narrow view: widen the vertical angle when the view is taller than wide
         val fy=if(aspect<1f) (2*atan(tan(fov*pi/360)/aspect))*180/pi else fov
         M4.perspective(fy,aspect,1.5f,40f).copyInto(proj)
-        view=M4.lookAt(cam,target)
+        view=M4.lookAt(eye,target)
         M4.mul(proj,view,vp)
         root.update(M4.identity())
 
-        GLES20.glViewport(0,0,w,h)
-        GLES20.glClearColor(0f,0f,0f,0f)
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        shadowNode?.visible=cam.shadow
+        GLES20.glViewport(cam.x,cam.y,w,h)
+        if(cam.clear){ GLES20.glClearColor(0f,0f,0f,0f); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT) }
+        else GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDisable(GLES20.GL_CULL_FACE)
-        program.use(vp,cam)
+        program.use(vp,eye)
         opaque.clear(); clear.clear()
         collect(root)
         GLES20.glDisable(GLES20.GL_BLEND); GLES20.glDepthMask(true)
@@ -463,6 +489,37 @@ private class VeeScene(val context:Context){
         val cx=(c[0]/c[3]+1)/2*w; val cy=(1-c[1]/c[3])/2*h
         val ppu=h/2f/(distance*tan(fy*pi/360))
         return floatArrayOf(cx,cy,ppu/300f)
+    }
+
+    // ------------------------------------------------------------------ full-screen picture behind Vee (the wallpaper)
+    private var bgTex=0
+    private var bgProgram=0
+    private var bgBuffer=0
+    /** Replace the background picture; it is drawn under Vee by [drawBackground]. */
+    fun background(bmp:Bitmap){
+        if(bgTex!=0){ GLES20.glDeleteTextures(1,intArrayOf(bgTex),0); textures-=bgTex }
+        bgTex=texture(bmp,repeat=false)
+    }
+    fun drawBackground(w:Int,h:Int){
+        if(bgTex==0) return
+        if(bgProgram==0){
+            bgProgram=Shader.link("attribute vec2 aPos; varying vec2 vUv; void main(){ vUv=vec2(aPos.x*0.5+0.5,0.5-aPos.y*0.5); gl_Position=vec4(aPos,0.0,1.0); }",
+                "precision mediump float; varying vec2 vUv; uniform sampler2D uTex; void main(){ gl_FragColor=texture2D(uTex,vUv); }")
+            val ids=IntArray(1); GLES20.glGenBuffers(1,ids,0); bgBuffer=ids[0]
+            val quad=floatArrayOf(-1f,-1f,1f,-1f,-1f,1f,1f,1f)
+            val b=ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer().put(quad); b.position(0)
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER,bgBuffer); GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER,32,b,GLES20.GL_STATIC_DRAW)
+        }
+        GLES20.glViewport(0,0,w,h)
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST); GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glUseProgram(bgProgram)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,bgTex)
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(bgProgram,"uTex"),0)
+        val a=GLES20.glGetAttribLocation(bgProgram,"aPos")
+        for(i in 0 until 8) if(i!=a) GLES20.glDisableVertexAttribArray(i)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER,bgBuffer); GLES20.glEnableVertexAttribArray(a); GLES20.glVertexAttribPointer(a,2,GLES20.GL_FLOAT,false,0,0)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4)
+        GLES20.glDisableVertexAttribArray(a)
     }
 
     private fun collect(n:Node){
@@ -480,6 +537,8 @@ private class VeeScene(val context:Context){
         meshes.forEach { it.release() }
         if(textures.isNotEmpty()) GLES20.glDeleteTextures(textures.size,textures.toIntArray(),0)
         program.release()
+        if(bgProgram!=0) GLES20.glDeleteProgram(bgProgram)
+        if(bgBuffer!=0) GLES20.glDeleteBuffers(1,intArrayOf(bgBuffer),0)
         faceBitmap.recycle()
     }
 
@@ -528,6 +587,7 @@ private class VeeScene(val context:Context){
         }
         fun release(){ GLES20.glDeleteProgram(id) }
 
+        companion object {
         private fun compile(type:Int,src:String):Int {
             val s=GLES20.glCreateShader(type)
             GLES20.glShaderSource(s,src); GLES20.glCompileShader(s)
@@ -535,13 +595,14 @@ private class VeeScene(val context:Context){
             if(ok[0]==0){ val log=GLES20.glGetShaderInfoLog(s); GLES20.glDeleteShader(s); error("shader: $log") }
             return s
         }
-        private fun link(vs:String,fs:String):Int {
+        fun link(vs:String,fs:String):Int {
             val p=GLES20.glCreateProgram()
             GLES20.glAttachShader(p,compile(GLES20.GL_VERTEX_SHADER,vs)); GLES20.glAttachShader(p,compile(GLES20.GL_FRAGMENT_SHADER,fs))
             GLES20.glLinkProgram(p)
             val ok=IntArray(1); GLES20.glGetProgramiv(p,GLES20.GL_LINK_STATUS,ok,0)
             if(ok[0]==0) error("link: "+GLES20.glGetProgramInfoLog(p))
             return p
+        }
         }
     }
 }
