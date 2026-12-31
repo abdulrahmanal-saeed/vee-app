@@ -357,6 +357,11 @@ class WakeService:Service(){
             answer("مسمعتش بوضوح، ممكن تعيد؟",true)
             return
         }
+        if(PlanRunner.isActive() && PlanRunner.isVoiceCancel(text)){
+            PlanRunner.cancel("المستخدم وقف الخطة بالصوت")
+            answer("وقّفت الخطة")
+            return
+        }
         if(Spoken.stop(text)){end();return}
         if(beganLocked || locked()){
             answer(if(Spoken.safeLocked(text)) respond(Decision.Run(Task(Skill.TIME))).text else "افتح القفل الأول واطلب تاني")
@@ -417,10 +422,12 @@ class WakeService:Service(){
                     if(locked() || !Cloud.enabled(this) || callInProgress()){end();return@post}
                     measurement?.networkEnd=now()
                     val summary=result.plan?.let { p ->
-                        val note=if(p.risk==PlanRisk.SENSITIVE)" • محتاجة مراجعتك قبل التنفيذ" else ""
+                        val mode=if(prefs.getBoolean("jitPlanConfirm",false)) ApprovalMode.JUST_IN_TIME else ApprovalMode.UPFRONT_BATCH
+                        PlanRunner.start(this,p,mode)
+                        val note=if(p.risk==PlanRisk.SENSITIVE)" • محتاجة موافقتك على الشاشة قبل التنفيذ" else ""
                         (p.summaryAr.ifBlank{"جهزت خطة من ${p.steps.size} خطوات"})+note
                     } ?: result.message
-                    answer(summary)
+                    if(result.plan!=null && result.plan.risk==PlanRisk.SAFE) followQuietly() else answer(summary)
                 }
             }.start()
             return
