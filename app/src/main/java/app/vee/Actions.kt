@@ -81,13 +81,27 @@ object Actions {
         val clean=raw.map {it.digitToIntOrNull()?.digitToChar() ?: it}.joinToString("").replace(Regex("""[() \-]"""),"")
         return clean.takeIf {Regex("""\+?[0-9]{6,15}""").matches(it)}
     }
-    fun international(raw:String):String? {
+    @Volatile var defaultCountryCode:String="20"
+    private fun normalizeCountryCode(raw:String):String {
+        val digits=raw.filter{it.isDigit()}.removePrefix("00")
+        return digits.takeIf{Regex("[1-9][0-9]{0,2}").matches(it)} ?: "20"
+    }
+    fun configureCountryCode(raw:String){
+        defaultCountryCode=normalizeCountryCode(raw)
+    }
+    fun international(raw:String,countryCode:String=defaultCountryCode):String? {
         val n=number(raw)?:return null
+        val cc=normalizeCountryCode(countryCode)
         return when{
-            n.matches(Regex("01[0125][0-9]{8}")) -> "2$n"
             n.startsWith("+") -> n.drop(1)
             n.startsWith("00") -> n.drop(2)
-            n.matches(Regex("201[0125][0-9]{8}")) -> n
+            cc=="20" && n.matches(Regex("01[0125][0-9]{8}")) -> "2$n"
+            cc=="20" && n.matches(Regex("201[0125][0-9]{8}")) -> n
+            cc=="971" && n.matches(Regex("05[024568][0-9]{7}")) -> "971"+n.drop(1)
+            cc=="971" && n.matches(Regex("5[024568][0-9]{7}")) -> "971$n"
+            cc=="971" && n.matches(Regex("9715[024568][0-9]{7}")) -> n
+            cc!="20" && cc!="971" && n.matches(Regex("0[1-9][0-9]{6,12}")) -> cc+n.drop(1)
+            cc!="20" && cc!="971" && n.startsWith(cc) && n.length in (cc.length+7)..(cc.length+12) -> n
             else -> null
         }?.takeIf{it.matches(Regex("[1-9][0-9]{7,14}"))}
     }

@@ -35,7 +35,23 @@ class ActionsTest {
         assertEquals("201000000000",Actions.international("٠١٠ ٠٠٠٠ ٠٠٠٠"))
         assertEquals("441234567890",Actions.international("0044 1234567890"))
         assertEquals("201000000000",Actions.international("+201000000000"))
+        assertEquals("971501234567",Actions.international("+971 50 123 4567"))
+        assertEquals("971501234567",Actions.international("050 123 4567","971"))
+        assertEquals("971509876543",Actions.international("50 987 6543","+971"))
+        assertEquals("971501234567",Actions.international("971501234567","971"))
+        assertEquals("201000000000",Actions.international("+201000000000","971"))
+        assertNull(Actions.international("05012345","971"))
         assertNull(Actions.international("12345678"))
+        val prev=Actions.defaultCountryCode
+        try {
+            Actions.configureCountryCode("+971")
+            assertEquals("971",Actions.defaultCountryCode)
+            assertEquals("971501234567",Actions.international("0501234567"))
+            Actions.configureCountryCode("invalid")
+            assertEquals("20",Actions.defaultCountryCode)
+        } finally {
+            Actions.defaultCountryCode=prev
+        }
         listOf("*123#","0100000,123","01000;23","tel:123456","abc123456","12345").forEach{assertNull(Actions.number(it))}
     }
     @Test fun dial(){

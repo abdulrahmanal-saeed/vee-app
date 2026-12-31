@@ -92,7 +92,7 @@ class VeeWallpaper:WallpaperService(){
 
         private fun start(holder:SurfaceHolder,width:Int,height:Int){
             val app=this@VeeWallpaper
-            loop=VeeLoop(app,holder.surface,width,height,frameMs=50,samples=2,onDemand=false){ scene,w,h,now ->
+            loop=VeeLoop(app,holder.surface,width,height,frameMs=66,samples=0,onDemand=false){ scene,w,h,now ->
                 val tone=app.accent
                 if(backChanged){
                     backChanged=false

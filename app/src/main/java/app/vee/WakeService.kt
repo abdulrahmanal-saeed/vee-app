@@ -594,13 +594,26 @@ class WakeService:Service(){
                                         lastWake=time
                                         val combined=match.range.last<words.lastIndex
                                         val audioCopy=if(combined) samples.take() else null
+                                        val decodeToken=java.util.concurrent.atomic.AtomicInteger(-1)
+                                        val ready=java.util.concurrent.CountDownLatch(1)
                                         main.post {
-                                            if(alive && token==generation && canListen()){
-                                                begin()
-                                                if(combined && conversation.active) onUtteranceReady(generation)
+                                            try {
+                                                if(alive && token==generation && canListen()){
+                                                    begin()
+                                                    if(combined && conversation.active){
+                                                        onUtteranceReady(generation)
+                                                        if(phase==Turn.DECODING) decodeToken.set(generation)
+                                                    }
+                                                }
+                                            } finally {
+                                                ready.countDown()
                                             }
                                         }
-                                        if(audioCopy!=null) handleAudio(token+2,audioCopy,decoder,true)
+                                        if(audioCopy!=null){
+                                            ready.await(500,java.util.concurrent.TimeUnit.MILLISECONDS)
+                                            val actual=decodeToken.get()
+                                            if(actual>=0) handleAudio(actual,audioCopy,decoder,true)
+                                        }
                                     }
                                     samples.clear()
                                     continue
@@ -621,9 +634,19 @@ class WakeService:Service(){
                                     silence++
                                 }
                                 if(talking && voiced>=4 && silence==0){
-                                    main.post { if(alive && generation==token)interrupt() }
+                                    val nextToken=java.util.concurrent.atomic.AtomicInteger(token)
+                                    val ready=java.util.concurrent.CountDownLatch(1)
+                                    main.post {
+                                        try {
+                                            if(alive && generation==token) interrupt()
+                                            nextToken.set(generation)
+                                        } finally {
+                                            ready.countDown()
+                                        }
+                                    }
+                                    ready.await(500,java.util.concurrent.TimeUnit.MILLISECONDS)
                                     // Keep speech onset over the transition into the listening turn.
-                                    activeId=token+1
+                                    activeId=nextToken.get()
                                     continue
                                 }
                                 if(voiced<3 && silence>4){onset=-1;voiced=0}
@@ -631,14 +654,31 @@ class WakeService:Service(){
                                     val length=((time-onset+300)*16).toInt()
                                     val clip=samples.take(length)
                                     val ended=lastSpeech
-                                    main.post { onUtteranceReady(token,ended) }
-                                    handleAudio(token+1,clip,decoder)
+                                    val decodeToken=java.util.concurrent.atomic.AtomicInteger(-1)
+                                    val ready=java.util.concurrent.CountDownLatch(1)
+                                    main.post {
+                                        try {
+                                            if(alive && token==conversation.generation && conversation.active){
+                                                onUtteranceReady(token,ended)
+                                                if(phase==Turn.DECODING) decodeToken.set(generation)
+                                            }
+                                        } finally {
+                                            ready.countDown()
+                                        }
+                                    }
+                                    ready.await(500,java.util.concurrent.TimeUnit.MILLISECONDS)
+                                    val actual=decodeToken.get()
+                                    if(actual>=0) handleAudio(actual,clip,decoder)
                                     samples.clear()
                                     onset=-1;voiced=0;silence=0
-                                    // Discard frames accumulated during inference, including stale commands.
+                                    // Drain stale buffered frames without stopping/restarting AudioRecord.
                                     if(canListen()){
-                                        audio.stop()
-                                        audio.startRecording()
+                                        var drained=0
+                                        while(drained<40 && canListen()){
+                                            val n=audio.read(buffer,0,buffer.size,AudioRecord.READ_NON_BLOCKING)
+                                            if(n<=0) break
+                                            drained++
+                                        }
                                     }
                                 }
                             }
