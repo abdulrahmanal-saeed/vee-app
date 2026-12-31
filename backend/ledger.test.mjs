@@ -81,3 +81,35 @@ test('authorized voice request carries a UTF8 header and untouched PCM',async t=
    assert.equal(ledger.summary().chars,text.length)
  }finally{globalThis.fetch=saved}
 })
+
+test('per-command budget enforces max 1 plan and 2 plan_step calls per command_id',()=>{
+  const l=make()
+  assert.equal(l.reserve('p1','normal',100,0,0,{id:'cmd_1',kind:'plan'}),'ok')
+  assert.equal(l.reserve('p2','normal',100,0,0,{id:'cmd_1',kind:'plan'}),'command_budget_exceeded')
+
+  assert.equal(l.reserve('s1','normal',100,0,0,{id:'cmd_1',kind:'plan_step'}),'ok')
+  assert.equal(l.reserve('s2','normal',100,0,0,{id:'cmd_1',kind:'plan_step'}),'ok')
+  assert.equal(l.reserve('s3','normal',100,0,0,{id:'cmd_1',kind:'plan_step'}),'plan_step_budget_exceeded')
+
+  // Independent command_id has its own isolated budget
+  assert.equal(l.reserve('p3','normal',100,0,0,{id:'cmd_2',kind:'plan'}),'ok')
+  assert.equal(l.reserve('s4','normal',100,0,0,{id:'cmd_2',kind:'plan_step'}),'ok')
+
+  // Legacy /ask reservations without command metadata are unaffected
+  assert.equal(l.reserve('ask1','normal',100,0,0,null),'ok')
+})
+
+test('abort restores command_budget slot while keeping request idempotent',()=>{
+  const l=make()
+  assert.equal(l.reserve('p_fail','normal',500,0,0,{id:'cmd_retry',kind:'plan'}),'ok')
+  l.abort('p_fail')
+  assert.equal(l.reserve('p_fail','normal',500,0,0,{id:'cmd_retry',kind:'plan'}),'duplicate')
+  assert.equal(l.reserve('p_retry','normal',500,0,0,{id:'cmd_retry',kind:'plan'}),'ok')
+  assert.equal(l.reserve('p_third','normal',500,0,0,{id:'cmd_retry',kind:'plan'}),'command_budget_exceeded')
+
+  assert.equal(l.reserve('st1','normal',100,0,0,{id:'cmd_retry',kind:'plan_step'}),'ok')
+  assert.equal(l.reserve('st2_fail','normal',100,0,0,{id:'cmd_retry',kind:'plan_step'}),'ok')
+  l.abort('st2_fail')
+  assert.equal(l.reserve('st2_retry','normal',100,0,0,{id:'cmd_retry',kind:'plan_step'}),'ok')
+  assert.equal(l.reserve('st3','normal',100,0,0,{id:'cmd_retry',kind:'plan_step'}),'plan_step_budget_exceeded')
+})

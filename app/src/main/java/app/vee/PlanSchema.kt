@@ -2,6 +2,7 @@ package app.vee
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 
 enum class PlanRisk { SAFE, SENSITIVE, BLOCKED }
 
@@ -256,6 +257,10 @@ object PlanSchema {
     }
 
     fun toJson(context: PlanContext, id: String, tier: Tier, fast: Boolean = false): JSONObject {
+        return toJson(context, id, tier, fast, commandId = id)
+    }
+
+    fun toJson(context: PlanContext, id: String, tier: Tier, fast: Boolean, commandId: String): JSONObject {
         val appsJson = JSONArray()
         for (a in context.apps) {
             val row = JSONObject().put("label", a.label).put("pkg", a.pkg)
@@ -264,12 +269,39 @@ object PlanSchema {
         }
         return JSONObject()
             .put("id", id)
+            .put("command_id", commandId)
             .put("consent", true)
             .put("tier", tier.name.lowercase())
             .put("fast", fast)
             .put("text", context.text)
             .put("unlocked", context.unlocked)
             .put("apps", appsJson)
+    }
+
+    /**
+     * Deterministic SHA-256 digest binding a PlanTicket to the exact plan contents.
+     * Any mutation to planId, risk, requiresUnlock, or any step invalidates the ticket.
+     */
+    fun planHash(plan: StructuredPlan): String {
+        val canonical = buildString {
+            append(plan.version).append('|')
+            append(plan.planId).append('|')
+            append(plan.risk.name).append('|')
+            append(plan.requiresUnlock).append('|')
+            for (s in plan.steps) {
+                append('#').append(s.id).append(':').append(s.op.wire)
+                    .append(':').append(s.appHint)
+                    .append(':').append(s.risk.name)
+                    .append(':').append(s.dependsOn.joinToString(","))
+                    .append(':').append(s.onFail.wire)
+                    .append(':').append(s.timeoutMs)
+                    .append(':').append(s.expect.type.wire)
+                    .append(':').append(s.expect.packages.joinToString(","))
+                    .append(':').append(s.params.entries.sortedBy { it.key }.joinToString("&") { "${it.key}=${it.value}" })
+            }
+        }
+        val digest = MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
     }
 
     private fun validateParams(rawObj: JSONObject, op: PlanOp): Pair<Map<String, Any>?, String?> {
@@ -527,6 +559,10 @@ object PlanSchema {
     }
 
     fun stepToJson(context: PlanStepContext, id: String, tier: Tier, fast: Boolean = false): JSONObject {
+        return stepToJson(context, id, tier, fast, commandId = id)
+    }
+
+    fun stepToJson(context: PlanStepContext, id: String, tier: Tier, fast: Boolean, commandId: String): JSONObject {
         val nodesArr = JSONArray()
         for (n in context.snapshot.nodes) {
             nodesArr.put(
@@ -553,6 +589,7 @@ object PlanSchema {
             .put("nodes", nodesArr)
         return JSONObject()
             .put("id", id)
+            .put("command_id", commandId)
             .put("consent", true)
             .put("tier", tier.name.lowercase())
             .put("fast", fast)

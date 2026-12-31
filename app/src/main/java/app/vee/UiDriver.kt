@@ -35,6 +35,8 @@ object UiLookup {
     private val diacriticsRx = Regex("""[\u064B-\u065F\u0670\u0640]""")
     private val emojiAndSymbolsRx = Regex("""[\u200D\uFE0E\uFE0F\p{So}\p{Cs}]""")
     private val multiSpaceRx = Regex("""\s+""")
+    private val untrustedControlRx = Regex("""[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u061C\u202A-\u202E\u2066-\u2069\uFEFF]""")
+    private val delimiterBreakRx = Regex("""<<<|>>>""")
     private val secretHintRx = Regex(
         """(?:password|passcode|passwd|otp|cvv|cvc|card[_ ]?number|credit[_ ]?card|pin[_ ]?code|2fa|mfa|كلمة\s+(?:ال)?(?:مرور|سر)|كلمه\s+(?:ال)?(?:مرور|سر)|باسورد|رمز\s+(?:ال)?(?:تحقق|مرور|دخول)|كود\s+(?:ال)?تحقق|رقم\s+(?:ال)?(?:بطاق[هة]|كارت))""",
         RegexOption.IGNORE_CASE
@@ -50,6 +52,9 @@ object UiLookup {
         val unified = Normalizer.normalize(noEmoji).lowercase()
         return multiSpaceRx.replace(unified, " ").trim()
     }
+
+    fun stripUntrustedControl(raw: String, maxLen: Int): String =
+        delimiterBreakRx.replace(untrustedControlRx.replace(raw, ""), "").trim().take(maxLen)
 
     fun hasSensitiveOrBidi(raw: String): Boolean {
         if (raw.isEmpty()) return false
@@ -118,10 +123,10 @@ object UiLookup {
             cleanNodes.add(
                 UiNode(
                     nodeId = id,
-                    role = role,
-                    text = raw.text.trim().take(80),
-                    desc = raw.desc.trim().take(80),
-                    hint = raw.hint.trim().take(64),
+                    role = stripUntrustedControl(role, 32),
+                    text = stripUntrustedControl(raw.text, 80),
+                    desc = stripUntrustedControl(raw.desc, 80),
+                    hint = stripUntrustedControl(raw.hint, 64),
                     clickable = raw.clickable,
                     editable = raw.editable,
                     scrollable = raw.scrollable,
@@ -131,7 +136,7 @@ object UiLookup {
         }
         val rawSnapshot = UiSnapshot(
             pkg = cleanPkg,
-            screenHint = screenHint.trim().take(80),
+            screenHint = stripUntrustedControl(screenHint, 80),
             nodes = cleanNodes
         )
         return PlanSchema.sanitizeUiSnapshot(rawSnapshot, excludedPackages)

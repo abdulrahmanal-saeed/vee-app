@@ -39,6 +39,8 @@ import kotlinx.coroutines.*
     TextButton(onClick={contacts.launch(android.Manifest.permission.READ_CONTACTS)}){Text("إذن البحث بالأسماء")}
     setting("directSend","إرسال إملائي المباشر بعد التحقق",false)
     Text("خدمة Vee • WhatsApp بتفحص عنوان المحادثة وخانة الكتابة والزر في واتساب العادي وبيزنس أثناء طلب الإرسال فقط. لو التحقق فشل بتسيب المسودة.")
+    setting("jitPlanConfirm","تأكيد قبل كل خطوة حسّاسة (وضع JIT)",false)
+    Text("الافتراضي: مراجعة مجمّعة واحدة للخطوات الحسّاسة قبل البدء. عند تفعيل JIT بيتنفّذ الآمن تلقائيًا وتقف الخطة قبل كل خطوة حسّاسة.")
     TextButton(onClick={c.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))}){Text("فتح إمكانية الوصول لتفعيل Vee • WhatsApp")}
     HorizontalDivider()
     Text("ربط Vee الخاص",style=MaterialTheme.typography.titleLarge)

@@ -64,7 +64,7 @@ class ChatAccess : AccessibilityService() {
 
     fun captureCurrent(targetPkg: String): UiDriver.CollectedTree? {
         if (targetPkg.isBlank() || PlanSchema.isBlockedPackage(targetPkg)) return null
-        if (!TaskClock.unlocked(this)) return null
+        if (!PlanRunner.isDeviceUnlocked(this)) return null
         if (PlanRunner.armedPackage() != targetPkg) return null
         val root = rootInActiveWindow ?: return null
         if (root.packageName?.toString() != targetPkg) return null
@@ -110,7 +110,7 @@ class ChatAccess : AccessibilityService() {
         // 2. PlanRunner strict programmatic lock: ignore EVERY package unless explicitly armed
         val armedPkg = PlanRunner.armedPackage() ?: return
         if (eventPkg != armedPkg) return
-        if (PlanSchema.isBlockedPackage(armedPkg) || !TaskClock.unlocked(this)) {
+        if (PlanSchema.isBlockedPackage(armedPkg) || !PlanRunner.isDeviceUnlocked(this)) {
             PlanRunner.cancel("اتقفل الجهاز أو التطبيق محظور")
             return
         }
