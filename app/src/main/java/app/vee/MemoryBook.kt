@@ -42,7 +42,7 @@ data class Tone(val greeting:Greeting,val formal:Boolean,val brief:Boolean,val h
 enum class MemoryType(val title:String){ SEQUENCE("تطبيقين بالترتيب"), ALIAS("اسم بديل"),CHOICE("اختيار تطبيق"),ROUTINE("عادة فتح"),TONE("أسلوب كتابة") }
 enum class Origin(val title:String){ VERIFIED("تعلّم بعد فتح ناجح"), USER("تعليم مباشر"),PICK("اختيارك في المراجعة"),CHANGE("تصحيحك"),OPEN("فتح من Vee"),SAMPLE("مثال اخترته") }
 data class MemoryItem(val type:MemoryType,val key:String,val scope:String,val value:String,val origin:Origin,
-                      val count:Int=1,val lastDay:Long=0){
+                      val count:Int=1,val lastDay:Long=0,val previousPkg:String=""){
     val firstApp get()=if(type==MemoryType.SEQUENCE)key.substringBefore('|') else ""
     fun sameSlot(other:MemoryItem)=type==other.type && key==other.key && scope==other.scope
 }
@@ -57,11 +57,19 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
     }
     fun forget(m:MemoryItem)=copy(items=items.filterNot{it.sameSlot(m)})
     fun wipe()=copy(items=emptyList())
-    fun exclude(pkg:String,block:Boolean)=if(block)copy(excluded=excluded+pkg,items=items.filterNot{it.value==pkg || it.firstApp==pkg})
+    fun exclude(pkg:String,block:Boolean)=if(block)copy(excluded=excluded+pkg,items=items.filterNot{it.value==pkg || it.firstApp==pkg}.map { if(it.previousPkg==pkg)it.copy(previousPkg="") else it })
         else copy(excluded=excluded-pkg)
     fun alias(label:String,pkg:String,origin:Origin=Origin.USER,scope:String="*"):MemoryBook {
         if(!validAlias(label))return this
-        return put(MemoryItem(MemoryType.ALIAS,Spoken.normalized(label),scope,pkg,origin))
+        val entry=MemoryItem(MemoryType.ALIAS,Spoken.normalized(label),scope,pkg,origin)
+        val old=items.find(entry::sameSlot)
+        if(old?.value==pkg)return this
+        return put(entry.copy(previousPkg=old?.value.orEmpty()))
+    }
+    fun undoAlias(entry:MemoryItem):MemoryBook {
+        if(entry.type!=MemoryType.ALIAS || entry !in items || !canLearn(entry.previousPkg) ||
+            PlanSchema.isBlockedPackage(entry.previousPkg))return this
+        return put(entry.copy(value=entry.previousPkg,previousPkg="",origin=Origin.CHANGE))
     }
     fun resolve(label:String,scope:String):String? {
         val key=Spoken.normalized(label)
@@ -89,7 +97,7 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
         if(old!=null && old.lastDay>=day)return this
         return put(MemoryItem(MemoryType.ROUTINE,pkg,scope,pkg,Origin.OPEN,(old?.count?:0)+1,day))
     }
-    fun suggestions(scope:String)=items.filter {it.type==MemoryType.ROUTINE && it.scope==scope && it.count>=3 && it.value !in excluded}
+    fun suggestions(scope:String)=items.filter {enabled && it.type==MemoryType.ROUTINE && it.scope==scope && it.count>=3 && it.value !in excluded}
     fun verifiedSequence(first:String,second:String,scope:String,day:Long):MemoryBook {
         if(first==second || listOf(first,second).any { !canLearn(it) || PlanSchema.isBlockedPackage(it) })return this
         val row=MemoryItem(MemoryType.SEQUENCE,"$first|$second",scope,second,Origin.VERIFIED,lastDay=day)
@@ -105,7 +113,7 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
     fun learnTone(a:Audience,t:Tone,source:Origin)=put(MemoryItem(MemoryType.TONE,a.name,"*",t.encode(),source))
     fun encode():String {
         val list=JSONArray()
-        items.forEach { m->list.put(JSONArray(listOf(m.type.name,m.key,m.scope,m.value,m.origin.name,m.count,m.lastDay))) }
+        items.forEach { m->list.put(JSONArray(listOf(m.type.name,m.key,m.scope,m.value,m.origin.name,m.count,m.lastDay,m.previousPkg))) }
         return JSONObject().put("enabled",enabled).put("blocked",JSONArray(excluded.toList())).put("items",list).toString()
     }
     companion object{
@@ -128,7 +136,7 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
                 val rows=List(list.length()){i->
                     val r=list.getJSONArray(i)
                     MemoryItem(MemoryType.valueOf(r.getString(0)),r.getString(1),r.getString(2),r.getString(3),
-                        Origin.valueOf(r.getString(4)),r.getInt(5),r.getLong(6))
+                        Origin.valueOf(r.getString(4)),r.getInt(5),r.getLong(6),r.optString(7,"").takeUnless { it in excluded }.orEmpty())
                 }.filterNot{it.value in excluded || it.firstApp in excluded}
                 MemoryBook(json.getBoolean("enabled"),excluded,rows)
             }.getOrElse{MemoryBook(enabled=false)}

@@ -8,6 +8,18 @@ class MemoryBookTest {
     val business="com.whatsapp.w4b"
     val label="واتس الشغل"
     private fun restart(b:MemoryBook)=MemoryBook.decode(b.encode())
+    @Test fun undoOnlyTheCurrentAliasAndEraseHistory(){
+        val a=MemoryBook().alias(label,business)
+        val b=restart(a.alias(label,personal,Origin.CHANGE))
+        val row=b.items.single()
+        assertEquals(business,row.previousPkg)
+        assertEquals(business,restart(b.undoAlias(row)).resolve(label,"HOME"))
+        assertEquals("",b.undoAlias(row).items.single().previousPkg)
+        assertEquals(b,b.undoAlias(a.items.single()))
+        assertFalse(b.forget(row).encode().contains(business))
+        assertTrue(restart(b.exclude(business,true)).items.single().previousPkg.isEmpty())
+        assertEquals(personal,b.copy(enabled=false).undoAlias(row).resolve(label,"HOME"))
+    }
     @Test fun correctionAndForget(){
         val first=MemoryBook().alias(label,business)
         val next=restart(first.alias(label,personal,Origin.CHANGE))

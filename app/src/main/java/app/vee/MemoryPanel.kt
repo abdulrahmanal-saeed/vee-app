@@ -136,6 +136,11 @@ fun Main.MemoryPanel() {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = vc.muted
                             )
+                            if(m.type==MemoryType.ALIAS && m.previousPkg.isNotEmpty() && apps.any { it.pkg==m.previousPkg }){
+                                TextButton(enabled=state.canLearn(m.previousPkg),onClick={save { it.undoAlias(m) }}){
+                                    Text("رجّعي الاسم لـ "+label(m.previousPkg))
+                                }
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (m.type !in setOf(MemoryType.ROUTINE,MemoryType.SEQUENCE)) {
                                     TextButton(enabled = state.enabled, onClick = {
@@ -217,7 +222,7 @@ fun Main.MemoryPanel() {
                                     onClick = {
                                         save { b ->
                                             if (choice != null) b.prefer(Operation.valueOf(choice.key), choice.scope, a.pkg, Origin.CHANGE)
-                                            else (editing?.let { b.forget(it) } ?: b).alias(alias, a.pkg, if (editing == null) Origin.USER else Origin.CHANGE, scope)
+                                            else (editing?.takeUnless { it.scope==scope && it.key==Spoken.normalized(alias) }?.let { b.forget(it) } ?: b).alias(alias, a.pkg, if (editing == null) Origin.USER else Origin.CHANGE, scope)
                                         }
                                         reset(); section = 0
                                     }
