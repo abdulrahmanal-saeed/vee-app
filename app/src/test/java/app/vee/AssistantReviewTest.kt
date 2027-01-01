@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AssistantReviewTest {
+    @Test fun searchAcrossLanguages(){
+        assertEquals(ScreenFind("Clock","Search"),ScreenFind.parse("open Clock and find Search"))
+        assertEquals(1,ScreenFind.find("app","بحث",listOf(RawUiNode(pkg="app",desc="Search settings"))))
+        assertEquals(1,ScreenFind.find("app","battery",listOf(RawUiNode(pkg="app",text="البطارية"))))
+        assertEquals(0,ScreenFind.find("app","بحث",listOf(RawUiNode(pkg="app",text="research"))))
+    }
     @Test fun twoInterfacesNoFixedCoordinates() {
         val request=requireNotNull(ScreenFind.parse("افتحي المتجر ودوري على عروض"))
         assertEquals("المتجر",request.app)

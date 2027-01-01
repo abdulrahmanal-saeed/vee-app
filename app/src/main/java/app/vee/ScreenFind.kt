@@ -10,26 +10,34 @@ import android.widget.Toast
 data class ScreenFind(val app:String,val term:String) {
     companion object {
         private val command=Regex("""^افتحي? (.{1,44}?) و(?:دوري|دور|ابحثي|ابحث) (?:على|علي|عن) (.{2,60})$""")
+        private val english=Regex("""^open (.{1,44}?) and find (.{2,60})$""",RegexOption.IGNORE_CASE)
         fun parse(input:String):ScreenFind? {
-            val (app,term)=command.matchEntire(Spoken.commandText(input).trim())?.destructured ?: return null
+            val line=Spoken.commandText(input).trim()
+            val (app,term)=(command.matchEntire(line) ?: english.matchEntire(line))?.destructured ?: return null
+            if(UiLookup.hasSensitiveOrBidi(app) || PlanSchema.hasBlockedContent(app))return null
             if(UiLookup.hasSensitiveOrBidi(term) || PlanSchema.hasBlockedContent(term) || Spoken.normalized(term).length<2)return null
             return ScreenFind(app.trim(),term)
         }
         fun find(pkg:String,term:String,nodes:List<RawUiNode>):Int {
             val key=Spoken.normalized(term)
             if(key.length<2)return 0
+            val terms=listOf(setOf("بحث","search"),setOf("البطارية","بطارية","battery"),setOf("الإعدادات","إعدادات","settings"))
+                .map { group-> group.map(Spoken::normalized) }.firstOrNull { key in it } ?: listOf(key)
             return nodes.count { n -> n.pkg==pkg && n.visible && !n.password && !n.editable &&
                 listOf(n.text,n.desc).any { it.isNotBlank() && !UiLookup.hasSensitiveOrBidi(it) &&
-                    (" "+Spoken.normalized(it)+" ").contains(" $key ") } }
+                    terms.any { label -> (" "+Spoken.normalized(it)+" ").contains(" $label ") } } }
         }
     }
 }
 
 object ScreenVisit {
     private var session:Visit?=null
+    private var outcome:String?=null
+    fun takeResult():String?=outcome.also { outcome=null }
     private val handler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
     private class Visit(val pkg:String,val term:String,val until:Long){
         var window:Int?=null
+        var scheduled=false
         var pages=0
         var lastPage=""
         var lastScroll=0L
@@ -40,6 +48,7 @@ object ScreenVisit {
             Domain.VISION in SkillClock.off(c) || pkg in c.book().excluded || PlanSchema.isBlockedPackage(pkg))return false
         val intent=c.packageManager.getLaunchIntentForPackage(pkg) ?: return false
         cancel()
+        outcome=null
         val visit=Visit(pkg,term,SystemClock.elapsedRealtime()+12_000)
         session=visit
         handler.postDelayed({if(session===visit)cancel()},12_000)
@@ -53,12 +62,12 @@ object ScreenVisit {
         }
         if(!TaskClock.unlocked(c) || SystemClock.elapsedRealtime()>=v.until || v.pkg in c.book().excluded)return cancel()
         if(v.window==null)v.window=c.rootInActiveWindow?.takeIf { it.packageName?.toString()==pkg }?.windowId ?: return
-        handler.removeCallbacks(scan)
-        handler.postDelayed(scan,420)
+        if(!v.scheduled){v.scheduled=true;handler.postDelayed(scan,650)}
     }
-    private fun scheduleRescan(){handler.removeCallbacks(scan);handler.postDelayed(scan,800)}
+    private fun scheduleRescan(){session?.scheduled=true;handler.removeCallbacks(scan);handler.postDelayed(scan,800)}
     private val scan:Runnable=Runnable {
         val v=session ?: return@Runnable
+        v.scheduled=false
         val c=ChatAccess.current ?: return@Runnable cancel()
         runCatching {
             val now=SystemClock.elapsedRealtime()
@@ -81,11 +90,15 @@ object ScreenVisit {
                 }
             }
             cancel()
-            Toast.makeText(c,when(count){
+            outcome=when(count){
                 0 -> "ملقتش المطلوب في الجزء اللي قدرت أقراه"
                 1 -> "لقيت المطلوب على الشاشة"
                 else -> "فيه أكتر من نتيجة على الشاشة"
-            }, Toast.LENGTH_LONG).show()
+            }
+            val review=c.getSystemService(android.app.ActivityManager::class.java).appTasks.singleOrNull {
+                it.taskInfo.topActivity?.className==AssistantReview::class.java.name
+            }
+            if(review!=null)review.moveToFront() else Toast.makeText(c,outcome,Toast.LENGTH_LONG).show()
         }.onFailure {cancel()}
     }
 }

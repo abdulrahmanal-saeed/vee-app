@@ -38,7 +38,17 @@ object LaunchReview {
 
 class AssistantReview:ComponentActivity(){
     private var active by mutableStateOf(false)
-    override fun onResume(){super.onResume();active=TaskClock.unlocked(this)}
+    private var searching=false
+    private var outcome by mutableStateOf("")
+    override fun onResume(){
+        super.onResume()
+        active=TaskClock.unlocked(this)
+        if(searching){
+            outcome=ScreenVisit.takeResult() ?: "البحث اتوقف قبل ما أتأكد"
+            ScreenVisit.cancel()
+            searching=false
+        }
+    }
     override fun onPause(){active=false;super.onPause()}
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
@@ -56,7 +66,7 @@ class AssistantReview:ComponentActivity(){
         var plan by remember { mutableStateOf<StructuredPlan?>(null) }
         val find=remember { ScreenFind.parse(command) }
         val until=remember(plan){ SystemClock.elapsedRealtime()+30000 }
-        LaunchedEffect(until){ delay(30000);finish() }
+        LaunchedEffect(until){ delay((until-SystemClock.elapsedRealtime()).coerceAtLeast(0));finish() }
         fun ready()=active && !isFinishing && TaskClock.unlocked(this) && !PlanRunner.isActive() &&
             SystemClock.elapsedRealtime()<until && Handoff.current==null && ChatAccess.current?.busy()==false
         Column(Modifier.fillMaxSize().background(vc.backgroundBrush).safeDrawingPadding()
@@ -69,9 +79,10 @@ class AssistantReview:ComponentActivity(){
                 else {
                     Text("هفتح "+target.label+" وأدوّر على النص الظاهر محليًا لمدة ١٢ ثانية، بحد أقصى تمريرتين. مش هضغط على أي نتيجة.",color=vc.text)
                     Button(onClick={
-                        if(ready() && ScreenVisit.begin(this@AssistantReview,target.pkg,find.term))finish()
+                        if(ready() && ScreenVisit.begin(this@AssistantReview,target.pkg,find.term))searching=true
                         else message="اتأكد من تفعيل تسهيل الاستخدام والرؤية وإن مفيش طلب تاني شغّال"
                     }){Text("السماح بالبحث مرة واحدة")}
+                    if(outcome.isNotBlank())Text(outcome,color=vc.text)
                 }
             }else{
                 val text=command.removePrefix("خططي ").trim()
