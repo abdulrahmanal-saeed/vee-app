@@ -87,28 +87,28 @@ object ToolCatalog {
         s("device_memory_status", "حالة الذاكرة", "Memory status", ToolRisk.SAFE, ToolDomain.DEVICE),
         s("device_network_status", "حالة الشبكة", "Network status", ToolRisk.SAFE, ToolDomain.DEVICE, "android.permission.ACCESS_NETWORK_STATE"),
         planned("device_permission_status", "حالة الصلاحيات", "Permission status", ToolRisk.SAFE, ToolDomain.DEVICE),
-        planned("device_app_permission_audit", "تدقيق صلاحيات التطبيقات", "App permission audit", ToolRisk.SENSITIVE, ToolDomain.DEVICE, "android.permission.QUERY_ALL_PACKAGES"),
+        s("device_app_permission_audit", "تدقيق صلاحيات التطبيقات", "App permission audit", ToolRisk.SENSITIVE, ToolDomain.DEVICE, "android.permission.QUERY_ALL_PACKAGES"),
         planned("device_app_sensitive_audit", "التطبيقات ذات الصلاحيات الحساسة", "Sensitive permission audit", ToolRisk.SENSITIVE, ToolDomain.DEVICE, "android.permission.QUERY_ALL_PACKAGES"),
-        planned("device_app_activity_snapshot", "التطبيقات النشطة", "Active apps snapshot", ToolRisk.SENSITIVE, ToolDomain.DEVICE, "android.permission.PACKAGE_USAGE_STATS"),
+        s("device_app_activity_snapshot", "التطبيقات النشطة", "Active apps snapshot", ToolRisk.SENSITIVE, ToolDomain.DEVICE, "android.permission.PACKAGE_USAGE_STATS"),
         planned("device_hidden_app_check", "فحص التطبيقات المخفية", "Hidden app check", ToolRisk.SENSITIVE, ToolDomain.DEVICE, "android.permission.QUERY_ALL_PACKAGES"),
 
         // ── واي فاي ─────────────────────────────────────────────────
-        planned("wifi_status", "حالة الواي فاي", "Wi-Fi status", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.ACCESS_WIFI_STATE"),
-        planned("wifi_scan_networks", "مسح شبكات واي فاي", "Scan Wi-Fi networks", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.NEARBY_WIFI_DEVICES"),
+        s("wifi_status", "حالة الواي فاي", "Wi-Fi status", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.ACCESS_WIFI_STATE"),
+        s("wifi_scan_networks", "مسح شبكات واي فاي", "Scan Wi-Fi networks", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.NEARBY_WIFI_DEVICES"),
         planned("wifi_configured_networks", "الشبكات المحفوظة", "Saved Wi-Fi networks", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.ACCESS_WIFI_STATE"),
-        planned("wifi_set_enabled", "تشغيل/إيقاف واي فاي", "Toggle Wi-Fi", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.CHANGE_WIFI_STATE"),
+        s("wifi_set_enabled", "تشغيل/إيقاف واي فاي", "Toggle Wi-Fi", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.CHANGE_WIFI_STATE"),
         planned("wifi_connect", "اتصال بشبكة", "Connect to Wi-Fi", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.CHANGE_WIFI_STATE"),
-        planned("wifi_disconnect", "قطع اتصال واي فاي", "Disconnect Wi-Fi", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.CHANGE_WIFI_STATE"),
+        s("wifi_disconnect", "قطع اتصال واي فاي", "Disconnect Wi-Fi", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.CHANGE_WIFI_STATE"),
         planned("wifi_forget", "نسيان شبكة", "Forget Wi-Fi", ToolRisk.DESTRUCTIVE, ToolDomain.NETWORK, "android.permission.CHANGE_WIFI_STATE"),
 
         // ── بلوتوث ──────────────────────────────────────────────────
-        planned("bluetooth_state", "حالة البلوتوث", "Bluetooth state", ToolRisk.SAFE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_CONNECT"),
+        s("bluetooth_state", "حالة البلوتوث", "Bluetooth state", ToolRisk.SAFE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_CONNECT"),
         planned("bluetooth_nearby_devices", "الأجهزة القريبة", "Nearby Bluetooth devices", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_SCAN"),
-        planned("bluetooth_paired_devices", "الأجهزة المقترنة", "Paired Bluetooth devices", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_CONNECT"),
-        planned("bluetooth_connected_devices", "الأجهزة المتصلة", "Connected Bluetooth devices", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_CONNECT"),
+        s("bluetooth_paired_devices", "الأجهزة المقترنة", "Paired Bluetooth devices", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_CONNECT"),
+        s("bluetooth_connected_devices", "الأجهزة المتصلة", "Connected Bluetooth devices", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_CONNECT"),
         planned("bluetooth_pair_device", "اقتران جهاز", "Pair Bluetooth device", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_CONNECT"),
-        planned("open_bluetooth", "فتح البلوتوث", "Open Bluetooth", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_CONNECT"),
-        planned("close_bluetooth", "إغلاق البلوتوث", "Close Bluetooth", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_CONNECT"),
+        s("open_bluetooth", "فتح البلوتوث", "Open Bluetooth", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_CONNECT"),
+        s("close_bluetooth", "إغلاق البلوتوث", "Close Bluetooth", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_CONNECT"),
 
         // ── الصوت ───────────────────────────────────────────────────
         s("volume_adjust_stream", "رفع/خفض الصوت", "Adjust volume", ToolRisk.SENSITIVE, ToolDomain.AUDIO),
@@ -129,15 +129,15 @@ object ToolCatalog {
         planned("dnd_open_policy_access_settings", "إذن عدم الإزعاج", "DND policy access", ToolRisk.SENSITIVE, ToolDomain.SYSTEM),
 
         // ── إعدادات النظام ──────────────────────────────────────────
-        planned("system_settings_status", "حالة إعدادات النظام", "System settings status", ToolRisk.SAFE, ToolDomain.SYSTEM),
-        planned("system_settings_set_brightness", "ضبط السطوع", "Set brightness", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
+        s("system_settings_status", "حالة إعدادات النظام", "System settings status", ToolRisk.SAFE, ToolDomain.SYSTEM),
+        s("system_settings_set_brightness", "ضبط السطوع", "Set brightness", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
         planned("system_settings_set_font_scale", "حجم الخط", "Font scale", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
-        planned("system_settings_set_screen_timeout", "مهلة الشاشة", "Screen timeout", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
-        planned("system_settings_set_auto_rotate", "التدوير التلقائي", "Auto rotate", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
+        s("system_settings_set_screen_timeout", "مهلة الشاشة", "Screen timeout", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
+        s("system_settings_set_auto_rotate", "التدوير التلقائي", "Auto rotate", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
         planned("system_settings_set_user_rotation", "تثبيت الاتجاه", "Lock rotation", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
-        planned("system_settings_set_touch_sounds", "أصوات اللمس", "Touch sounds", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
-        planned("system_settings_set_haptic_feedback", "الاهتزاز", "Haptic feedback", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
-        planned("system_settings_set_eye_comfort", "راحة العين", "Eye comfort", ToolRisk.SENSITIVE, ToolDomain.SYSTEM),
+        s("system_settings_set_touch_sounds", "أصوات اللمس", "Touch sounds", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
+        s("system_settings_set_haptic_feedback", "الاهتزاز", "Haptic feedback", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
+        s("system_settings_set_eye_comfort", "راحة العين", "Eye comfort", ToolRisk.SENSITIVE, ToolDomain.SYSTEM),
         planned("system_panel_open", "فتح لوحة النظام", "Open system panel", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
         s("system_panel_open_notifications", "فتح الإشعارات", "Open notifications", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
         s("system_panel_open_quick_settings", "فتح الإعدادات السريعة", "Open quick settings", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
@@ -148,8 +148,8 @@ object ToolCatalog {
         s("screen_ime_enter", "زر إدخال لوحة المفاتيح", "IME enter", ToolRisk.SENSITIVE, ToolDomain.SCREEN, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
 
         // ── كاميرا ولقطات ───────────────────────────────────────────
-        planned("camera_take_photo", "التقاط صورة", "Take photo", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.CAMERA"),
-        planned("camera_open_latest_photo", "فتح آخر صورة", "Open latest photo", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.READ_MEDIA_IMAGES"),
+        s("camera_take_photo", "التقاط صورة", "Take photo", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.CAMERA"),
+        s("camera_open_latest_photo", "فتح آخر صورة", "Open latest photo", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.READ_MEDIA_IMAGES"),
         planned("camera_open_photo", "فتح صورة", "Open photo", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.READ_MEDIA_IMAGES"),
         planned("screenshot_take", "التقاط لقطة شاشة", "Take screenshot", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
         planned("screenshot_open_latest", "فتح آخر لقطة", "Open latest screenshot", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.READ_MEDIA_IMAGES"),
@@ -157,7 +157,7 @@ object ToolCatalog {
 
         // ── متجر التطبيقات ──────────────────────────────────────────
         planned("play_store_check_app", "التحقق من تطبيق", "Check app on Play", ToolRisk.SAFE, ToolDomain.APPS, "android.permission.INTERNET"),
-        planned("play_store_open_app_page", "فتح صفحة تطبيق", "Open app page", ToolRisk.SENSITIVE, ToolDomain.APPS),
+        s("play_store_open_app_page", "فتح صفحة تطبيق", "Open app page", ToolRisk.SENSITIVE, ToolDomain.APPS),
         planned("play_store_install", "تثبيت تطبيق", "Install app", ToolRisk.SENSITIVE, ToolDomain.APPS, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
 
         // ── الاتصالات ───────────────────────────────────────────────
@@ -201,7 +201,7 @@ object ToolCatalog {
         planned("voice_memo_update", "تعديل مذكرة صوتية", "Update voice memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
 
         // ── الموقع والسفر ───────────────────────────────────────────
-        planned("get_location", "الموقع الحالي", "Current location", ToolRisk.SENSITIVE, ToolDomain.LOCATION, "android.permission.ACCESS_FINE_LOCATION"),
+        s("get_location", "الموقع الحالي", "Current location", ToolRisk.SENSITIVE, ToolDomain.LOCATION, "android.permission.ACCESS_FINE_LOCATION"),
         planned("location_search_nearby_place", "أماكن قريبة", "Nearby places", ToolRisk.SENSITIVE, ToolDomain.LOCATION, "android.permission.ACCESS_FINE_LOCATION"),
         planned("get_installed_map_apps", "تطبيقات الخرائط", "Map apps", ToolRisk.SAFE, ToolDomain.LOCATION),
         planned("travel_plan_list", "خطط السفر", "Travel plans", ToolRisk.SENSITIVE, ToolDomain.LOCATION),
