@@ -46,7 +46,7 @@ object PlanHud {
             PlanState.STEP_WAIT,
             PlanState.VERIFYING,
             PlanState.RECOVERING,
-            PlanState.PAUSED_ERROR
+            PlanState.PAUSED_ERROR, PlanState.OUTCOME_UNKNOWN
         )
         if (!visible) {
             hide(context)
@@ -135,7 +135,7 @@ object PlanHud {
                 stop.text = "إيقاف"
                 stop.setOnClickListener { PlanRunner.cancel("اتلغت الخطة") }
             }
-            PlanState.PAUSED_ERROR -> {
+            PlanState.PAUSED_ERROR, PlanState.OUTCOME_UNKNOWN -> {
                 badge.text = "متوقفة"
                 lbl.maxLines = 3
                 lbl.text = status.messageAr.ifBlank { "وقفت الخطة" }
@@ -144,7 +144,7 @@ object PlanHud {
                 pill.setOnClickListener(tapCancel)
                 approve.visibility = View.GONE
                 skip.text = "تخطّي"
-                skip.visibility = if (status.stepIndex + 1 < status.totalSteps) View.VISIBLE else View.GONE
+                skip.visibility = if (status.state == PlanState.PAUSED_ERROR && status.stepIndex + 1 < status.totalSteps) View.VISIBLE else View.GONE
                 skip.setOnClickListener { PlanRunner.skipCurrentStep() }
                 stop.text = "إيقاف"
                 stop.setOnClickListener { PlanRunner.cancel("اتلغت الخطة") }
@@ -162,7 +162,7 @@ object PlanHud {
                 pill.setOnClickListener(tapCancel)
                 approve.visibility = View.GONE
                 skip.text = "تخطّي"
-                skip.visibility = View.VISIBLE
+                skip.visibility = if (status.currentOp in PlanStateMachine.IRREVERSIBLE_OPS) View.GONE else View.VISIBLE
                 skip.setOnClickListener { PlanRunner.skipCurrentStep() }
                 stop.text = "إيقاف"
                 stop.setOnClickListener { PlanRunner.cancel("المستخدم وقف الخطة") }

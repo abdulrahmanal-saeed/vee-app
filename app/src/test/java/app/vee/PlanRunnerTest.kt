@@ -5,6 +5,8 @@ import org.junit.Test
 
 class PlanRunnerTest {
     private class FakeEnv : PlanEnvironment {
+        val receipts = mutableSetOf<String>()
+        override fun claimEffect(stepId: String) = receipts.add(stepId)
         var clock: Long = 1000L
         var unlocked: Boolean = true
         var armedPkg: String? = null
@@ -157,6 +159,44 @@ class PlanRunnerTest {
         assertEquals(1, env.uiCalls.count { it == "s2" }) // NEVER re-sent!
         assertTrue("s2" in sm.currentStatus().irreversibleSucceededIds)
         assertNull(env.armedPkg)
+    }
+
+    @Test
+    fun missingConfirmationCannotReplayAfterTimeoutOrNewMachine() {
+        val env = FakeEnv()
+        env.recipeHandler = { step, pkg, _, _ ->
+            if (step.op == PlanOp.CHAT_SEND) RecipeOutcome.FallbackToUi("ui")
+            else RecipeOutcome.Launched(pkg, false)
+        }
+        val plan = fourStepPlan().let { p -> p.copy(steps = p.steps.map {
+            if (it.id == "s2") it.copy(expect = PlanExpect(ExpectType.COMPOSER_CLEARED),
+                onFail = OnFailPolicy.FALLBACK_UI) else it
+        }) }
+        repeat(2) {
+            val machine = PlanStateMachine(env)
+            machine.start(plan)
+            assertTrue(machine.approve())
+            env.drainScheduled()
+            machine.skipCurrentStep()
+            assertEquals(PlanState.OUTCOME_UNKNOWN, machine.state)
+            assertEquals(listOf("s2"), env.uiCalls)
+            assertEquals(0, env.recoveryCalls)
+            assertFalse("s3" in env.recipeCalls)
+            assertNull(env.armedPkg)
+        }
+    }
+
+    @Test
+    fun cancellationStopsDelayedSafeRetry() {
+        val env = FakeEnv()
+        env.recipeHandler = { _, _, _, _ -> RecipeOutcome.Failed("temporary") }
+        val machine = PlanStateMachine(env)
+        machine.start(fourStepPlan())
+        machine.approve()
+        machine.cancel()
+        env.drainScheduled()
+        assertEquals(listOf("s1"), env.recipeCalls)
+        assertEquals(PlanState.CANCELLED, machine.state)
     }
 
     @Test

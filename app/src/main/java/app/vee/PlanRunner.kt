@@ -16,6 +16,7 @@ enum class PlanState {
     VERIFYING,
     RECOVERING,
     PAUSED_ERROR,
+    OUTCOME_UNKNOWN,
     PARTIAL,
     DONE,
     CANCELLED
@@ -88,6 +89,7 @@ data class PlanStatus(
 )
 
 interface PlanEnvironment {
+    fun claimEffect(stepId: String): Boolean
     fun nowMs(): Long
     fun isUnlocked(): Boolean
     fun resolveApp(hint: String): AppMatch
@@ -119,7 +121,7 @@ class PlanStateMachine(
             PlanOp.CHAT_SEND,
             PlanOp.UI_TAP_SUBMIT,
             PlanOp.CALENDAR_INSERT,
-            PlanOp.ALARM_SET
+            PlanOp.ALARM_SET, PlanOp.NOTE_SAVE, PlanOp.REMINDER_CREATE
         )
     }
 
@@ -504,6 +506,11 @@ class PlanStateMachine(
             cancel("اتقفل الجهاز قبل تنفيذ خطوة غير آمنة")
             return
         }
+        // Reserve before dispatch. A crash after dispatch must not invite a replay.
+        if (step.op in IRREVERSIBLE_OPS && !env.claimEffect(step.id)) {
+            stopUnconfirmed(step)
+            return
+        }
         when (val outcome = env.executeRecipe(step, resolvedPkg, localPhone, localEmail)) {
             is RecipeOutcome.Completed -> {
                 onStepSucceeded(step, outcome.message)
@@ -585,13 +592,20 @@ class PlanStateMachine(
         }
     }
 
+    private fun stopUnconfirmed(step: PlanStep) {
+        generation++
+        env.onAuditStep(step.op.wire, currentResolvedPkg, "outcome_unknown", elapsedStepMs())
+        finish(PlanState.OUTCOME_UNKNOWN, "مش متأكدة من النتيجة. وقفت عشان ما أكررش الخطوة، راجعها الأول.")
+    }
+
     private fun handleStepFailure(step: PlanStep, reason: String) {
-        // NEVER retry an already-succeeded irreversible step
-        if (step.id in irreversibleSucceeded) {
-            disarm()
-            finish(PlanState.PARTIAL, "اتوقفت الخطة بعد خطوة اتنفذت بالفعل")
+        if (step.op in IRREVERSIBLE_OPS) {
+            if (reason in setOf("unmet_dependency", "app_not_found", "contact_not_found")) {
+                finish(PlanState.PAUSED_ERROR, "مقدرتش أبدأ الخطوة، راجع التطبيق أو المستلم")
+            } else stopUnconfirmed(step)
             return
         }
+
 
         // Retry with bounded backoff (300ms -> 800ms)
         val attempts = stepRetries.getOrDefault(step.id, 0)
@@ -759,7 +773,17 @@ object PlanRunner {
         val ctx = context.applicationContext
         appContext = ctx
         activeCommandId = commandId.ifBlank { plan.planId }
+        val executionId = activeCommandId
         val env = object : PlanEnvironment {
+            override fun claimEffect(stepId: String): Boolean {
+                val ledger = ctx.getSharedPreferences("vee_plan_effects", Context.MODE_PRIVATE)
+                val key = java.util.UUID.nameUUIDFromBytes(
+                    "${executionId.length}:$executionId:$stepId".toByteArray()
+                ).toString()
+                return synchronized(ledger) {
+                    !ledger.contains(key) && ledger.edit().putBoolean(key, true).commit()
+                }
+            }
             override fun nowMs(): Long = SystemClock.elapsedRealtime()
             override fun isUnlocked(): Boolean = isDeviceUnlocked(ctx)
             override fun resolveApp(hint: String): AppMatch = ctx.resolveApp(hint)
