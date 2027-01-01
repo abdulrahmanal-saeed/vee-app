@@ -67,17 +67,17 @@ fun AppDirectory(c: Main, choose: (ActionSpec) -> Unit) {
             titleContentColor = vc.text,
             textContentColor = vc.muted,
             shape = RoundedCornerShape(24.dp),
-            title = { Text("مسح سجل الإجراءات؟", style = MaterialTheme.typography.titleLarge) },
-            text = { Text("هيمسح آخر ٣٠ سجل من الجهاز فقط. مش بيأثر على المهام أو الملاحظات.") },
+            title = { Text(tr("مسح سجل الإجراءات؟", "Clear the activity log?"), style = MaterialTheme.typography.titleLarge) },
+            text = { Text(tr("هيمسح آخر ٣٠ سجل من الجهاز فقط. مش بيأثر على المهام أو الملاحظات.", "This clears the last 30 entries from the phone only. Tasks and notes aren't affected.")) },
             confirmButton = {
                 TextButton(onClick = {
                     c.prefs.edit().remove("activityLog").apply()
                     lines = emptyList()
                     confirmClear = false
-                }) { Text("مسح", color = vc.danger) }
+                }) { Text(tr("مسح", "Clear"), color = vc.danger) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text("إلغاء") }
+                TextButton(onClick = { confirmClear = false }) { Text(tr("إلغاء", "Cancel")) }
             }
         )
     }
@@ -96,7 +96,7 @@ fun AppDirectory(c: Main, choose: (ActionSpec) -> Unit) {
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                listOf(true to "آخر الإجراءات", false to "التطبيقات وتجهيز طلب").forEach { (isHist, label) ->
+                listOf(true to tr("آخر الإجراءات", "Recent actions"), false to tr("التطبيقات وتجهيز طلب", "Apps and quick requests")).forEach { (isHist, label) ->
                     val selected = history == isHist
                     Box(
                         modifier = Modifier
@@ -141,7 +141,7 @@ fun AppDirectory(c: Main, choose: (ActionSpec) -> Unit) {
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "آخر ٣٠ خطوة • بدون نصوص رسائل أو أرقام",
+                            text = tr("آخر ٣٠ خطوة • بدون نصوص رسائل أو أرقام", "Last 30 steps • no message text or numbers"),
                             style = MaterialTheme.typography.bodySmall,
                             color = vc.text,
                             modifier = Modifier.weight(1f)
@@ -153,7 +153,7 @@ fun AppDirectory(c: Main, choose: (ActionSpec) -> Unit) {
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_delete),
-                                    contentDescription = "مسح السجل",
+                                    contentDescription = tr("مسح السجل", "Clear log"),
                                     tint = vc.danger,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -185,9 +185,9 @@ fun AppDirectory(c: Main, choose: (ActionSpec) -> Unit) {
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
-                            Text("لسه مفيش إجراءات", style = MaterialTheme.typography.titleMedium)
+                            Text(tr("لسه مفيش إجراءات", "No actions yet"), style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "أول ما تنفّذ أمر من الرئيسية، نتيجته ومدته هيظهروا هنا.",
+                                tr("أول ما تنفّذ أمر من الرئيسية، نتيجته ومدته هيظهروا هنا.", "Once you run a command from Home, its result and time show here."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = vc.muted
                             )
@@ -206,7 +206,7 @@ fun AppDirectory(c: Main, choose: (ActionSpec) -> Unit) {
         } else {
             item(key = "ops") {
                 VeeCard {
-                    SectionHeader("تجهيز طلب سريع")
+                    SectionHeader(tr("تجهيز طلب سريع", "Quick request"))
                     Operation.entries.filter { it != Operation.APP }.chunked(2).forEach { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -223,7 +223,7 @@ fun AppDirectory(c: Main, choose: (ActionSpec) -> Unit) {
                                     ),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                                 ) {
-                                    Text(op.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(shown(op.title), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                             if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -235,7 +235,7 @@ fun AppDirectory(c: Main, choose: (ActionSpec) -> Unit) {
             if (suggestions.isNotEmpty()) {
                 item(key = "suggestions") {
                     VeeCard {
-                        SectionHeader("اقتراحات لوضع ${style.title}")
+                        SectionHeader(tr("اقتراحات لوضع ${style.title}", "Suggestions for ${style.label}"))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -254,18 +254,18 @@ fun AppDirectory(c: Main, choose: (ActionSpec) -> Unit) {
 
             item(key = "search_header") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeader("التطبيقات المثبّتة (${filteredApps.size})")
+                    SectionHeader(tr("التطبيقات المثبّتة (${filteredApps.size})", "Installed apps (${filteredApps.size})"))
                     OutlinedTextField(
                         value = filter,
                         onValueChange = { filter = it },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
-                        label = { Text("ابحث بالاسم أو الوظيفة أو الحزمة") },
+                        label = { Text(tr("ابحث بالاسم أو الوظيفة أو الحزمة", "Search by name, function or package")) },
                         trailingIcon = if (filter.isNotEmpty()) {
                             {
                                 IconButton(onClick = { filter = "" }) {
-                                    Icon(painterResource(R.drawable.ic_close), contentDescription = "مسح البحث", modifier = Modifier.size(18.dp))
+                                    Icon(painterResource(R.drawable.ic_close), contentDescription = tr("مسح البحث", "Clear search"), modifier = Modifier.size(18.dp))
                                 }
                             }
                         } else null
@@ -306,7 +306,7 @@ fun AppDirectory(c: Main, choose: (ActionSpec) -> Unit) {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(AppKnowledge.description(app) ?: "الوظيفة مش محددة",style=MaterialTheme.typography.bodySmall,color=vc.muted)
+                            Text(AppKnowledge.description(app) ?: tr("الوظيفة مش محددة", "Function not set"),style=MaterialTheme.typography.bodySmall,color=vc.muted)
                             LtrText(app.pkg, style = MaterialTheme.typography.labelSmall, color = vc.muted)
                         }
                         Icon(
@@ -366,21 +366,21 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
             if (draft.target != query || Handoff.current !== ticket) return@launch
             people = result.getOrDefault(emptyList())
             status = when {
-                result.isFailure -> "مقدرش أقرأ الأسماء. اكتب الرقم بنفسك"
-                people.isEmpty() -> "مفيش تطابق. راجع الاسم أو اكتب الرقم"
-                people.size > 1 -> "فيه أكتر من رقم. اختار المقصود"
-                else -> "اختار الرقم لتأكيد المستلم"
+                result.isFailure -> tr("مقدرش أقرأ الأسماء. اكتب الرقم بنفسك", "I can't read contacts. Type the number yourself")
+                people.isEmpty() -> tr("مفيش تطابق. راجع الاسم أو اكتب الرقم", "No match. Check the name or type the number")
+                people.size > 1 -> tr("فيه أكتر من رقم. اختار المقصود", "There's more than one number. Pick the right one")
+                else -> tr("اختار الرقم لتأكيد المستلم", "Pick the number to confirm the recipient")
             }
         }
     }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok && Handoff.current === ticket) lookup() else status = "مش هقرأ جهات الاتصال. تقدر تكتب الرقم يدويًا"
+        if (ok && Handoff.current === ticket) lookup() else status = tr("مش هقرأ جهات الاتصال. تقدر تكتب الرقم يدويًا", "I won't read contacts. You can type the number")
     }
 
     fun cancel() {
         Handoff.cancel(c, ticket)
-        finish("اتلغى الطلب")
+        finish(tr("اتلغى الطلب", "Request cancelled"))
     }
 
     LaunchedEffect(ticket) {
@@ -388,8 +388,8 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
             if(ticket.expires==Long.MAX_VALUE){delay(250); continue}
             remaining = ((ticket.expires - SystemClock.elapsedRealtime() + 999) / 1000).toInt().coerceAtLeast(0)
             if (remaining == 0) {
-                Handoff.cancel(c, ticket, "انتهت المهلة")
-                finish("انتهت المهلة واتلغى الطلب")
+                Handoff.cancel(c, ticket, tr("انتهت المهلة", "Timed out"))
+                finish(tr("انتهت المهلة واتلغى الطلب", "Timed out and the request was cancelled"))
                 break
             }
             delay(250)
@@ -425,12 +425,12 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = op.title,
+                    text = shown(op.title),
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f)
                 )
                 if(op==Operation.APP && initial.choices.size>1) StatusPill(
-                    text = "$remaining ث",
+                    text = tr("$remaining ث", "$remaining s"),
                     container = if (urgent) vc.dangerSoft else vc.warningSoft,
                     contentColor = if (urgent) vc.danger else vc.warning
                 )
@@ -444,10 +444,10 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
                 Text(op.next, style = MaterialTheme.typography.bodySmall, color = vc.muted)
                 if (cloud != null) {
                     VeeCard(containerColor = vc.accentSoft, borderColor = vc.accent.copy(alpha = 0.25f)) {
-                        Text("صياغة فقط عبر Cloudflare إلى", style = MaterialTheme.typography.labelMedium, color = vc.muted)
+                        Text(tr("صياغة فقط عبر Cloudflare إلى", "Wording only, through Cloudflare to"), style = MaterialTheme.typography.labelMedium, color = vc.muted)
                         LtrText(cloud.destination, style = MaterialTheme.typography.titleSmall, color = vc.text)
                         Text(cloud.text, style = MaterialTheme.typography.bodyMedium)
-                        Text("مش هنبعت الرقم أو الاسم من جهات الاتصال.", style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                        Text(tr("مش هنبعت الرقم أو الاسم من جهات الاتصال.", "The number and contact name aren't sent."), style = MaterialTheme.typography.bodySmall, color = vc.muted)
                     }
                     Button(
                         enabled = !busy,
@@ -463,19 +463,19 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
                         },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp)
-                    ) { Text("موافق على الصياغة فقط") }
-                    TextButton(onClick = { offer = null }, modifier = Modifier.fillMaxWidth()) { Text("رجوع من غير مشاركة") }
+                    ) { Text(tr("موافق على الصياغة فقط", "OK, wording only")) }
+                    TextButton(onClick = { offer = null }, modifier = Modifier.fillMaxWidth()) { Text(tr("رجوع من غير مشاركة", "Back without sharing")) }
                 } else if (busy) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Text("بجهّز المسودة…", style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("بجهّز المسودة…", "Preparing the draft…"), style = MaterialTheme.typography.bodyMedium)
                     }
                 } else if (review) {
                     VeeCard(containerColor = vc.subtle, borderColor = vc.cardBorder) {
-                        Text("راجع البيانات قبل فتح التطبيق", style = MaterialTheme.typography.titleSmall)
+                        Text(tr("راجع البيانات قبل فتح التطبيق", "Check the details before opening the app"), style = MaterialTheme.typography.titleSmall)
                         if (chosen.isNotEmpty()) Text(chosen, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                         if (draft.app.isNotBlank()) {
                             Text(apps.find { it.pkg == draft.app }?.label.orEmpty(), style = MaterialTheme.typography.bodyMedium)
@@ -483,13 +483,13 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
                         }
                         if (op == Operation.CHAT) LtrText("+$phone", style = MaterialTheme.typography.bodyMedium, color = vc.text)
                         else if (draft.target.isNotEmpty()) Text(draft.target, style = MaterialTheme.typography.bodyMedium)
-                        if (op == Operation.EVENT) Text("$event • ساعة واحدة", style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                        if (op == Operation.EVENT) Text(tr("$event • ساعة واحدة", "$event • one hour"), style = MaterialTheme.typography.bodySmall, color = vc.muted)
                         if (draft.body.isNotEmpty()) {
                             HorizontalDivider(color = vc.cardBorder)
                             Text(draft.body, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
-                    TextButton(onClick = { confirmed = null }) { Text("تعديل وإعادة المراجعة") }
+                    TextButton(onClick = { confirmed = null }) { Text(tr("تعديل وإعادة المراجعة", "Edit and review again")) }
                 } else {
                     if (op == Operation.CHAT) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -499,17 +499,17 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
                                     selected = draft.app == m.pkg,
                                     enabled = installed,
                                     onClick = { update(draft.copy(app = m.pkg)) },
-                                    label = { Text(m.title + when { installed -> ""; DeviceIndex.apps.value == null -> " • جاري التحميل"; else -> " • غير متاح" }, maxLines = 1) }
+                                    label = { Text(m.title + when { installed -> ""; DeviceIndex.apps.value == null -> tr(" • جاري التحميل", " • loading"); else -> tr(" • غير متاح", " • not available") }, maxLines = 1) }
                                 )
                             }
                         }
                     }
                     if (op != Operation.PDF && op != Operation.APP) {
                         val fieldLabel = when (op) {
-                            Operation.DIAL, Operation.CHAT -> "الاسم أو الرقم"
-                            Operation.EMAIL -> "البريد الإلكتروني"
-                            Operation.EVENT -> "عنوان الموعد"
-                            else -> "الوجهة"
+                            Operation.DIAL, Operation.CHAT -> tr("الاسم أو الرقم", "Name or number")
+                            Operation.EMAIL -> tr("البريد الإلكتروني", "Email")
+                            Operation.EVENT -> tr("عنوان الموعد", "Event title")
+                            else -> tr("الوجهة", "Destination")
                         }
                         if (op == Operation.EMAIL) {
                             LtrOutlinedTextField(
@@ -540,7 +540,7 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
                             TextButton(onClick = {
                                 if (c.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) lookup()
                                 else permission.launch(Manifest.permission.READ_CONTACTS)
-                            }) { Text("بحث محلي في جهات الاتصال") }
+                            }) { Text(tr("بحث محلي في جهات الاتصال", "Search contacts on the phone")) }
                             people.forEach { person ->
                                 Row(
                                     modifier = Modifier
@@ -560,7 +560,7 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
                             }
                         } else if (op == Operation.CHAT) {
                             if (phone != null) LtrText("WhatsApp +$phone", style = MaterialTheme.typography.labelMedium, color = vc.success)
-                            else Text("اكتب الرقم مع مفتاح الدولة أو موبايل مصري", style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                            else Text(tr("اكتب الرقم مع مفتاح الدولة أو موبايل مصري", "Type the number with the country code, or an Egyptian mobile"), style = MaterialTheme.typography.bodySmall, color = vc.muted)
                         }
                     }
                     if (op == Operation.CHAT || op == Operation.EMAIL) {
@@ -571,19 +571,19 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
                             shape = RoundedCornerShape(14.dp),
                             minLines = 2,
                             maxLines = 5,
-                            label = { Text(if (draft.authored) "مسودة Vee • راجعها" else "نص الرسالة") }
+                            label = { Text(if (draft.authored) tr("مسودة Vee • راجعها", "Vee's draft • check it") else tr("نص الرسالة", "Message text")) }
                         )
                         val available = draft.app !in memory.excluded
                         val tone = if (available) memory.tone(audience) else Tone.default(audience)
-                        Text("اختار أسلوب المسودة", style = MaterialTheme.typography.labelLarge)
+                        Text(tr("اختار أسلوب المسودة", "Pick the draft's style"), style = MaterialTheme.typography.labelLarge)
                         AudiencePicker(audience) { audience = it }
                         Text(tone.describe(), style = MaterialTheme.typography.bodySmall, color = vc.muted)
-                        if (autoApology) Text("تغيير المستلم هنا بيعدّل صيغة الاعتذار لحد ما تكتب بنفسك.", style = MaterialTheme.typography.bodySmall, color = vc.muted)
-                        else if (draft.body.isNotBlank()) Text("تغيير الأسلوب ينطبق على الصياغة الجديدة. نصك الحالي محفوظ.", style = MaterialTheme.typography.bodySmall, color = vc.muted)
-                        if (!available) Text("التطبيق مستبعد. بستخدم الأسلوب الافتراضي بس.", style = MaterialTheme.typography.bodySmall, color = vc.warning)
+                        if (autoApology) Text(tr("تغيير المستلم هنا بيعدّل صيغة الاعتذار لحد ما تكتب بنفسك.", "Changing the recipient here updates the apology wording until you write your own."), style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                        else if (draft.body.isNotBlank()) Text(tr("تغيير الأسلوب ينطبق على الصياغة الجديدة. نصك الحالي محفوظ.", "The new style applies to new wording. Your current text is kept."), style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                        if (!available) Text(tr("التطبيق مستبعد. بستخدم الأسلوب الافتراضي بس.", "This app is excluded. I only use the default style."), style = MaterialTheme.typography.bodySmall, color = vc.warning)
                         if (draft.body.isBlank()) {
                             TextButton(onClick = { autoApology = true; update(draft.copy(body = tone.apology(), authored = true)) }) {
-                                Text("جهّزي اعتذار عن الحضور محليًا")
+                                Text(tr("جهّزي اعتذار عن الحضور محليًا", "Prepare an apology on the phone"))
                             }
                         }
                         if (Cloud.enabled(c)) {
@@ -592,60 +592,60 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
                                 onValueChange = { prompt = it },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(14.dp),
-                                label = { Text("اختياري • تعليمات صياغة لـ Vee") }
+                                label = { Text(tr("اختياري • تعليمات صياغة لـ Vee", "Optional • wording notes for Vee")) }
                             )
                             TextButton(
                                 enabled = prompt.isNotBlank(),
                                 onClick = {
                                     offer = CloudPlan.create(tone.writingRequest(audience, prompt), false, SystemClock.elapsedRealtime())?.copy(until = minOf(ticket.expires,SystemClock.elapsedRealtime()+30000))
-                                    if (offer == null) status = "راجع التعليمات واحذف أي أسرار"
+                                    if (offer == null) status = tr("راجع التعليمات واحذف أي أسرار", "Check the notes and remove any secrets")
                                 }
-                            ) { Text("مراجعة طلب الصياغة") }
+                            ) { Text(tr("مراجعة طلب الصياغة", "Review the wording request")) }
                         }
                     }
                     if (op == Operation.EVENT) {
-                        Text("وقت الجهاز • ${zone.id} • مدة الموعد ساعة", style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                        Text(tr("وقت الجهاز • ${zone.id} • مدة الموعد ساعة", "Phone time • ${zone.id} • one-hour event"), style = MaterialTheme.typography.bodySmall, color = vc.muted)
                         val h = draft.time.substringBefore(":").toIntOrNull()
                         if (h != null && h in 0..23 && ":" in draft.time) {
                             val m = draft.time.substringAfter(":")
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(selected = h < 12, onClick = { update(draft.copy(time = "${h % 12}:$m")) }, label = { Text("صباحًا") })
-                                FilterChip(selected = h >= 12, onClick = { update(draft.copy(time = "${h % 12 + 12}:$m")) }, label = { Text("مساءً") })
+                                FilterChip(selected = h < 12, onClick = { update(draft.copy(time = "${h % 12}:$m")) }, label = { Text(tr("صباحًا", "AM")) })
+                                FilterChip(selected = h >= 12, onClick = { update(draft.copy(time = "${h % 12 + 12}:$m")) }, label = { Text(tr("مساءً", "PM")) })
                             }
                         }
                         LtrOutlinedTextField(
                             value = draft.day,
                             onValueChange = { update(draft.copy(day = it)) },
-                            label = "التاريخ YYYY-MM-DD",
+                            label = tr("التاريخ YYYY-MM-DD", "Date YYYY-MM-DD"),
                             placeholder = "2027-01-01"
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { update(draft.copy(day = LocalDate.now(zone).toString())) }) { Text("النهارده") }
-                            TextButton(onClick = { update(draft.copy(day = LocalDate.now(zone).plusDays(1).toString())) }) { Text("بكرة") }
+                            TextButton(onClick = { update(draft.copy(day = LocalDate.now(zone).toString())) }) { Text(tr("النهارده", "Today")) }
+                            TextButton(onClick = { update(draft.copy(day = LocalDate.now(zone).plusDays(1).toString())) }) { Text(tr("بكرة", "Tomorrow")) }
                         }
                         LtrOutlinedTextField(
                             value = draft.time,
                             onValueChange = { update(draft.copy(time = it)) },
-                            label = "الساعة HH:mm (٢٤ ساعة)",
+                            label = tr("الساعة HH:mm (٢٤ ساعة)", "Time HH:mm (24 hours)"),
                             placeholder = "17:30"
                         )
-                        if (event == null) Text("اختار وقت مستقبلي صالح في منطقتك", style = MaterialTheme.typography.bodySmall, color = vc.warning)
+                        if (event == null) Text(tr("اختار وقت مستقبلي صالح في منطقتك", "Pick a valid future time in your time zone"), style = MaterialTheme.typography.bodySmall, color = vc.warning)
                     }
                     if (op == Operation.RIDE) {
-                        Text("هفتح التطبيق بس. الوجهة مش هتتنقل تلقائيًا.", style = MaterialTheme.typography.bodySmall, color = vc.muted)
-                        if (initial.app.isNotEmpty()) Text("طلبت ${initial.app}، اختار التطبيق من القائمة", style = MaterialTheme.typography.bodySmall)
+                        Text(tr("هفتح التطبيق بس. الوجهة مش هتتنقل تلقائيًا.", "I'll only open the app. The destination won't be passed on."), style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                        if (initial.app.isNotEmpty()) Text(tr("طلبت ${initial.app}، اختار التطبيق من القائمة", "You asked for ${initial.app}. Pick the app from the list"), style = MaterialTheme.typography.bodySmall)
                         OutlinedTextField(
                             value = filter,
                             onValueChange = { filter = it },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
-                            label = { Text("اختار تطبيق التوصيل") }
+                            label = { Text(tr("اختار تطبيق التوصيل", "Pick the ride app")) }
                         )
                         val matches = apps.filter { a ->
                             if (filter.isBlank()) Regex("careem|uber|indrive|in.driver|didi|كريم|أوبر|ديدي|اندرايف", RegexOption.IGNORE_CASE).containsMatchIn(a.label + " " + a.pkg)
                             else a.label.contains(filter, true)
                         }
-                        if (matches.isEmpty()) Text("ابحث باسم التطبيق المثبّت", style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                        if (matches.isEmpty()) Text(tr("ابحث باسم التطبيق المثبّت", "Search installed apps by name"), style = MaterialTheme.typography.bodySmall, color = vc.muted)
                         matches.forEach { a ->
                             Row(
                                 modifier = Modifier
@@ -666,14 +666,14 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
                     }
                     if (op == Operation.APP) {
                         if(initial.choices.isNotEmpty()){
-                            Text("أنهي تطبيق تقصد بـ «"+draft.target+"»؟",style=MaterialTheme.typography.titleSmall)
+                            Text(tr("أنهي تطبيق تقصد بـ «", "Which app do you mean by «")+draft.target+"»؟",style=MaterialTheme.typography.titleSmall)
                             if(c.book().enabled && MemoryBook.validAlias(initial.target)){
                                 Row(verticalAlignment=Alignment.CenterVertically){
                                     Checkbox(draft.alias.isNotEmpty(),{ checked -> update(draft.copy(alias=if(checked)initial.target else "")) })
-                                    Text("افتكري اختياري على الموبايل")
+                                    Text(tr("افتكري اختياري على الموبايل", "Remember my choice on the phone"))
                                 }
                             }
-                            if(initial.choices.size>6) OutlinedTextField(value=filter,onValueChange={filter=it},label={Text("دور في تطبيقاتك")})
+                            if(initial.choices.size>6) OutlinedTextField(value=filter,onValueChange={filter=it},label={Text(tr("دور في تطبيقاتك", "Search your apps"))})
                         } else Text(draft.target, style = MaterialTheme.typography.titleSmall)
                         apps.filter { a ->
                             if (initial.choices.isNotEmpty()) a.pkg in initial.choices && a.keys.any { it.contains(Spoken.normalized(filter)) }
@@ -706,10 +706,10 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
                     if (!review) { ticket.review(SystemClock.elapsedRealtime()); confirmed = draft } else finish(Handoff.dispatch(c, ticket, draft, zone))
                 },
                 shape = CircleShape
-            ) { Text(if (review) "فتح التطبيق" else "مراجعة") }
+            ) { Text(if (review) tr("فتح التطبيق", "Open app") else tr("مراجعة", "Review")) }
         },
         dismissButton = {
-            TextButton(onClick = { cancel() }) { Text("إلغاء") }
+            TextButton(onClick = { cancel() }) { Text(tr("إلغاء", "Cancel")) }
         }
     )
 }

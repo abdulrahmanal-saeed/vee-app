@@ -301,10 +301,10 @@ fun Main.TasksPanel() {
                 when (tab) {
                     0 -> !r.cycle.condition && r.state in setOf(Life.ACTIVE, Life.PAUSED)
                     1 -> r.cycle.condition && r.state in setOf(Life.ACTIVE, Life.PAUSED)
-                    else -> r.state in setOf(Life.DONE, Life.CANCELLED) || r.lastHit > 0 || r.result.contains(tr("التنبيه", "Alert"))
+                    else -> r.state in setOf(Life.DONE, Life.CANCELLED) || r.lastHit > 0 || r.result.contains("التنبيه")
                 }
             }.sortedWith(
-                compareBy<Reminder> { if (tab == 2 && it.result.contains(tr("مهم •", "Important •"))) 0 else 1 }
+                compareBy<Reminder> { if (tab == 2 && it.result.contains("مهم •")) 0 else 1 }
                     .thenBy { if (tab == 2) -it.stamp else it.next }
             )
 
@@ -324,7 +324,7 @@ fun Main.TasksPanel() {
             if (tab == 2) {
                 val counts = visible.filter { it.lastHit > 0 }.groupBy { it.pkg }
                 counts.forEach { (pkg, hits) ->
-                    val top = hits.count { it.result.startsWith(tr("مهم •", "Important •")) }
+                    val top = hits.count { it.result.startsWith("مهم •") }
                     VeeCard(containerColor = vc.subtle) {
                         Text(
                             "${apps.find { it.pkg == pkg }?.label ?: pkg} • " + tr("${hits.size} متابعات مطابقة، منها $top مهمة", "${hits.size} matching follow-ups, $top important"),

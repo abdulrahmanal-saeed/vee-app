@@ -128,6 +128,7 @@ class Bubble:Service(){
     }
     override fun onBind(intent:Intent?)=null
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
+        Lang.load(this)
         if(intent?.action=="stop" || !Settings.canDrawOverlays(this) || !prefs.getBoolean("float",false)){
             prefs.edit().putBoolean("float",false).apply()
             stopSelf()
@@ -136,9 +137,9 @@ class Bubble:Service(){
         val channel="bubble"
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(channel,"Vee",NotificationManager.IMPORTANCE_LOW))
         fun action(name:String)=PendingIntent.getService(this,1,Intent(this,Bubble::class.java).setAction(name),PendingIntent.FLAG_IMMUTABLE)
-        startForeground(1,Notification.Builder(this,channel).setContentTitle("Vee • الاختصار العائم")
+        startForeground(1,Notification.Builder(this,channel).setContentTitle(tr("Vee • الاختصار العائم", "Vee • floating shortcut"))
             .setContentIntent(action("wake")).setSmallIcon(android.R.drawable.ic_btn_speak_now).setOngoing(true)
-            .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?,"إيقاف",action("stop")).build()).build())
+            .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?,tr("إيقاف", "Stop"),action("stop")).build()).build())
         try {
             if(!::view.isInitialized) attach()
             if(view.tint!=accent){ view.tint=accent; reset() }

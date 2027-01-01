@@ -34,9 +34,9 @@ fun Main.MemoryPanel() {
     var sample by remember { mutableStateOf("") }
     var wipe by remember { mutableStateOf(false) }
 
-    val labels = listOf("المحفوظ", "اسم بديل", "الكتابة", "استبعاد")
-    val scopes = Style.entries.associate { it.name to it.title } + ("*" to "كل الأوضاع")
-    fun label(pkg: String) = apps.find { it.pkg == pkg }?.label ?: Messenger.entries.find { it.pkg == pkg }?.title ?: pkg
+    val labels = listOf(tr("المحفوظ", "Saved"), tr("اسم بديل", "Other name"), tr("الكتابة", "Writing"), tr("استبعاد", "Exclude"))
+    val scopes = Style.entries.associate { it.name to it.label } + ("*" to tr("كل الأوضاع", "All modes"))
+    fun label(pkg: String) = apps.find { it.pkg == pkg }?.label ?: Messenger.entries.find { it.pkg == pkg }?.title?.let(::shown) ?: pkg
     fun save(fn: (MemoryBook) -> MemoryBook) { state = changeBook(fn) }
     fun reset() { editing = null; alias = ""; scope = "*"; query = ""; sample = "" }
 
@@ -52,19 +52,19 @@ fun Main.MemoryPanel() {
         AlertDialog(
             onDismissRequest = { wipe = false },
             containerColor = vc.card,
-            title = { Text("نسيان كل اللي اتعلمته؟", color = vc.text) },
+            title = { Text(tr("نسيان كل اللي اتعلمته؟", "Forget everything I learned?"), color = vc.text) },
             text = {
                 Text(
-                    "همسح الأسماء والعادات والاختيارات وأساليب الكتابة. هسيب الاستبعادات وإعداد التعلّم والملاحظات وسجل الإجراءات زي ما هم.",
+                    tr("همسح الأسماء والعادات والاختيارات وأساليب الكتابة. هسيب الاستبعادات وإعداد التعلّم والملاحظات وسجل الإجراءات زي ما هم.", "I'll erase names, habits, choices and writing styles. Exclusions, the learning setting, notes and the activity log stay as they are."),
                     color = vc.muted
                 )
             },
             confirmButton = {
                 TextButton(onClick = { save { it.wipe() }; reset(); wipe = false; section = 0 }) {
-                    Text("مسح الذاكرة", color = vc.danger)
+                    Text(tr("مسح الذاكرة", "Erase memory"), color = vc.danger)
                 }
             },
-            dismissButton = { TextButton(onClick = { wipe = false }) { Text("رجوع") } }
+            dismissButton = { TextButton(onClick = { wipe = false }) { Text(tr("رجوع", "Back")) } }
         )
     }
 
@@ -88,12 +88,12 @@ fun Main.MemoryPanel() {
         item(key = "header") {
             VeeCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("التعلّم المحلي", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text(tr("التعلّم المحلي", "On-phone learning"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     Switch(state.enabled, { on -> save { it.copy(enabled = on) }; reset(); section = 0 })
                 }
                 Text(
-                    if (state.enabled) "بتعلّم من اختياراتك داخل Vee. بعد ٣ أيام في نفس الوضع ممكن أقترح التطبيق في «تطبيقاتي»."
-                    else "التعلّم متوقف. المعلومات المحفوظة لسه متاحة لحد ما تمسحها.",
+                    if (state.enabled) tr("بتعلّم من اختياراتك داخل Vee. بعد ٣ أيام في نفس الوضع ممكن أقترح التطبيق في «تطبيقاتي».", "I learn from your choices inside Vee. After 3 days in the same mode I may suggest the app in My apps.")
+                    else tr("التعلّم متوقف. المعلومات المحفوظة لسه متاحة لحد ما تمسحها.", "Learning is off. What's saved stays until you erase it."),
                     style = MaterialTheme.typography.bodySmall,
                     color = vc.muted
                 )
@@ -111,7 +111,7 @@ fun Main.MemoryPanel() {
                     item(key = "empty") {
                         VeeCard {
                             Text(
-                                "لسه مفيش حاجة محفوظة. جرّب «افتكري واتس الشغل يعني واتساب بيزنس».",
+                                tr("لسه مفيش حاجة محفوظة. جرّب «افتكري واتس الشغل يعني واتساب بيزنس».", "Nothing saved yet. Try: remember work WhatsApp means WhatsApp Business."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = vc.muted
                             )
@@ -121,25 +121,25 @@ fun Main.MemoryPanel() {
                     items(state.items, key = { "${it.type}_${it.key}_${it.scope}_${it.value}" }) { m ->
                         val name = when (m.type) {
                             MemoryType.ALIAS -> "${m.key} ← ${label(m.value)}"
-                            MemoryType.CHOICE -> "${Operation.valueOf(m.key).title} ← ${label(m.value)}"
-                            MemoryType.TAB -> label(m.value)+" • "+m.key.substringAfter('|')+" • "+m.count+" أيام"
-                            MemoryType.SEQUENCE -> "${label(m.firstApp)} ثم ${label(m.value)} • ${m.count} أيام"
-                            MemoryType.ROUTINE -> "${label(m.value)} • ${m.count} أيام"
+                            MemoryType.CHOICE -> "${shown(Operation.valueOf(m.key).title)} ← ${label(m.value)}"
+                            MemoryType.TAB -> label(m.value)+" • "+m.key.substringAfter('|')+" • "+m.count+tr(" أيام", " days")
+                            MemoryType.SEQUENCE -> tr("${label(m.firstApp)} ثم ${label(m.value)} • ${m.count} أيام", "${label(m.firstApp)} then ${label(m.value)} • ${m.count} days")
+                            MemoryType.ROUTINE -> tr("${label(m.value)} • ${m.count} أيام", "${label(m.value)} • ${m.count} days")
                             MemoryType.TONE -> "${Audience.valueOf(m.key).label} • ${state.tone(Audience.valueOf(m.key)).describe()}"
                         }
                         VeeCard {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                                StatusPill(m.type.title, vc.subtle, vc.muted)
+                                StatusPill(shown(m.type.title), vc.subtle, vc.muted)
                             }
                             Text(
-                                "${m.origin.title} • ${scopes[m.scope]}",
+                                "${shown(m.origin.title)} • ${scopes[m.scope]}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = vc.muted
                             )
                             if(m.type==MemoryType.ALIAS && m.previousPkg.isNotEmpty() && apps.any { it.pkg==m.previousPkg }){
                                 TextButton(enabled=state.canLearn(m.previousPkg),onClick={save { it.undoAlias(m) }}){
-                                    Text("رجّعي الاسم لـ "+label(m.previousPkg))
+                                    Text(tr("رجّعي الاسم لـ ", "Point the name back to ")+label(m.previousPkg))
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -148,9 +148,9 @@ fun Main.MemoryPanel() {
                                         reset(); editing = m
                                         if (m.type == MemoryType.TONE) { audience = Audience.valueOf(m.key); section = 2 }
                                         else { scope = m.scope; alias = if (m.type == MemoryType.ALIAS) m.key else ""; section = 1 }
-                                    }) { Text("تعديل") }
+                                    }) { Text(tr("تعديل", "Edit")) }
                                 }
-                                TextButton(onClick = { save { it.forget(m) } }) { Text("نسيان", color = vc.danger) }
+                                TextButton(onClick = { save { it.forget(m) } }) { Text(tr("نسيان", "Forget"), color = vc.danger) }
                             }
                         }
                     }
@@ -159,7 +159,7 @@ fun Main.MemoryPanel() {
                             onClick = { wipe = true },
                             modifier = Modifier.fillMaxWidth(),
                             shape = CircleShape
-                        ) { Text("مسح كل الذاكرة", color = vc.danger) }
+                        ) { Text(tr("مسح كل الذاكرة", "Erase all memory"), color = vc.danger) }
                     }
                 }
             }
@@ -172,12 +172,12 @@ fun Main.MemoryPanel() {
                                     value = alias,
                                     onValueChange = { alias = it },
                                     modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("الاسم اللي هتستخدمه") },
+                                    label = { Text(tr("الاسم اللي هتستخدمه", "The name you'll use")) },
                                     singleLine = true,
                                     shape = RoundedCornerShape(14.dp)
                                 )
                                 Text(
-                                    "اختار اسم قصير من غير أسرار أو بيانات شخصية، وبعدين اضغط على التطبيق للحفظ.",
+                                    tr("اختار اسم قصير من غير أسرار أو بيانات شخصية، وبعدين اضغط على التطبيق للحفظ.", "Pick a short name with no secrets or personal data, then tap the app to save."),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = vc.muted
                                 )
@@ -187,11 +187,11 @@ fun Main.MemoryPanel() {
                                     }
                                 }
                             } else {
-                                Text("تغيير اختيار ${Operation.valueOf(choice.key).title} • ${scopes[scope]}", style = MaterialTheme.typography.titleSmall)
+                                Text(tr("تغيير اختيار ${Operation.valueOf(choice.key).title} • ${scopes[scope]}", "Change choice for ${shown(Operation.valueOf(choice.key).title)} • ${scopes[scope]}"), style = MaterialTheme.typography.titleSmall)
                             }
                         } else {
                             Text(
-                                "استبعاد تطبيق يمسح ارتباطاته وعاداته فورًا ويوقف التعلّم منه.",
+                                tr("استبعاد تطبيق يمسح ارتباطاته وعاداته فورًا ويوقف التعلّم منه.", "Excluding an app erases its links and habits at once and stops learning from it."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = vc.muted
                             )
@@ -200,7 +200,7 @@ fun Main.MemoryPanel() {
                             value = query,
                             onValueChange = { query = it },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("ابحث عن تطبيق") },
+                            label = { Text(tr("ابحث عن تطبيق", "Search for an app")) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp)
                         )
@@ -228,7 +228,7 @@ fun Main.MemoryPanel() {
                                         reset(); section = 0
                                     }
                                 ) {
-                                    Text(if (blocked) "مستبعد" else if (!state.canLearn(a.pkg)) "غير متاح" else "حفظ")
+                                    Text(if (blocked) tr("مستبعد", "Excluded") else if (!state.canLearn(a.pkg)) tr("غير متاح", "Not available") else tr("حفظ", "Save"))
                                 }
                             }
                         }
@@ -239,7 +239,7 @@ fun Main.MemoryPanel() {
                 item(key = "tone") {
                     VeeCard {
                         Text(
-                            "اختر نوع المستلم، واكتب مثال من أسلوبك من غير أسماء أو أرقام أو أسرار. بنحفظ النبرة والطول والتحية فقط.",
+                            tr("اختر نوع المستلم، واكتب مثال من أسلوبك من غير أسماء أو أرقام أو أسرار. بنحفظ النبرة والطول والتحية فقط.", "Pick the kind of recipient and write an example in your style with no names, numbers or secrets. I keep only the tone, length and greeting."),
                             style = MaterialTheme.typography.bodySmall,
                             color = vc.muted
                         )
@@ -248,18 +248,18 @@ fun Main.MemoryPanel() {
                             value = sample,
                             onValueChange = { sample = it.take(800) },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("مثال تختاره بنفسك") },
+                            label = { Text(tr("مثال تختاره بنفسك", "An example you choose")) },
                             minLines = 3,
                             shape = RoundedCornerShape(14.dp)
                         )
                         val tone = Tone.learn(audience, sample)
                         if (sample.isNotBlank() && tone == null) {
-                            Text("راجع المثال واحذف أي أرقام أو بيانات حساسة", style = MaterialTheme.typography.bodySmall, color = vc.danger)
+                            Text(tr("راجع المثال واحذف أي أرقام أو بيانات حساسة", "Check the example and remove any numbers or sensitive data"), style = MaterialTheme.typography.bodySmall, color = vc.danger)
                         }
                         val preview = tone ?: state.tone(audience)
                         Text(preview.describe(), style = MaterialTheme.typography.bodySmall, color = vc.muted)
                         VeeCard(containerColor = vc.subtle) {
-                            Text("معاينة اعتذار", style = MaterialTheme.typography.labelMedium, color = vc.muted)
+                            Text(tr("معاينة اعتذار", "Apology preview"), style = MaterialTheme.typography.labelMedium, color = vc.muted)
                             Text(preview.apology(), style = MaterialTheme.typography.titleSmall)
                         }
                         Button(
@@ -272,7 +272,7 @@ fun Main.MemoryPanel() {
                                     reset(); section = 0
                                 }
                             }
-                        ) { Text("حفظ السمات بدون نص المثال") }
+                        ) { Text(tr("حفظ السمات بدون نص المثال", "Save the style without the example text")) }
                     }
                 }
             }

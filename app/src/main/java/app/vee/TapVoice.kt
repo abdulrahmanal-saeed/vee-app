@@ -44,6 +44,7 @@ class TapVoice:Activity() {
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
         if(state!=null || !canRun()){finish();return}
+        Lang.load(this)
         active=this
         DeviceIndex.start(this)
         Bubble.running?.engaged(true)
@@ -51,34 +52,42 @@ class TapVoice:Activity() {
         window.setGravity(Gravity.TOP or Gravity.CENTER_HORIZONTAL)
         window.attributes=window.attributes.apply { y=dp(48) }
         setFinishOnTouchOutside(true)
+        // Light sheet by default (design 2027-01); dark only when the app is set to dark.
+        val dark=isDarkUi()
+        val ink=if(dark) Color.WHITE else Color.rgb(28,24,20)
+        val muted=if(dark) Color.LTGRAY else Color.rgb(110,100,90)
         val body=LinearLayout(this).apply{
             orientation=LinearLayout.VERTICAL
-            layoutDirection=View.LAYOUT_DIRECTION_RTL
+            layoutDirection=if(Lang.english) View.LAYOUT_DIRECTION_LTR else View.LAYOUT_DIRECTION_RTL
             setPadding(dp(18),dp(8),dp(18),dp(8))
-            background=GradientDrawable().apply { cornerRadius=dp(24).toFloat();setColor(Color.rgb(34,29,49)) }
+            background=GradientDrawable().apply {
+                cornerRadius=dp(24).toFloat()
+                setColor(if(dark) Color.rgb(34,29,49) else Color.WHITE)
+                if(!dark) setStroke(dp(1),Color.rgb(232,225,216))
+            }
         }
         val head=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
-        title=TextView(this).apply {text="بجهّز الميكروفون…"; textSize=17f; setTextColor(Color.WHITE)}
+        title=TextView(this).apply {text=tr("بجهّز الميكروفون…", "Getting the mic ready…"); textSize=17f; setTextColor(ink)}
         head.addView(title,LinearLayout.LayoutParams(0,-2,1f))
         head.addView(Button(this).apply{
-            text="×";textSize=22f;contentDescription="إغلاق";setTextColor(Color.WHITE);background=null
+            text="×";textSize=22f;contentDescription=tr("إغلاق", "Close");setTextColor(ink);background=null
             setOnClickListener { finish() }
         },dp(48),dp(48))
         body.addView(head)
         input=EditText(this).apply{
             isSaveEnabled=false
-            setTextColor(Color.WHITE);setHintTextColor(Color.LTGRAY)
-            hint="صحّح الأمر هنا";maxLines=4;visibility=View.GONE
+            setTextColor(ink);setHintTextColor(muted)
+            hint=tr("صحّح الأمر هنا", "Fix the command here");maxLines=4;visibility=View.GONE
             importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         }
         body.addView(input)
         run=Button(this).apply{
-            text="نفّذ";visibility=View.GONE
+            text=tr("نفّذ", "Run");visibility=View.GONE
             setOnClickListener { if(input.text.isNotBlank()) execute(input.text.toString(),true) }
         }
         body.addView(run)
         example=Button(this).apply {
-            text="مثال المشوار"; visibility=View.GONE
+            text=tr("مثال المشوار", "Trip example"); visibility=View.GONE
             setOnClickListener {
                 if(input.text.isBlank()){
                     input.setText(TripPlan.EXAMPLE)
@@ -97,7 +106,7 @@ class TapVoice:Activity() {
         if(started || !canRun())return
         started=true
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
-            edit("","فعّل الميكروفون من إعدادات Vee");return
+            edit("",tr("فعّل الميكروفون من إعدادات Vee", "Turn on the mic in Vee settings"));return
         }
         val network=getSystemService(android.net.ConnectivityManager::class.java)
         val online=network.getNetworkCapabilities(network.activeNetwork)
@@ -148,8 +157,8 @@ class TapVoice:Activity() {
         main.removeCallbacksAndMessages(null)
         var began=false
         var ready=false
-        val source=if(network)"النظام • مصري" else "محلي"
-        title.text="بجهّز السماع • "+source
+        val source=if(network)tr("النظام • مصري", "System • Egyptian") else tr("محلي", "On the phone")
+        title.text=tr("بجهّز السماع • ", "Getting ready to listen • ")+source
         fun release(){
             main.removeCallbacksAndMessages(null)
             system=null
@@ -159,13 +168,13 @@ class TapVoice:Activity() {
             override fun onReadyForSpeech(params:Bundle?){
                 if(system!==recognizer)return
                 ready=true
-                title.text="سامعاك • "+source
+                title.text=tr("سامعاك • ", "Listening • ")+source
             }
             override fun onBeginningOfSpeech(){began=true}
             override fun onRmsChanged(rmsdB:Float){}
             override fun onBufferReceived(buffer:ByteArray?){}
             override fun onEndOfSpeech(){
-                if(system===recognizer){utteranceEnd=SystemClock.elapsedRealtime();title.text="بفهم طلبك…"}
+                if(system===recognizer){utteranceEnd=SystemClock.elapsedRealtime();title.text=tr("بفهم طلبك…", "Working out your request…")}
             }
             override fun onPartialResults(partialResults:Bundle?){
                 if(system!==recognizer || !canRun())return
@@ -179,9 +188,9 @@ class TapVoice:Activity() {
                 if(!canRun())return
                 if(!began && !ready)capture()
                 else edit("",when(error){
-                    SpeechRecognizer.ERROR_NO_MATCH,SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "مسمعتش بوضوح • جرّب بعد كلمة سامعاك"
-                    SpeechRecognizer.ERROR_NETWORK,SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "النت قطع • جرّب السماع المحلي"
-                    else -> "السماع وقف. اكتب الأمر أو المس الدوت تاني."
+                    SpeechRecognizer.ERROR_NO_MATCH,SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> tr("مسمعتش بوضوح • جرّب بعد كلمة سامعاك", "I didn't hear clearly • try after Listening shows")
+                    SpeechRecognizer.ERROR_NETWORK,SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> tr("النت قطع • جرّب السماع المحلي", "No internet • try on-phone listening")
+                    else -> tr("السماع وقف. اكتب الأمر أو المس الدوت تاني.", "Listening stopped. Type the command or tap the dot again.")
                 })
             }
             override fun onResults(results:Bundle?){
@@ -219,7 +228,7 @@ class TapVoice:Activity() {
                 if(!canRun())return@Thread
                 record.startRecording()
                 check(record.recordingState==AudioRecord.RECORDSTATE_RECORDING)
-                main.post { if(canRun()) title.text="سامعاك • أمر واحد" }
+                main.post { if(canRun()) title.text=tr("سامعاك • أمر واحد", "Listening • one command") }
                 var noise=65.0
                 var spoken=0
                 var silent=0
@@ -250,8 +259,8 @@ class TapVoice:Activity() {
             if(cancelled){clip?.fill(0);return@Thread}
             utteranceEnd=SystemClock.elapsedRealtime()
             val data=clip
-            if(data==null){main.post { if(canRun())edit("","مسمعتش بوضوح • الميكروفون اتقفل") };return@Thread}
-            main.post { if(canRun())title.text="بفهم طلبك • الميكروفون اتقفل" }
+            if(data==null){main.post { if(canRun())edit("",tr("مسمعتش بوضوح • الميكروفون اتقفل", "I didn't hear clearly • mic closed")) };return@Thread}
+            main.post { if(canRun())title.text=tr("بفهم طلبك • الميكروفون اتقفل", "Working out your request • mic closed") }
             decode.execute {
                 val text=try{
                     if(cancelled) return@execute
@@ -274,8 +283,8 @@ class TapVoice:Activity() {
         if(!canRun()){finish();return}
         val received=SystemClock.elapsedRealtime()
         val line=if(corrected)DeviceLanguage.clean(raw) else DeviceLanguage.fromSpeech(raw)
-        if(line.isBlank() && raw.isNotBlank()){edit("","الصوت اتكرر، اكتب الطلب أو المس الكرة تاني");return}
-        if(line.isEmpty()){edit(raw,"مسمعتش بوضوح، تقصد إيه؟");return}
+        if(line.isBlank() && raw.isNotBlank()){edit("",tr("الصوت اتكرر، اكتب الطلب أو المس الكرة تاني", "The audio repeated. Type the request or tap the bubble again"));return}
+        if(line.isEmpty()){edit(raw,tr("مسمعتش بوضوح، تقصد إيه؟", "I didn't hear clearly. What did you mean?"));return}
         if(Spoken.stop(line)){
             DeviceIndex.session.clear()
             ClockContext.live.clear()
@@ -293,7 +302,7 @@ class TapVoice:Activity() {
                 return
             }
             DeviceLanguage.Exit.WRONG_APP -> {
-                edit(raw,"مش متأكدة إن ده التطبيق المفتوح. تقصد «ارجعي للهوم»؟")
+                edit(raw,tr("مش متأكدة إن ده التطبيق المفتوح. تقصد «ارجعي للهوم»؟", "I'm not sure that's the open app. Did you mean go home?"))
                 return
             }
             null -> Unit
@@ -323,7 +332,7 @@ class TapVoice:Activity() {
                     ((parsed as? Decision.Prepare)?.spec ?: Actions.parse(text))?.takeIf { it.op==Operation.CHAT }?.target
                 }.filter { it.isNotBlank() && Spoken.normalized(it)!=Spoken.normalized(decision.spec.target) }.distinct()
                 if(names.isNotEmpty()){
-                    edit(raw,"تقصد "+(listOf(decision.spec.target)+names).joinToString(" ولا ")+"؟ عدّل الاسم لو محتاج.")
+                    edit(raw,tr("تقصد ", "Did you mean ")+(listOf(decision.spec.target)+names).joinToString(tr(" ولا ", " or "))+tr("؟ عدّل الاسم لو محتاج.", "? Fix the name if needed."))
                     return@launch
                 }
             }
@@ -333,11 +342,11 @@ class TapVoice:Activity() {
 
     private fun applyDecision(decision:Decision,raw:String,corrected:Boolean,line:String){
         if(decision is Decision.Say && decision.unknown){
-            edit(raw,"ده اللي سمعته، تقصد إيه؟");return
+            edit(raw,tr("ده اللي سمعته، تقصد إيه؟", "This is what I heard. What did you mean?"));return
         }
         if(!corrected && decision is Decision.Run && decision.task.skill==Skill.OPEN &&
             decision.task.packages.isEmpty() && deviceMatch(decision.task.value) is AppMatch.NotFound){
-            edit(raw,"مش لاقية التطبيق، تقصد إيه؟");return
+            edit(raw,tr("مش لاقية التطبيق، تقصد إيه؟", "I can't find the app. What did you mean?"));return
         }
         if(decision is Decision.Say && decision.waiting){
             Main.transcript=Main.Companion.Heard(raw)

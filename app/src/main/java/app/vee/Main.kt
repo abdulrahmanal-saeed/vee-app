@@ -80,15 +80,15 @@ class Main : ComponentActivity() {
     val pickDocument = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data
         val status = when {
-            result.resultCode != RESULT_OK || uri == null -> "اتلغى الاختيار"
-            uri.scheme != "content" -> "ملف غير مدعوم"
+            result.resultCode != RESULT_OK || uri == null -> tr("اتلغى الاختيار", "Choice cancelled")
+            uri.scheme != "content" -> tr("ملف غير مدعوم", "File not supported")
             else -> try {
                 startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                "طلبت عرض الملف"
+                tr("طلبت عرض الملف", "Asked to show the file")
             } catch (_: ActivityNotFoundException) {
-                "مفيش قارئ PDF"
+                tr("مفيش قارئ PDF", "No PDF reader")
             } catch (_: SecurityException) {
-                "النظام رفض عرض الملف"
+                tr("النظام رفض عرض الملف", "The system refused to show the file")
             }
         }
         recordAction("PDF", status)
@@ -298,7 +298,7 @@ class Main : ComponentActivity() {
         LaunchedEffect(reply) {
             delay(30000)
             if (understanding.expire(android.os.SystemClock.elapsedRealtime())) {
-                reply = "انتهت المهلة واتلغى الطلب"
+                reply = tr("انتهت المهلة واتلغى الطلب", "Timed out and the request was cancelled")
                 mood = Mood.Idle
             }
         }
@@ -308,7 +308,7 @@ class Main : ComponentActivity() {
         LaunchedEffect(timeout) {
             if (timeout != null) {
                 voice.stop()
-                react(Mood.Idle, "انتهت المهلة واتلغى الطلب")
+                react(Mood.Idle, tr("انتهت المهلة واتلغى الطلب", "Timed out and the request was cancelled"))
             }
         }
 
@@ -339,7 +339,7 @@ class Main : ComponentActivity() {
             input = ""
             job?.cancel()
             mood = Mood.Thinking
-            reply = "بفكّر…"
+            reply = tr("بفكّر…", "Thinking…")
             job = scope.launch {
                 yield()
                 if (!foreground) { mood = Mood.Idle; reply = ""; return@launch }
@@ -375,7 +375,7 @@ class Main : ComponentActivity() {
                 val taskDraft = TaskDraft.parse(command, java.time.LocalDate.now())
                 if (taskDraft != null) {
                     understanding.clear()
-                    if (TaskClock.quick(this@Main, taskDraft, command)) { react(Mood.Wink, "اتحفظ التذكير"); return@launch }
+                    if (TaskClock.quick(this@Main, taskDraft, command)) { react(Mood.Wink, tr("اتحفظ التذكير", "Reminder saved")); return@launch }
                     TaskClock.propose(taskDraft)
                     mood = Mood.Idle; reply = ""
                     return@launch
@@ -385,7 +385,7 @@ class Main : ComponentActivity() {
                 val decision=IntentKnowledge.route(this@Main,command,local,start)
                 if(!foreground || !TaskClock.unlocked(this@Main))return@launch
                 if(sendIfExplicit(command,decision){foreground && hasWindowFocus()}){
-                    mood=Mood.Wink;reply="فتحت واتساب";return@launch
+                    mood=Mood.Wink;reply=tr("فتحت واتساب", "Opened WhatsApp");return@launch
                 }
                 if(!foreground)return@launch
                 val answer = handle(decision)
@@ -430,7 +430,7 @@ class Main : ComponentActivity() {
 
         val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
             resumeTick++
-            if (ok) startManual() else react(Mood.Confused, "ممكن تكتب طلبك من غير الميكروفون")
+            if (ok) startManual() else react(Mood.Confused, tr("ممكن تكتب طلبك من غير الميكروفون", "You can type your request without the mic"))
         }
 
         val contactsPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -506,6 +506,26 @@ class Main : ComponentActivity() {
         val cloudOn = Cloud.publicVoice(this@Main)
         val planRunning = PlanRunner.isActive()
         val owner = prefs.getString("ownerName", null)?.takeIf { it.isNotBlank() } ?: tr("بيبو", "Bebo")
+
+        // First run (or "Show welcome again" in Settings). An install that already has settings skips it.
+        var onboarding by remember {
+            mutableStateOf(!prefs.getBoolean("onboarded", prefs.contains("float") || prefs.contains("accent")))
+        }
+        if (onboarding) {
+            Onboarding(
+                tone = tone,
+                permissions = permissions,
+                onEnable = ::enablePermission,
+                floating = floating,
+                onFloating = { toggle(it) },
+                onDone = {
+                    prefs.edit().putBoolean("onboarded", true).apply()
+                    onboarding = false
+                    page = "home"
+                }
+            )
+            return
+        }
 
         Column(Modifier.fillMaxSize()) {
             // Top bar: a big title on the four tabs, a back button and title on inner pages.
@@ -768,6 +788,11 @@ class Main : ComponentActivity() {
                                         subtitle = if (floating) tr("شغّالة", "On") else tr("مقفولة", "Off"),
                                         iconRes = R.drawable.ic_hud
                                     ) { page = "designer" }
+                                    LinkRow(
+                                        title = tr("شاشات الترحيب", "Welcome screens"),
+                                        subtitle = tr("الأذونات وإزاي تناديني", "Permissions and how to call me"),
+                                        iconRes = R.drawable.ic_spark
+                                    ) { onboarding = true }
                                 }
 
                                 // Voice

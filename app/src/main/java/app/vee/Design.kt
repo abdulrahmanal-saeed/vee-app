@@ -332,7 +332,7 @@ fun SkillsTab(onTeach: () -> Unit, onExample: (String) -> Unit) {
                 if (i > 0) HorizontalDivider(color = vc.cardBorder)
                 LinkRow(
                     title = r.name,
-                    subtitle = r.rule.label + (if (r.timed) " • ${r.clock}" else ""),
+                    subtitle = shown(r.rule.label) + (if (r.timed) " • ${r.clock}" else ""),
                     iconRes = R.drawable.ic_star,
                     trailing = if (r.enabled) tr("شغّال", "On") else tr("واقف", "Off"),
                     onClick = onTeach
@@ -358,7 +358,7 @@ fun SkillsTab(onTeach: () -> Unit, onExample: (String) -> Unit) {
 @Composable
 fun VeeHub(tone: Color, styleLabel: String, latestCount: Int, floating: Boolean, open: (String) -> Unit) {
     val vc = LocalVeeColors.current
-    val wearing = VeeLook.worn.values.mapNotNull { VeeLook.item(it)?.title }.take(2)
+    val wearing = VeeLook.worn.values.mapNotNull { VeeLook.item(it)?.title?.let(::shown) }.take(2)
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -417,4 +417,146 @@ val Cycle.shown: String get() = if (!Lang.english) label else when (this) {
     Cycle.ABSENT -> "No notification"
     Cycle.PRICE -> "Price drops"
     Cycle.DOWNLOAD -> "Download done"
+}
+
+/**
+ * First run: welcome and privacy promise, permissions one by one with the reason, and how to call Vee.
+ * Shown once (pref "onboarded"); "Later" skips and everything stays in Settings.
+ */
+@Composable
+fun Onboarding(
+    tone: Color,
+    permissions: List<PermissionItem>,
+    onEnable: (String) -> Unit,
+    floating: Boolean,
+    onFloating: (Boolean) -> Unit,
+    onDone: () -> Unit
+) {
+    val vc = LocalVeeColors.current
+    var step by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    androidx.activity.compose.BackHandler(step > 0) { step-- }
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
+        if (step > 0) {
+            Text(
+                tr("خطوة ${step + 1} من ٣", "Step ${step + 1} of 3"),
+                style = MaterialTheme.typography.labelMedium,
+                color = vc.muted
+            )
+        }
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = if (step == 0) Alignment.CenterHorizontally else Alignment.Start
+        ) {
+            when (step) {
+                0 -> {
+                    Spacer(Modifier.height(24.dp))
+                    Box(Modifier.size(220.dp)) {
+                        AndroidView(
+                            factory = { Vee3DView(it) },
+                            modifier = Modifier.fillMaxSize(),
+                            update = { it.recolor(tone.toArgb()); it.orbit = false; it.show(Mood.Wink) }
+                        )
+                    }
+                    Text(tr("أهلاً، أنا ڤي", "Hi, I'm Vee"), style = MaterialTheme.typography.headlineMedium, color = vc.text)
+                    Text(
+                        tr("بفهم المصري، بفتح التطبيقات وبجهّز طلباتك، وبتأكد إن الحاجة اتعملت قبل ما أقولك خلصت.",
+                            "I understand Egyptian Arabic, open apps and prepare what you ask, and I check it's done before I say so."),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = vc.muted,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    VeeCard {
+                        Promise(R.drawable.ic_lock, tr("الذاكرة والسجل على موبايلك بس", "Memory and activity stay on your phone"))
+                        Promise(R.drawable.ic_shield, tr("مفيش إرسال أو حجز من غير ما تشوفه", "Nothing is sent or booked without you seeing it"))
+                        Promise(R.drawable.ic_close, tr("تقدر توقّفني في أي لحظة", "You can stop me at any moment"))
+                    }
+                }
+                1 -> {
+                    Text(tr("الأذونات اللي محتاجاها", "Permissions I need"), style = MaterialTheme.typography.headlineSmall, color = vc.text)
+                    Text(
+                        tr("الأربعة الأولانيين أساسيين. الباقي ممكن تسيبه دلوقتي وتفعّله بعدين من الإعدادات.",
+                            "The first four are the core ones. You can leave the rest for later in Settings."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = vc.muted
+                    )
+                    val core = setOf("mic", "overlay", "accessibility", "notifications")
+                    val ordered = permissions.sortedBy { if (it.id in core) 0 else 1 }
+                    VeeCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
+                        ordered.forEachIndexed { i, item ->
+                            if (i > 0) HorizontalDivider(color = vc.cardBorder)
+                            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(item.title, style = MaterialTheme.typography.titleSmall, color = vc.text)
+                                    Text(item.hint, style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                                }
+                                if (item.granted) StatusPill(tr("مسموح", "Allowed"), vc.successSoft, vc.success, dotColor = vc.success)
+                                else if (item.id in core) FilledTonalButton(onClick = { onEnable(item.id) }, shape = CircleShape) { Text(tr("اسمح", "Allow")) }
+                                else TextButton(onClick = { onEnable(item.id) }) { Text(tr("اختياري", "Optional"), color = vc.muted) }
+                            }
+                        }
+                    }
+                    val ready = permissions.count { it.id in core && it.granted }
+                    Text(
+                        tr("$ready من ٤ أساسيين • تقدر تسحب أي إذن من إعدادات أندرويد", "$ready of 4 core • you can remove any permission in Android settings"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = vc.muted
+                    )
+                }
+                else -> {
+                    Text(tr("إزاي تناديني", "How to call me"), style = MaterialTheme.typography.headlineSmall, color = vc.text)
+                    VeeCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
+                        SwitchRow(
+                            title = tr("لمسة على الكرة العايمة", "Tap the floating bubble"),
+                            subtitle = tr("أمر واحد وبعدها الميكروفون يتقفل. لما تناديني بكبر في نص الشاشة.", "One command, then the mic closes. When you call me I grow to the middle of the screen."),
+                            checked = floating,
+                            onChange = onFloating
+                        )
+                        HorizontalDivider(color = vc.cardBorder)
+                        Column(Modifier.padding(vertical = 10.dp)) {
+                            Text(tr("النداء «يا Vee» / Hey Vee", "The wake word \"Hey Vee\""), style = MaterialTheme.typography.titleSmall, color = vc.text)
+                            Text(
+                                tr("الميكروفون شغّال محليًا والشاشة مفتوحة، وبياكل بطارية أكتر. تفعّله من الإعدادات › الصوت.",
+                                    "The mic listens on the phone while the screen is on, and uses more battery. Turn it on in Settings › Voice."),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = vc.muted
+                            )
+                        }
+                        HorizontalDivider(color = vc.cardBorder)
+                        Column(Modifier.padding(vertical = 10.dp)) {
+                            Text(tr("زرار المساعد في الموبايل", "The phone's assistant button"), style = MaterialTheme.typography.titleSmall, color = vc.text)
+                            Text(tr("ضغطة طويلة على زرار الهوم", "Long press the home button"), style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                        }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (step == 1) {
+                TextButton(onClick = { step = 2 }, modifier = Modifier.weight(1f).height(52.dp)) { Text(tr("بعدين", "Later")) }
+            }
+            Button(
+                onClick = { if (step < 2) step++ else onDone() },
+                modifier = Modifier.weight(if (step == 1) 1f else 2f).height(52.dp),
+                shape = CircleShape
+            ) {
+                Text(
+                    when (step) {
+                        0 -> tr("يلا نبدأ", "Let's start")
+                        1 -> tr("كمّل", "Continue")
+                        else -> tr("خلصنا، ادخل على Vee", "Done, open Vee")
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Promise(iconRes: Int, text: String) {
+    val vc = LocalVeeColors.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(painterResource(iconRes), null, tint = vc.accent, modifier = Modifier.size(18.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = vc.text)
+    }
 }

@@ -32,11 +32,11 @@ fun Palette(tone: Color, choose: (Int) -> Unit) {
     var saved by remember { mutableStateOf(prefs.getString("palette", "").orEmpty().split(",").mapNotNull { it.toIntOrNull() }) }
     var editing by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("لون التطبيق والشخصية", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        Text(tr("لون التطبيق والشخصية", "App and Vee colour"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
         TextButton(onClick = { editing = true }) {
             Icon(painterResource(R.drawable.ic_plus), contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
-            Text("لون جديد")
+            Text(tr("لون جديد", "New colour"))
         }
     }
     Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -44,8 +44,8 @@ fun Palette(tone: Color, choose: (Int) -> Unit) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 group.forEach { c ->
                     val name = when (c) {
-                        themes[0] -> "لافندر"; themes[1] -> "نعناعي"; themes[2] -> "وردي"
-                        themes[3] -> "أزرق"; themes[4] -> "نحاسي"; themes[5] -> "جرافيت"; themes[6] -> "لؤلؤي"
+                        themes[0] -> tr("لافندر", "Lavender"); themes[1] -> tr("نعناعي", "Mint"); themes[2] -> tr("وردي", "Pink")
+                        themes[3] -> tr("أزرق", "Blue"); themes[4] -> tr("نحاسي", "Copper"); themes[5] -> tr("جرافيت", "Graphite"); themes[6] -> tr("لؤلؤي", "Pearl")
                         else -> "#" + hex(c)
                     }
                     val selectedNow = tone == Color(c)
@@ -88,7 +88,7 @@ fun Palette(tone: Color, choose: (Int) -> Unit) {
                 saved = saved - tone.toArgb()
                 prefs.edit().putString("palette", saved.joinToString(",")).apply()
                 choose(themes.first())
-            }) { Text("حذف اللون", color = vc.danger) }
+            }) { Text(tr("حذف اللون", "Delete colour"), color = vc.danger) }
         }
     }
     if (editing) ColorPicker(tone.toArgb(), { editing = false }) { c ->
@@ -137,7 +137,7 @@ private fun ColorPicker(initial: Int, dismiss: () -> Unit, save: (Int) -> Unit) 
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("اختار لون Vee", style = MaterialTheme.typography.titleLarge, color = vc.text)
+                Text(tr("اختار لون Vee", "Pick Vee's colour"), style = MaterialTheme.typography.titleLarge, color = vc.text)
                 AndroidView(
                     factory = { Vee3DView(it) },
                     modifier = Modifier.size(132.dp),
@@ -146,7 +146,7 @@ private fun ColorPicker(initial: Int, dismiss: () -> Unit, save: (Int) -> Unit) 
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Canvas(
                         Modifier.fillMaxWidth().height(144.dp).clip(RoundedCornerShape(16.dp))
-                            .semantics { contentDescription = "تشبّع اللون وسطوعه" }
+                            .semantics { contentDescription = tr("تشبّع اللون وسطوعه", "Colour saturation and brightness") }
                             .trackColor { x, y -> s = x; v = 1f - y; code = hex(color()) }
                     ) {
                         drawRect(Brush.horizontalGradient(listOf(Color.White, Color.hsv(h, 1f, 1f))))
@@ -157,7 +157,7 @@ private fun ColorPicker(initial: Int, dismiss: () -> Unit, save: (Int) -> Unit) 
                     }
                     Canvas(
                         Modifier.fillMaxWidth().height(48.dp)
-                            .semantics { contentDescription = "درجة اللون" }
+                            .semantics { contentDescription = tr("درجة اللون", "Hue") }
                             .trackColor { x, _ -> h = 359.99f * x; code = hex(color()) }
                     ) {
                         val r = 10.dp.toPx()
@@ -200,9 +200,9 @@ private fun ColorPicker(initial: Int, dismiss: () -> Unit, save: (Int) -> Unit) 
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(onClick = { save(selected) }, enabled = code.length == 6, modifier = Modifier.weight(1f), shape = CircleShape) {
-                        Text("حفظ وتطبيق")
+                        Text(tr("حفظ وتطبيق", "Save and apply"))
                     }
-                    TextButton(onClick = dismiss, modifier = Modifier.weight(0.6f)) { Text("إلغاء") }
+                    TextButton(onClick = dismiss, modifier = Modifier.weight(0.6f)) { Text(tr("إلغاء", "Cancel")) }
                 }
             }
         }

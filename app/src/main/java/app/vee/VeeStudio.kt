@@ -34,7 +34,7 @@ fun VeeStudio(vee:Vee3DView?,ink:Color,glass:Color,accent:Int,choose:(Int)->Unit
     fun wearLook(l:VeeLookSet){
         VeeLook.wear(context,VeeLook.wornOf(l),l.ear); refresh()
         expression=""; gesture=null; vee?.lookFace(l.pose)
-        note="طقم "+l.title+": "+l.whenText
+        note=tr("طقم ", "Outfit ")+shown(l.title)+": "+shown(l.whenText)
     }
 
     @Composable fun chips(items:List<Pair<String,String>>,selected:(String)->Boolean,pick:(String)->Unit){
@@ -56,25 +56,25 @@ fun VeeStudio(vee:Vee3DView?,ink:Color,glass:Color,accent:Int,choose:(Int)->Unit
     @Composable fun sub(text:String){ Text(text,Modifier.fillMaxWidth().padding(top=10.dp),fontSize=13.sp,fontWeight=FontWeight.Bold) }
 
     Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
-        Text("اسحب عشان تلف حواليها، وقرّب بصباعين. دوستين يرجّعوها قدامك.",fontSize=13.sp)
+        Text(tr("اسحب عشان تلف حواليها، وقرّب بصباعين. دوستين يرجّعوها قدامك.", "Drag to turn around her, pinch to zoom. Double tap brings her back to face you."),fontSize=13.sp)
         if(note.isNotEmpty()) Text(note,Modifier.padding(top=6.dp),fontSize=13.sp)
-        heading("التعبير")
-        chips(VeeRig.EXPRESSIONS.map { it.id to it.title },{ it==expression && gesture==null }){
+        heading(tr("التعبير", "Expression"))
+        chips(VeeRig.EXPRESSIONS.map { it.id to shown(it.title) },{ it==expression && gesture==null }){
             expression=it; gesture=null; note=""; vee?.express(it)
         }
-        heading("الحركات (٣ ثواني)")
-        chips(VeeRig.GESTURES.map { it.id to it.title },{ it==gesture }){
+        heading(tr("الحركات (٣ ثواني)", "Moves (3 seconds)"))
+        chips(VeeRig.GESTURES.map { it.id to shown(it.title) },{ it==gesture }){
             gesture=it; vee?.play(it); note=VeeRig.gesture(it)?.role ?: ""
         }
-        heading("الدولاب (حاجة واحدة في كل مكان)")
+        heading(tr("الدولاب (حاجة واحدة في كل مكان)", "Wardrobe (one item per spot)"))
         for((slot,title) in VeeLook.SLOTS){
             sub(title)
-            chips(VeeLook.ITEMS.filter { it.slot==slot }.map { it.id to it.title },{ it in worn.values }){
+            chips(VeeLook.ITEMS.filter { it.slot==slot }.map { it.id to shown(it.title) },{ it in worn.values }){
                 VeeLook.toggle(context,it); refresh(); vee?.hop()
             }
         }
-        heading("الأطقم الجاهزة")
-        chips(VeeLook.LOOKS.map { it.id to it.title },{ l -> VeeLook.look(l)?.let { VeeLook.wornOf(it)==worn } == true }){ id ->
+        heading(tr("الأطقم الجاهزة", "Ready outfits"))
+        chips(VeeLook.LOOKS.map { it.id to shown(it.title) },{ l -> VeeLook.look(l)?.let { VeeLook.wornOf(it)==worn } == true }){ id ->
             VeeLook.look(id)?.let { wearLook(it) }
         }
         Spacer(Modifier.height(8.dp))
@@ -82,35 +82,35 @@ fun VeeStudio(vee:Vee3DView?,ink:Color,glass:Color,accent:Int,choose:(Int)->Unit
             FilledTonalButton(onClick={
                 val c=Calendar.getInstance()
                 val l=VeeLook.autoLook(c.get(Calendar.HOUR_OF_DAY),c.get(Calendar.MONTH)+1,c.get(Calendar.DAY_OF_MONTH),(c.get(Calendar.DAY_OF_WEEK)+5)%7+1)
-                wearLook(l); note+=" (اختارته Vee حسب الساعة والشهر)"
-            },modifier=Modifier.weight(1f)){ Text("Vee تختار",fontSize=13.sp) }
-            FilledTonalButton(onClick={ VeeLook.random(context); refresh(); vee?.hop(); note="طقم عشوائي" },modifier=Modifier.weight(1f)){ Text("عشوائي",fontSize=13.sp) }
+                wearLook(l); note+=tr(" (اختارته Vee حسب الساعة والشهر)", " (Vee picked it by the hour and month)")
+            },modifier=Modifier.weight(1f)){ Text(tr("Vee تختار", "Vee picks"),fontSize=13.sp) }
+            FilledTonalButton(onClick={ VeeLook.random(context); refresh(); vee?.hop(); note=tr("طقم عشوائي", "Random outfit") },modifier=Modifier.weight(1f)){ Text(tr("عشوائي", "Random"),fontSize=13.sp) }
             FilledTonalButton(onClick={
-                if(worn.isEmpty()) note="لبّس Vee حاجة الأول." else { VeeLook.saveMine(context); refresh(); note="اتحفظ الطقم." }
-            },modifier=Modifier.weight(1f)){ Text("احفظ الطقم",fontSize=13.sp) }
+                if(worn.isEmpty()) note=tr("لبّس Vee حاجة الأول.", "Dress Vee in something first.") else { VeeLook.saveMine(context); refresh(); note=tr("اتحفظ الطقم.", "Outfit saved.") }
+            },modifier=Modifier.weight(1f)){ Text(tr("احفظ الطقم", "Save outfit"),fontSize=13.sp) }
         }
         if(mine.isNotEmpty()){
-            sub("أطقمي (لحد ٦)")
-            chips(mine.mapIndexed { i,m -> i.toString() to ("طقمي "+(i+1)+": "+m.values.mapNotNull { VeeLook.item(it)?.title }.joinToString("، ")) },{ false }){ i ->
+            sub(tr("أطقمي (لحد ٦)", "My outfits (up to 6)"))
+            chips(mine.mapIndexed { i,m -> i.toString() to (tr("طقمي ", "My outfit ")+(i+1)+": "+m.values.mapNotNull { VeeLook.item(it)?.title?.let(::shown) }.joinToString(tr("، ", ", "))) },{ false }){ i ->
                 mine.getOrNull(i.toInt())?.let { VeeLook.wear(context,it); refresh(); vee?.hop() }
             }
         }
-        heading("لون الودان")
+        heading(tr("لون الودان", "Ear colour"))
         chips(VeeLook.EARS,{ it==ear }){ VeeLook.setEar(context,it); ear=it }
-        heading("لون القشرة")
+        heading(tr("لون القشرة", "Shell colour"))
         chips(VeeColor.THEMES.map { (name,c) -> c.toString() to name },{ it==accent.toString() }){ choose(it.toInt()) }
-        heading("الطقس")
+        heading(tr("الطقس", "Weather"))
         chips(VeeLook.WEATHER,{ it==weather }){ VeeLook.setWeather(context,it); weather=it }
         Row(Modifier.fillMaxWidth().padding(top=14.dp),verticalAlignment=Alignment.CenterVertically){
-            Text("تتحرك مع ميل الموبايل",Modifier.weight(1f),fontSize=15.sp,fontWeight=FontWeight.Bold)
+            Text(tr("تتحرك مع ميل الموبايل", "Moves when you tilt the phone"),Modifier.weight(1f),fontSize=15.sp,fontWeight=FontWeight.Bold)
             Switch(checked=tilt,onCheckedChange={ VeeLook.setTilt(context,it); tilt=it })
         }
-        Text("هزّ الموبايل: لو نعسانة بتصحى، ولو صاحية بتدوخ. واحدف الكرة العايمة من طرف الشاشة للطرف التاني عشان تدوخ. وهي بتسمعك فمها وحلقتها بيتحركوا مع صوتك.",
+        Text(tr("هزّ الموبايل: لو نعسانة بتصحى، ولو صاحية بتدوخ. واحدف الكرة العايمة من طرف الشاشة للطرف التاني عشان تدوخ. وهي بتسمعك فمها وحلقتها بيتحركوا مع صوتك.", "Shake the phone: if she's sleepy she wakes, if she's awake she gets dizzy. Fling the bubble across the screen to make her dizzy. While she listens, her mouth and ring move with your voice."),
             Modifier.padding(top=6.dp),fontSize=12.sp)
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            FilledTonalButton(onClick={ vee?.front() },modifier=Modifier.weight(1f)){ Text("رجّعها قدامي") }
-            FilledTonalButton(onClick={ VeeLook.clear(context); refresh(); note="Vee قلعت كل حاجة." },modifier=Modifier.weight(1f)){ Text("اقلعها كل حاجة") }
+            FilledTonalButton(onClick={ vee?.front() },modifier=Modifier.weight(1f)){ Text(tr("رجّعها قدامي", "Face me")) }
+            FilledTonalButton(onClick={ VeeLook.clear(context); refresh(); note=tr("Vee قلعت كل حاجة.", "Vee took everything off.") },modifier=Modifier.weight(1f)){ Text(tr("اقلعها كل حاجة", "Take everything off")) }
         }
     }
 }

@@ -32,7 +32,7 @@ object LaunchReview {
             PlanStep("open$i",PlanOp.APP_OPEN,s.appHint,dependsOn=if(i==0)emptyList() else listOf("open"+(i-1)),
                 expect=PlanExpect(ExpectType.PACKAGE_ANY,listOf(s.appHint)),onFail=OnFailPolicy.STOP_HANDOVER)
         }
-        return StructuredPlan(PlanSchema.VERSION,java.util.UUID.randomUUID().toString(),"ظهرت التطبيقات المطلوبة",PlanRisk.SAFE,true,steps)
+        return StructuredPlan(PlanSchema.VERSION,java.util.UUID.randomUUID().toString(),tr("ظهرت التطبيقات المطلوبة", "The requested apps showed up"),PlanRisk.SAFE,true,steps)
     }
 }
 
@@ -44,7 +44,7 @@ class AssistantReview:ComponentActivity(){
         super.onResume()
         active=TaskClock.unlocked(this)
         if(searching){
-            outcome=ScreenVisit.takeResult() ?: "البحث اتوقف قبل ما أتأكد"
+            outcome=ScreenVisit.takeResult() ?: tr("البحث اتوقف قبل ما أتأكد", "The search stopped before I could confirm")
             ScreenVisit.cancel()
             searching=false
         }
@@ -71,17 +71,17 @@ class AssistantReview:ComponentActivity(){
             SystemClock.elapsedRealtime()<until && Handoff.current==null && ChatAccess.current?.busy()==false
         Column(Modifier.fillMaxSize().background(vc.backgroundBrush).safeDrawingPadding()
             .verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-            Text(if(find==null)"مراجعة خطة فتح التطبيقات" else if(find.navigate)"اختيار تبويب" else "بحث محلي على الشاشة",style=MaterialTheme.typography.headlineSmall,color=vc.text)
+            Text(if(find==null)tr("مراجعة خطة فتح التطبيقات", "Review the app opening plan") else if(find.navigate)tr("اختيار تبويب", "Pick a tab") else tr("بحث محلي على الشاشة", "On-screen search on the phone"),style=MaterialTheme.typography.headlineSmall,color=vc.text)
             Text(command,color=vc.text)
             if(find!=null){
                 val target=remember { (deviceMatch(find.app) as? AppMatch.Exact)?.app }
-                if(target==null) Text("راجع اسم التطبيق والاستثناءات",color=vc.text)
+                if(target==null) Text(tr("راجع اسم التطبيق والاستثناءات", "Check the app name and exclusions"),color=vc.text)
                 else {
-                    Text(if(find.navigate)"هفتح "+target.label+" وأختار تبويب "+find.term+" مرة واحدة لو لقيته بوضوح. هراجع الاختيار محليًا خلال ١٢ ثانية." else "هفتح "+target.label+" وأدوّر على النص الظاهر محليًا لمدة ١٢ ثانية، بحد أقصى تمريرتين. مش هضغط على أي نتيجة.",color=vc.text)
+                    Text(if(find.navigate)tr("هفتح ", "I'll open ")+target.label+tr(" وأختار تبويب ", " and pick the tab ")+find.term+tr(" مرة واحدة لو لقيته بوضوح. هراجع الاختيار محليًا خلال ١٢ ثانية.", " once if I find it clearly. I'll check the choice on the phone within 12 seconds.") else tr("هفتح ", "I'll open ")+target.label+tr(" وأدوّر على النص الظاهر محليًا لمدة ١٢ ثانية، بحد أقصى تمريرتين. مش هضغط على أي نتيجة.", " and look for the visible text on the phone for 12 seconds, at most two scrolls. I won't tap any result."),color=vc.text)
                     Button(onClick={
                         if(ready() && ScreenVisit.begin(this@AssistantReview,target.pkg,find.term,find.navigate))searching=true
-                        else message="اتأكد من تفعيل تسهيل الاستخدام والرؤية وإن مفيش طلب تاني شغّال"
-                    }){Text(if(find.navigate)"اختاري التبويب مرة واحدة" else "السماح بالبحث مرة واحدة")}
+                        else message=tr("اتأكد من تفعيل تسهيل الاستخدام والرؤية وإن مفيش طلب تاني شغّال", "Check that accessibility and vision are on and no other request is running")
+                    }){Text(if(find.navigate)tr("اختاري التبويب مرة واحدة", "Pick the tab once") else tr("السماح بالبحث مرة واحدة", "Allow the search once"))}
                     if(outcome.isNotBlank())Text(outcome,color=vc.text)
                 }
             }else{
@@ -94,33 +94,33 @@ class AssistantReview:ComponentActivity(){
                 }
                 val current=plan
                 if(hints.isEmpty() || PlanSchema.hasSensitiveData(text) || PlanSchema.hasBlockedContent(text))
-                    Text("اكتب طلب فتح بأسماء التطبيقات زي ما هي على الموبايل ومن غير بيانات خاصة.",color=vc.text)
+                    Text(tr("اكتب طلب فتح بأسماء التطبيقات زي ما هي على الموبايل ومن غير بيانات خاصة.", "Write an open request with app names as they are on the phone and no private data."),color=vc.text)
                 else if(current==null){
-                    Text("لو وافقت، هبعت الطلب لخادم Vee وOpenAI مع أسماء وحزم التطبيقات دي بس، ضمن سقف الاستخدام. مفيش صور أو أسماء بديلة.",color=vc.muted)
+                    Text(tr("لو وافقت، هبعت الطلب لخادم Vee وOpenAI مع أسماء وحزم التطبيقات دي بس، ضمن سقف الاستخدام. مفيش صور أو أسماء بديلة.", "If you approve, I'll send the request to Vee's server and OpenAI with only these app names and packages, within the usage cap. No pictures or other names."),color=vc.muted)
                     Text(hints.joinToString("\n"){it.label+" • "+it.pkg},color=vc.text)
                     Button(enabled=!busy,onClick={
-                        if(!ready() || !Cloud.enabled(this@AssistantReview)){message="راجع الربط السحابي وتسهيل الاستخدام أو استخدم الفتح المباشر";return@Button}
+                        if(!ready() || !Cloud.enabled(this@AssistantReview)){message=tr("راجع الربط السحابي وتسهيل الاستخدام أو استخدم الفتح المباشر", "Check the cloud link and accessibility, or open directly");return@Button}
                         busy=true
                         scope.launch {
                             val result=withContext(Dispatchers.IO){Cloud.requestPlan(this@AssistantReview,text,true,hints)}
                             if(!ready())return@launch
                             busy=false
                             plan=result.plan?.let { LaunchReview.checked(it,hints.map{a->a.pkg}.toSet()) }
-                            message=if(plan!=null)"" else if(result.plan==null) result.message else "الخطة فيها عمليات غير مدعومة هنا. مفيش خطوة اتنفّذت."
+                            message=if(plan!=null)"" else if(result.plan==null) result.message else tr("الخطة فيها عمليات غير مدعومة هنا. مفيش خطوة اتنفّذت.", "The plan has actions not supported here. No step ran.")
                         }
-                    }){Text(if(busy)"بجهّز الخطة…" else "موافقة على التحليل مرة واحدة")}
+                    }){Text(if(busy)tr("بجهّز الخطة…", "Preparing the plan…") else tr("موافقة على التحليل مرة واحدة", "Approve the analysis once"))}
                 }else{
                     Text(current.steps.mapIndexed { i,s -> (i+1).toString()+" • "+s.appHint }.joinToString("\n"),color=vc.text)
                     Button(onClick={
                         if(ready() && current.steps.none { it.appHint in book().excluded }){
                             PlanRunner.start(this@AssistantReview,current)
                             finish()
-                        }else message="الهدف أو الإذن اتغيّر، وقفت الخطة"
-                    }){Text("ابدئي الفتح بالترتيب")}
+                        }else message=tr("الهدف أو الإذن اتغيّر، وقفت الخطة", "The target or permission changed, I stopped the plan")
+                    }){Text(tr("ابدئي الفتح بالترتيب", "Start opening in order"))}
                 }
             }
             if(message.isNotEmpty())Text(message,color=vc.text)
-            TextButton(onClick={finish()}){Text("إلغاء")}
+            TextButton(onClick={finish()}){Text(tr("إلغاء", "Cancel"))}
         }
     }
 }

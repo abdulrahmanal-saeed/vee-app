@@ -45,18 +45,18 @@ fun Context.localControl(command:String):Reply? {
     val op=LocalControl.parse(command) ?: return null
     fun failed(text:String)=Reply(text,Mood.Confused)
     if(!TaskClock.unlocked(this) || PlanRunner.isActive() || Handoff.current!=null)
-        return failed("افتح القفل وخلّص الطلب الحالي الأول")
+        return failed(tr("افتح القفل وخلّص الطلب الحالي الأول", "Unlock the phone and finish the current request first"))
     return try {
         when(op){
             LocalControl.POWER -> {
                 val battery=getSystemService(BatteryManager::class.java)
                 val percent=battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-                if(percent !in 0..100)return failed("مش قادرة أقرا نسبة الشحن")
-                Reply("البطارية $percent٪"+if(battery.isCharging)" وبتشحن دلوقتي" else "",Mood.Speaking)
+                if(percent !in 0..100)return failed(tr("مش قادرة أقرا نسبة الشحن", "I can't read the battery level"))
+                Reply(tr("البطارية $percent٪", "Battery $percent%")+if(battery.isCharging)tr(" وبتشحن دلوقتي", " and charging now") else "",Mood.Speaking)
             }
             LocalControl.STORAGE -> {
                 val gb=StatFs(Environment.getDataDirectory().path).availableBytes/1_000_000_000.0
-                Reply("فاضل حوالي "+String.format(java.util.Locale.ROOT,"%.1f",gb)+" جيجابايت",Mood.Speaking)
+                Reply(tr("فاضل حوالي ", "About ")+String.format(java.util.Locale.ROOT,"%.1f",gb)+tr(" جيجابايت", " GB free"),Mood.Speaking)
             }
             LocalControl.VOLUME,LocalControl.LOUDER,LocalControl.QUIETER -> {
                 val audio=getSystemService(AudioManager::class.java)
@@ -65,19 +65,19 @@ fun Context.localControl(command:String):Reply? {
                 if(op!=LocalControl.VOLUME)audio.adjustStreamVolume(stream,
                     if(op==LocalControl.LOUDER)AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,AudioManager.FLAG_SHOW_UI)
                 val after=audio.getStreamVolume(stream)
-                val label="صوت الميديا $after من "+audio.getStreamMaxVolume(stream)
-                if(op!=LocalControl.VOLUME && after==before)failed("المستوى متغيّرش • "+label)
+                val label=tr("صوت الميديا $after من ", "Media volume $after of ")+audio.getStreamMaxVolume(stream)
+                if(op!=LocalControl.VOLUME && after==before)failed(tr("المستوى متغيّرش • ", "The level didn't change • ")+label)
                 else Reply(label,Mood.Speaking)
             }
             else -> {
                 val pkg="com.android.settings"
-                if(pkg in book().excluded)return failed("الإعدادات مستبعدة")
+                if(pkg in book().excluded)return failed(tr("الإعدادات مستبعدة", "Settings is excluded"))
                 val target=Intent(requireNotNull(op.panel)).setPackage(pkg)
                 val specific=target.resolveActivity(packageManager)!=null
                 val intent=if(specific)target else Intent(Settings.ACTION_SETTINGS).setPackage(pkg)
                 startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                Reply(if(specific)"طلبت فتح الإعداد المطلوب، راجعه بنفسك" else "طلبت فتح الإعدادات العامة، اختار القسم بنفسك",Mood.Wink)
+                Reply(if(specific)tr("طلبت فتح الإعداد المطلوب، راجعه بنفسك", "Asked to open that setting, check it yourself") else tr("طلبت فتح الإعدادات العامة، اختار القسم بنفسك", "Asked to open Settings, pick the section yourself"),Mood.Wink)
             }
         }
-    }catch(_:Exception){failed("مش قادرة أتأكد من النتيجة، راجعها على الموبايل")}
+    }catch(_:Exception){failed(tr("مش قادرة أتأكد من النتيجة، راجعها على الموبايل", "I can't confirm the result, check it on the phone"))}
 }

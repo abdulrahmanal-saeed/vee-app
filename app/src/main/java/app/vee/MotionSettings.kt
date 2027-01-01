@@ -43,14 +43,14 @@ fun Main.MotionSettings() {
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HorizontalDivider(color = vc.cardBorder, modifier = Modifier.padding(vertical = 4.dp))
-        Text("حركة Vee والنداء الصوتي", style = MaterialTheme.typography.titleSmall)
+        Text(tr("حركة Vee والنداء الصوتي", "Vee's motion and wake word"), style = MaterialTheme.typography.titleSmall)
         Text(
-            "بعد ١٥ ثانية تنعس وبعد ٤٥ ثانية تسيب طرف مضيء. ضغطة مطوّلة أو رمية للجنب تخبّيها فورًا.",
+            tr("بعد ١٥ ثانية تنعس وبعد ٤٥ ثانية تسيب طرف مضيء. ضغطة مطوّلة أو رمية للجنب تخبّيها فورًا.", "After 15 seconds she gets sleepy and after 45 she leaves a glowing edge. A long press or a flick to the side hides her at once."),
             style = MaterialTheme.typography.bodySmall,
             color = vc.muted
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Hey Vee / يا Vee", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Text(tr("Hey Vee / يا Vee", "Hey Vee"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             Switch(checked = on, onCheckedChange = { enabled ->
                 if (enabled && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
                     permission.launch(android.Manifest.permission.RECORD_AUDIO)
@@ -58,7 +58,7 @@ fun Main.MotionSettings() {
             })
         }
         Text(
-            "اللمسة على الكرة بتشغّل الميكروفون لأمر واحد. لو فعّلت النداء، الميكروفون هيفضل شغّال محليًا عشان يسمع «يا Vee».",
+            tr("اللمسة على الكرة بتشغّل الميكروفون لأمر واحد. لو فعّلت النداء، الميكروفون هيفضل شغّال محليًا عشان يسمع «يا Vee».", "A tap on the bubble opens the mic for one command. If you turn on the wake word, the mic keeps listening on the phone for Hey Vee."),
             style = MaterialTheme.typography.bodySmall,
             color = vc.muted
         )
@@ -67,17 +67,17 @@ fun Main.MotionSettings() {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton(onClick = { Bubble.running?.previewCharge() }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(6.dp), shape = CircleShape) {
-                Text("شحن", style = MaterialTheme.typography.labelMedium)
+                Text(tr("شحن", "Charge"), style = MaterialTheme.typography.labelMedium)
             }
             FilledTonalButton(onClick = { Bubble.running?.wake() }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(6.dp), shape = CircleShape) {
-                Text("نداء", style = MaterialTheme.typography.labelMedium)
+                Text(tr("نداء", "Call"), style = MaterialTheme.typography.labelMedium)
             }
             FilledTonalButton(onClick = { Bubble.running?.peek(true) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(6.dp), shape = CircleShape) {
-                Text("إطلالة", style = MaterialTheme.typography.labelMedium)
+                Text(tr("إطلالة", "Peek"), style = MaterialTheme.typography.labelMedium)
             }
         }
         TextButton(onClick = { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) {
-            Text("إدارة إذن التنبيهات المهمة")
+            Text(tr("إدارة إذن التنبيهات المهمة", "Manage important alerts permission"))
         }
     }
 }
@@ -99,7 +99,7 @@ fun Main.ConversationSettings(voice: Voice, floating: Boolean) {
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp)
     ) {
-        Text("المحادثة والصوت • " + ChatMode.entries.firstOrNull { it.name == mode }?.label.orEmpty())
+        Text(tr("المحادثة والصوت • ", "Conversation and voice • ") + ChatMode.entries.firstOrNull { it.name == mode }?.label?.let(::shown).orEmpty())
     }
 
     if (show) {
@@ -113,32 +113,32 @@ fun Main.ConversationSettings(voice: Voice, floating: Boolean) {
                     Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("المحادثة والصوت", style = MaterialTheme.typography.titleLarge, color = vc.text)
+                    Text(tr("المحادثة والصوت", "Conversation and voice"), style = MaterialTheme.typography.titleLarge, color = vc.text)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ChatMode.entries.forEach { m ->
                             FilterChip(
                                 selected = mode == m.name,
                                 onClick = { mode = m.name; prefs.edit().putString("chatMode", mode).apply() },
-                                label = { Text(m.label, style = MaterialTheme.typography.labelMedium) },
+                                label = { Text(shown(m.label), style = MaterialTheme.typography.labelMedium) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
                     }
                     Text(
                         when (mode) {
-                            "ONE" -> "تنجز طلب واحد وتختفي بعد الرد."
-                            "OPEN" -> "تفضل سامعاك لحد ما تقول خلاص يا Vee أو تضغط إغلاق."
-                            else -> "بعد الرد عندك ١٠ ثواني تكمّل كلامك."
+                            "ONE" -> tr("تنجز طلب واحد وتختفي بعد الرد.", "Does one request and goes away after replying.")
+                            "OPEN" -> tr("تفضل سامعاك لحد ما تقول خلاص يا Vee أو تضغط إغلاق.", "Keeps listening until you say that's it Vee or tap close.")
+                            else -> tr("بعد الرد عندك ١٠ ثواني تكمّل كلامك.", "After the reply you have 10 seconds to keep talking.")
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = vc.muted
                     )
-                    Text("لو طلبت توضيح، بعد ٣٠ ثانية من غير إجابة الطلب بيتلغي.", style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                    Text(tr("لو طلبت توضيح، بعد ٣٠ ثانية من غير إجابة الطلب بيتلغي.", "If I ask for details and get no answer in 30 seconds, the request is cancelled."), style = MaterialTheme.typography.bodySmall, color = vc.muted)
                     HorizontalDivider(color = vc.cardBorder)
-                    Text("سرعة الكلام • ${(rate * 100).toInt()}٪", style = MaterialTheme.typography.titleSmall)
+                    Text(tr("سرعة الكلام • ${(rate * 100).toInt()}٪", "Speech speed • ${(rate * 100).toInt()}%"), style = MaterialTheme.typography.titleSmall)
                     Slider(rate, { rate = it; prefs.edit().putFloat("speechRate", it).apply() }, valueRange = .7f..1.45f)
                     TextButton(onClick = { voices = !voices }) {
-                        Text("الصوت العربي • " + selected.orEmpty().ifEmpty { "تلقائي" })
+                        Text(tr("الصوت العربي • ", "Arabic voice • ") + selected.orEmpty().ifEmpty { tr("تلقائي", "Automatic") })
                     }
                     if (voices) {
                         (listOf("") + voice.options).forEach { option ->
@@ -146,24 +146,24 @@ fun Main.ConversationSettings(voice: Voice, floating: Boolean) {
                                 selected = option
                                 prefs.edit().putString("ttsName", option).apply()
                                 voices = false
-                            }) { Text(option.ifEmpty { "تلقائي" }) }
+                            }) { Text(option.ifEmpty { tr("تلقائي", "Automatic") }) }
                         }
                     }
                     FilledTonalButton(
                         onClick = { voice.say("أهلاً، أنا ڤي، سامعاك") },
                         shape = CircleShape,
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("جرّب الصوت") }
+                    ) { Text(tr("جرّب الصوت", "Try the voice")) }
                     if (floating) {
                         HorizontalDivider(color = vc.cardBorder)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("النداء وقت القفل", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                            Text(tr("النداء وقت القفل", "Wake word when locked"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                             Switch(checked = locked, onCheckedChange = {
                                 locked = it; prefs.edit().putBoolean("lockedWake", it).apply()
                             })
                         }
                         Text(
-                            "الميكروفون يشتغل محليًا والشاشة مقفولة (سؤال الساعة فقط). ممكن يزيد استهلاك البطارية.",
+                            tr("الميكروفون يشتغل محليًا والشاشة مقفولة (سؤال الساعة فقط). ممكن يزيد استهلاك البطارية.", "The mic listens on the phone while the screen is locked (time questions only). It can use more battery."),
                             style = MaterialTheme.typography.bodySmall,
                             color = vc.muted
                         )
@@ -173,11 +173,11 @@ fun Main.ConversationSettings(voice: Voice, floating: Boolean) {
                             onClick = { request.launch(role.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)) },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(if (role.isRoleHeld(RoleManager.ROLE_ASSISTANT)) "Vee مساعد الجهاز" else "اختيار مساعد الجهاز")
+                            Text(if (role.isRoleHeld(RoleManager.ROLE_ASSISTANT)) tr("Vee مساعد الجهاز", "Vee is the phone's assistant") else tr("اختيار مساعد الجهاز", "Choose the phone's assistant"))
                         }
                     }
                     Button(onClick = { show = false }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-                        Text("تم")
+                        Text(tr("تم", "Done"))
                     }
                 }
             }
