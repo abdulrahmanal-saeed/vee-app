@@ -22,7 +22,7 @@ object QuickChat{
             return Dictation(named.target,named.body,named.app)
         }
         if(current !in Messenger.entries.map{it.pkg})return null
-        val parts=Regex("""^(?:ابعتي|ابعت|ارسلي|ارسل|send) +(?:رسالة |رساله |message )?(?:الي |ل|to )?(.+?)(?:[:،] *| +(?:بالنص|قوليله|قوليلها|قوله|قولها|ان|saying|text) +)(.+)$""").matchEntire(clean)?:return null
+        val parts=Regex("""^(?:ابعتي|ابعت|ارسلي|ارسل|send) +(?:رسالة |رساله |message )?(?:الي |ل|to )?(.+?)(?:[:،] *| +(?:${Actions.cue}|ان) +)(.+)$""").matchEntire(clean)?:return null
         return Dictation(s.substring(parts.groups[1]!!.range).trim(),s.substring(parts.groups[2]!!.range),current!!)
     }
     fun thread(raw:String):String?{

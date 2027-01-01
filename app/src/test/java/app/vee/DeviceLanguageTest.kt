@@ -25,6 +25,29 @@ class DeviceLanguageTest {
         assertNull(DeviceLanguage.heardOpen("يفتح الكاميرا وبعدين افتح واتساب",::resolve))
         assertNull(DeviceLanguage.heardOpen("يفتح Chrame",::resolve))
     }
+    @Test fun egyptianSpacedMessageCue(){
+        for(cue in listOf("قول له","قولها","قولي ليها","قوليله","قول لها","قولي له","قولي لها")){
+            val line="جهزي رسالة لزيكو التجريبي على واتساب $cue أنا وصلت!"
+            val draft=Actions.parse(line)!!
+            assertEquals("زيكو التجريبي",draft.target)
+            assertEquals("أنا وصلت!",draft.body)
+            assertFalse(DirectChat.requested(line,draft))
+            assertEquals("أنا وصلت!",(parse("افتح الواتساب وابعت لأحمد $cue أنا وصلت!") as Decision.Prepare).spec.body)
+        }
+    }
+    @Test fun preserveLiteralMessage(){
+        val spec=Actions.parse("جهزي مسج ل زيكو على الواتس اب بالنص: قول له أنا وصلت")!!
+        assertEquals("زيكو",spec.target)
+        assertEquals("قول له أنا وصلت",spec.body)
+        assertEquals("قول لهم كده",Actions.parse("ابعت لزيكو على واتساب قول لهم كده")!!.body)
+    }
+    @Test fun exitOnlyForeground(){
+        assertEquals(DeviceLanguage.Exit.HOME,DeviceLanguage.exitRequest("اقفلي الكاميرا",camera.pkg,::resolve))
+        assertEquals(DeviceLanguage.Exit.WRONG_APP,DeviceLanguage.exitRequest("اقفل الكاميرا",chat.pkg,::resolve))
+        assertEquals(DeviceLanguage.Exit.WRONG_APP,DeviceLanguage.exitRequest("اقفلي الكاميرا",null,::resolve))
+        assertNull(DeviceLanguage.exitRequest("ابعت لزيكو قوله اقفلي الكاميرا",camera.pkg,::resolve))
+        assertEquals(DeviceLanguage.Exit.HOME,DeviceLanguage.exitRequest("ارجعي للهوم",null,::resolve))
+    }
     @Test fun shortSpeech(){
         assertEquals("افتحي واتساب",DeviceLanguage.fromSpeech("يا في، افتحي، واتساب."))
         assertEquals("",DeviceLanguage.fromSpeech("افتحي، افتحي، افتحي، واتساب"))

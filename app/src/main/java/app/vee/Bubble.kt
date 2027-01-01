@@ -159,7 +159,12 @@ class Bubble:Service(){
             else if(!getSystemService(KeyguardManager::class.java).isDeviceLocked){
                 wake()
                 val target=if(Handoff.current!=null) Main::class.java else TapVoice::class.java
-                startActivity(Intent(this,target).putExtra("dot",true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                // Only compare the package under this tap. Never read or persist its contents.
+                val source=if(target==TapVoice::class.java)runCatching {
+                    ChatAccess.current?.rootInActiveWindow?.packageName?.toString()
+                }.getOrNull() else null
+                startActivity(Intent(this,target).putExtra("dot",true).putExtra("underDot",source)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }
         view.setOnTouchListener { _,ev -> touch(ev) }

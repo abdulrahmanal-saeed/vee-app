@@ -8,7 +8,7 @@ object DeviceLanguage {
     private val join = Regex("""(?i)[،, ]+(?:(?:وبعدين|بعدين|وبعدها|بعدها|ثم|بعد كده|وبعد كده|and then|then|and)\s+|و\s*|(?=(?:[اإ]بعت[يى]?|[اأ]رسل[يى]?)\s+))(?=(?:افتح|إفتح|شغل|خش|وديني|ادخل|ابعت|إبعت|ابعتي|ارسل|أرسل|جهز|open|launch|send))""")
     private val findAndTell=Regex("""(?i)^(.+?)\s+(?:و?دور(?:ي)?(?:لي)?|و?ابحث(?:ي)?)\s+عل[ىي]\s+(.+?)\s+و(?:قول[يى]?\s+(?:ليها|ليه|لها|له)|قولها|قوله|قوليلها|قوليله)\s+(.+)$""")
     private val send = Regex("""(?i)^(?:[اإ]بعت[يى]?|[اأ]رسل[يى]?|جهز[يى]?|send)\s+(?:(?:رسال[هة]|مسج|مسيج|ميسج|message)\s+)?(?:لـ?\s*|[اإ]ل[ىي]\s+|to\s+)?(.+)$""")
-    private val separator = Regex("""(?i)(?:\s*[:،,]\s*|\s+(?:بالنص|قوليله|قوليلها|قوله|قولها|قول[يى]? +(?:ليها|ليه|له|لها)|saying|text)[:،, ]+|\s+(?=[إا]ن[يا]?\s))""")
+    private val separator = Regex("""(?i)(?:\s*[:،,]\s*|\s+(?:${Actions.cue})[:،, ]+|\s+(?=[إا]ن[يا]?\s))""")
     private val implicitBody = Regex("""\s+(?=(?:[أا]نا|[إا]نت|سلام|صباح|مساء|هتأخر|وصلت|تمام|فينك|عامل|ازيك|إزيك|معلش|متنساش|كلمني|تعالى|تعالي)(?:\s|$))""")
     private val explicitWhatsapp = Regex("""(?i)(?:^|\s)(?:ال)?(?:واتس\s*[اآأ]?ب?|whatsapp)(?:\s|[:،]|$)""")
 
@@ -19,6 +19,17 @@ object DeviceLanguage {
         if(Normalizer.isMultiStep(line) || join.containsMatchIn(line)) return null
         val hint=appName("افتح "+tail) ?: return null
         return (match(hint) as? AppMatch.Exact)?.app
+    }
+
+    enum class Exit { HOME, WRONG_APP }
+    fun exitRequest(line:String, foreground:String?, match:(String)->AppMatch):Exit? {
+        val text=Spoken.normalized(clean(line))
+        if(text in setOf("ارجعي للرئيسية","ارجع للرئيسيه","روحي للشاشه الرئيسيه","ارجعي للشاشة الرئيسية",
+            "ارجعي للهوم","روحي للهوم","اقفلي التطبيق","اقفل التطبيق","اخرجي من التطبيق","go home"))return Exit.HOME
+        val name=Regex("""^(?:اقفلي?|قفلي?|اخرجي? من|اطلعي? من|close) +(?:تطبيق +)?(.+)$""")
+            .matchEntire(text)?.groupValues?.get(1) ?: return null
+        val selected=match(name) as? AppMatch.Exact ?: return null
+        return if(selected.app.pkg==foreground) Exit.HOME else Exit.WRONG_APP
     }
 
     fun fromSpeech(raw:String):String {
@@ -60,7 +71,7 @@ object DeviceLanguage {
         if (name == null) {
             val explicit = Actions.parse(line)
             if (explicit!=null && explicit.op!=Operation.CHAT) return null
-            if (explicitWhatsapp.containsMatchIn(line) || explicit?.apology==true) return null
+            if (explicit?.app?.isNotBlank()==true || explicitWhatsapp.containsMatchIn(line) || explicit?.apology==true) return null
             return draft(line,recent.orEmpty())
         }
         if (name.isBlank() || name.equals("pdf",true) || name.equals("ملف pdf",true)) return null

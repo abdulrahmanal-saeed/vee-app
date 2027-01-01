@@ -22,9 +22,12 @@ data class Installed(val label:String,val pkg:String,val otherLabels:Set<String>
 }
 
 object Actions {
-    private val chat=Regex("""^(?:(?:ابعت[ي]?|ارسل[ي]?|اكتب[ي]?|جهز[ي]?|send)(?: (?:رساله|رسالة|message))? +)?(?:ل|الى |الي |to )?(.+?) +(?:علي |on |ع |في )?(واتس الشغل|واتساب بيزنس|واتس بيزنس|whatsapp business|الواتساب|واتساب|واتس|whatsapp)(?=$|[:، ])""")
-    private val direct=Regex("""^(?:(?:ابعتي|ابعت|ارسل|ارسلي|send) +)?(واتس الشغل|واتساب بيزنس|واتس بيزنس|whatsapp business|الواتساب|واتساب|واتس|whatsapp)(?: +(?:الي |ل|to )?)?""")
-    private val split=Regex("""(?: +(?:بالنص|قوليله|قوليلها|قوله|قولها|ان|saying|text)|[:،])[:، ]*""")
+    private const val whats="""(?:ال)?واتس(?: *اب)?(?: الشغل| بيزنس)?|whats *app(?: business)?"""
+    internal const val cue="""(?:بالنص|قول[يى]? *(?:ليها|ليه|لها|له)|قولها|قوله|saying|text)"""
+    private val chat=Regex("""^(?:(?:ابعت[ي]?|ارسل[ي]?|اكتب[ي]?|جهز[ي]?|send)(?: (?:رساله|رسالة|مسج|ميسج|message))? +)?(?:الى +|الي +|ل *|to +)?(.+?) +(?:علي |on |ع |في )?($whats)(?=$|[:،, ])""")
+    private val direct=Regex("""^(?:(?:ابعتي|ابعت|ارسل|ارسلي|send) +)?($whats)(?=$|[:،, ])(?: +(?:الي |ل *|to )?)?""")
+    private val split=Regex("""(?: +(?:$cue|ان)(?=[:،, ]|$)|[:،,])[:،, ]*""")
+    private val afterApp=Regex("""^[:،, ]*(?:$cue(?:[:،, ]+|$))?""")
     private val calendar=Regex("""^(?:(?:ضيفي|اضيفي|سجلي|اعملي|حددي|add|schedule) )?(?:ميعاد|موعد|حدث|اجتماع|calendar|event|meeting)(?: +|$)""")
     private val ride=Regex("""^(?:(?:احجزيلي|احجزلي|اطلبيلي|اطلبلي|احجزي|اطلبي|احجز|book|طلب) +)?(كريم|careem|اوبر|uber|اندرايف|ان درايف|indrive|ديدي|didi|توصيل|مشوار|ride)(?: +|$)""")
     private val mail=Regex("""^(?:(?:ابعت|ابعتي|اكتب|اكتبي|send) +)?(?:ايميل|بريد الكتروني|email|mail)(?: +(?:ل|to )?|$)""")
@@ -65,7 +68,7 @@ object Actions {
         val match=if(first==null)chat.find(s) else null
         if(match!=null && Regex("^(ابعت|ارسل|اكتب|جهز|send)").containsMatchIn(s)){
             val tail=raw.drop(match.value.length)
-            val skip=Regex("""^[:، ]*(?:(?:بالنص|قوليله|قوليلها|قوله|قولها|saying|text)[:، ]+)?""").find(key(tail))!!.value.length
+            val skip=afterApp.find(key(tail))!!.value.length
             val name=match.groups[1]!!.range
             return ActionSpec(Operation.CHAT,raw.substring(name),tail.drop(skip),messenger(match.groupValues[2]).pkg,alias=match.groupValues[2].takeIf{it=="واتس الشغل"}.orEmpty())
         }

@@ -257,6 +257,19 @@ class TapVoice:Activity() {
         if(line.isBlank() && raw.isNotBlank()){edit("","الصوت اتكرر، اكتب الطلب أو المس الكرة تاني");return}
         if(line.isEmpty()){edit(raw,"مسمعتش بوضوح، تقصد إيه؟");return}
         if(Spoken.stop(line)){DeviceIndex.session.clear();finish();return}
+        when(DeviceLanguage.exitRequest(line,intent.getStringExtra("underDot")){deviceMatch(it)}){
+            DeviceLanguage.Exit.HOME -> {
+                DeviceIndex.session.clear()
+                startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                finish()
+                return
+            }
+            DeviceLanguage.Exit.WRONG_APP -> {
+                edit(raw,"مش متأكدة إن ده التطبيق المفتوح. تقصد «ارجعي للهوم»؟")
+                return
+            }
+            null -> Unit
+        }
         val asName=if(line.length<=40 && line.split(" ").size<=3 && DeviceLanguage.appName(line)==null &&
             !Spoken.safeLocked(line) && !Regex("""^(ابعت|ابعتي|اتصل|سجل|ملاحظة|منبه) """).containsMatchIn(line))
             deviceMatch(line) as? AppMatch.Exact else null
