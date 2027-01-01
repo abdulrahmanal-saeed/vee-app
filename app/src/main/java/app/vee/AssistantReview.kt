@@ -17,10 +17,74 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 
+fun Activity.reviewSearchIdea(item:MemoryItem):Boolean {
+    if(!TaskClock.unlocked(this) || SkillClock.off(this).any { it==Domain.AUTO || it==Domain.VISION } ||
+        item !in book().searchIdeas(currentStyle().name,java.time.LocalDate.now().toEpochDay()))return false
+    val label=directory().firstOrNull { it.pkg==item.value }?.label ?: return false
+    val term=item.key.substringAfter('|')
+    val request=tr("دوري على $term في $label","find $term in $label")
+    if(ScreenFind.parse(request)!=ScreenFind(label,term) ||
+        (deviceMatch(label) as? AppMatch.Exact)?.app?.pkg!=item.value)return false
+    startActivity(Intent(this,AssistantReview::class.java).putExtra("command",request)
+        .putExtra("suggestedPkg",item.value).putExtra("suggestedScope",item.scope))
+    return true
+}
+
 fun Activity.assistantReview(command:String):Boolean {
+    if(TaskClock.unlocked(this))SearchPlan.shortLabel(command)?.let { label ->
+        val idea=book().searchIdeas(currentStyle().name,java.time.LocalDate.now().toEpochDay())
+            .singleOrNull { it.key.substringAfter('|')==label }
+        if(idea!=null && reviewSearchIdea(idea))return true
+    }
     if(!command.startsWith("خططي ") && ScreenFind.parse(command)==null)return false
     if(TaskClock.unlocked(this))startActivity(Intent(this,AssistantReview::class.java).putExtra("command",command))
     return true
+}
+
+object ScreenProposal {
+    // Accept only a single named app and a linear plan. Rebuild the action from user words.
+    fun checked(plan:StructuredPlan,text:String,hints:List<AppHint>):ScreenFind? {
+        if(plan.version!=PlanSchema.VERSION || plan.risk!=PlanRisk.SAFE || plan.steps.size !in 1..3 ||
+            PlanSchema.hasBlockedContent(text) || PlanSchema.hasSensitiveData(text))return null
+        val pkg=plan.steps.first().appHint
+        val app=hints.singleOrNull { it.pkg==pkg } ?: return null
+        val words=" "+Spoken.normalized(text)+" "
+        fun mentioned(s:String)=(" "+Spoken.normalized(s)+" ") in words
+        if(!mentioned(app.label) || PlanSchema.isBlockedPackage(pkg))return null
+        plan.steps.forEachIndexed { i,s ->
+            val deps=if(i==0)emptyList() else listOf(plan.steps[i-1].id)
+            if(s.appHint!=pkg || s.risk!=PlanRisk.SAFE || s.dependsOn!=deps)return null
+        }
+        val actions=plan.steps.drop(if(plan.steps.first().op==PlanOp.APP_OPEN)1 else 0)
+        if(actions.isEmpty() || actions.size>2)return null
+        val tab=actions.first().takeIf { it.op==PlanOp.UI_TAP_NAV }
+        fun exact(s:PlanStep,key:String):String? {
+            if(s.params.keys!=setOf(key))return null
+            val value=s.params[key] as? String ?: return null
+            return value.takeIf { it.length in 2..60 && Spoken.normalized(it).length>=2 &&
+                mentioned(it) && !UiLookup.hasSensitiveOrBidi(it) && !PlanSchema.hasBlockedContent(it) }
+        }
+        val label=if(tab==null)"" else exact(tab,"label")?.takeIf { TabNavigation.key(it)!=null } ?: return null
+        if(actions.size==2 && tab==null)return null
+        return when(actions.last().op){
+            PlanOp.UI_TAP_NAV -> if(actions.size==1)ScreenFind(app.label,label,true) else null
+            PlanOp.UI_SEARCH -> {
+                val term=exact(actions.last(),"query") ?: return null
+                if(tab==null)ScreenFind(app.label,term) else ScreenFind(app.label,label,true,followUp=term)
+            }
+            PlanOp.UI_SCROLL -> {
+                val p=actions.last().params
+                if(p.keys!=setOf("direction"))return null
+                val up=listOf("up","لفوق","اطلعي").any(::mentioned)
+                val down=listOf("down","لتحت","انزلي").any(::mentioned)
+                if(up==down)return null
+                val dir=if(up)"up" else "down"
+                if(p["direction"]!=dir)return null
+                ScreenFind(app.label,label,tab!=null,dir)
+            }
+            else -> null
+        }
+    }
 }
 
 object LaunchReview {
@@ -39,6 +103,15 @@ object LaunchReview {
 class AssistantReview:ComponentActivity(){
     private var active by mutableStateOf(false)
     private var searching=false
+    private var suggestedPkg:String?=null
+    private var suggestedScope:String?=null
+    private fun ideaValid(pkg:String,term:String):Boolean {
+        if(suggestedPkg==null)return true
+        return suggestedPkg==pkg && suggestedScope==currentStyle().name && Domain.AUTO !in SkillClock.off(this) &&
+            book().searchIdeas(currentStyle().name,java.time.LocalDate.now().toEpochDay()).any {
+                it.value==pkg && it.key.substringAfter('|')==term
+            }
+    }
     private var outcome by mutableStateOf("")
     override fun onResume(){
         super.onResume()
@@ -54,6 +127,8 @@ class AssistantReview:ComponentActivity(){
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val command=intent.getStringExtra("command") ?: run { finish();return }
+        suggestedPkg=intent.getStringExtra("suggestedPkg")
+        suggestedScope=intent.getStringExtra("suggestedScope")
         setIntent(Intent())
         setContent { VeeTheme(accentColor=accent,themeMode=themeMode){ if(active) Panel(command) } }
     }
@@ -64,21 +139,31 @@ class AssistantReview:ComponentActivity(){
         var message by remember { mutableStateOf("") }
         var busy by remember { mutableStateOf(false) }
         var plan by remember { mutableStateOf<StructuredPlan?>(null) }
-        val find=remember { ScreenFind.parse(command) }
+        var proposal by remember { mutableStateOf<ScreenFind?>(null) }
+        var proposedPkg by remember { mutableStateOf<String?>(null) }
+        val find=proposal ?: remember { ScreenFind.parse(command) }
         val until=remember(plan){ SystemClock.elapsedRealtime()+30000 }
         LaunchedEffect(until){ delay((until-SystemClock.elapsedRealtime()).coerceAtLeast(0));finish() }
         fun ready()=active && !isFinishing && TaskClock.unlocked(this) && !PlanRunner.isActive() &&
             SystemClock.elapsedRealtime()<until && Handoff.current==null && ChatAccess.current?.busy()==false
         Column(Modifier.fillMaxSize().background(vc.backgroundBrush).safeDrawingPadding()
             .verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-            Text(if(find==null)tr("مراجعة خطة فتح التطبيقات", "Review the app opening plan") else if(find.navigate && find.direction.isNotEmpty())tr("اختيار تبويب وتمرير","Select a tab and scroll") else if(find.direction.isNotEmpty())tr("تمرير مرة واحدة","Scroll once") else if(find.navigate)tr("اختيار تبويب", "Pick a tab") else tr("بحث محلي على الشاشة", "On-screen search on the phone"),style=MaterialTheme.typography.headlineSmall,color=vc.text)
+            Text(if(find==null)tr("مراجعة خطة التطبيقات", "Review app plan") else if(find.navigate && find.direction.isNotEmpty())tr("اختيار تبويب وتمرير","Select a tab and scroll") else if(find.direction.isNotEmpty())tr("تمرير مرة واحدة","Scroll once") else if(find.navigate)tr("اختيار تبويب", "Pick a tab") else tr("بحث محلي على الشاشة", "On-screen search on the phone"),style=MaterialTheme.typography.headlineSmall,color=vc.text)
             Text(command,color=vc.text)
+            if(proposal!=null && find!=null){
+                if(!find.navigate && find.direction.isEmpty())Text(tr("بحث عن ","Find ")+find.term,color=vc.text)
+                if(!find.navigate && find.direction.isNotEmpty())Text(if(find.direction=="up")tr("لفوق","Up") else tr("لتحت","Down"),color=vc.text)
+            }
             if(find!=null){
                 val target=remember { (deviceMatch(find.app) as? AppMatch.Exact)?.app }
-                if(target==null) Text(tr("راجع اسم التطبيق والاستثناءات", "Check the app name and exclusions"),color=vc.text)
+                if(suggestedPkg!=null)Text(tr("اقترحت التطبيق ده عشان البحث نجح فيه في ٣ أيام مختلفة على الأقل.","Suggested after successful searches on at least three different days."),color=vc.muted)
+                val other=remember { find.alternative.takeIf { it.isNotBlank() }?.let { (deviceMatch(it) as? AppMatch.Exact)?.app } }
+                if(target==null || (proposedPkg!=null && target.pkg!=proposedPkg) || (find.alternative.isNotEmpty() && (other==null || other.pkg==target.pkg))) Text(tr("راجع اسم التطبيق والاستثناءات", "Check the app name and exclusions"),color=vc.text)
                 else {
                     Text(if(!find.navigate && find.direction.isNotEmpty())target.label+tr(" • هحرّك قائمة واحدة بس، من غير ضغط على أي عنصر"," • I'll scroll one list once without tapping an item")
                         else if(find.navigate)tr("هفتح ", "I'll open ")+target.label+tr(" وأختار تبويب ", " and pick the tab ")+find.term+tr(" مرة واحدة لو لقيته بوضوح. هراجع الاختيار محليًا خلال ١٢ ثانية.", " once if I find it clearly. I'll check the choice on the phone within 12 seconds.") else tr("هفتح ", "I'll open ")+target.label+tr(" وأدوّر على النص الظاهر محليًا لمدة ١٢ ثانية، بحد أقصى تمريرتين. مش هضغط على أي نتيجة.", " and look for the visible text on the phone for 12 seconds, at most two scrolls. I won't tap any result."),color=vc.text)
+                    if(other!=null)Text(tr("لو ملقتش المطلوب في الجزء المقروء هجرّب ", "If there is no visible match, I’ll try ")+other.label+
+                        tr(" بنفس البحث. المهلة ١٢ ثانية للاتنين، وتمريرتين بالكتير لكل تطبيق."," with the same search. 12 seconds total, at most two scrolls per app."),color=vc.muted)
                     if(find.navigate && find.direction.isNotEmpty())Text(
                         if(find.direction=="down")tr("بعد التأكد هنزل لتحت مرة واحدة.","After verification, I’ll scroll down once.")
                         else tr("بعد التأكد هطلع لفوق مرة واحدة.","After verification, I’ll scroll up once."),color=vc.muted)
@@ -86,7 +171,9 @@ class AssistantReview:ComponentActivity(){
                         tr("بعد التأكد هدور على «"+find.followUp+"» محليًا بتمريرتين بالكتير من غير الضغط على النتائج.",
                             "After verification, I’ll look for “"+find.followUp+"” locally with up to two scrolls and no result taps."),color=vc.muted)
                     Button(onClick={
-                        if(ready() && (deviceMatch(find.app) as? AppMatch.Exact)?.app?.pkg==target.pkg && ScreenVisit.begin(this@AssistantReview,target.pkg,find.term,find.navigate,find.direction,find.followUp))searching=true
+                        if(ready() && ideaValid(target.pkg,find.term) && (deviceMatch(find.app) as? AppMatch.Exact)?.app?.pkg==target.pkg &&
+                            (other==null || (deviceMatch(find.alternative) as? AppMatch.Exact)?.app?.pkg==other.pkg) &&
+                            ScreenVisit.begin(this@AssistantReview,target.pkg,find.term,find.navigate,find.direction,find.followUp,other?.pkg))searching=true
                         else message=tr("اتأكد من تفعيل تسهيل الاستخدام والرؤية وإن مفيش طلب تاني شغّال", "Check that accessibility and vision are on and no other request is running")
                     }){Text(if(find.navigate && find.direction.isNotEmpty())tr("اختاري ومرّري مرة","Select and scroll once") else if(find.direction.isNotEmpty())tr("مرّري مرة واحدة","Scroll once") else if(find.navigate)tr("اختاري التبويب مرة واحدة", "Pick the tab once") else tr("السماح بالبحث مرة واحدة", "Allow the search once"))}
                     if(outcome.isNotBlank())Text(outcome,color=vc.text)
@@ -113,7 +200,11 @@ class AssistantReview:ComponentActivity(){
                             if(!ready())return@launch
                             busy=false
                             plan=result.plan?.let { LaunchReview.checked(it,hints.map{a->a.pkg}.toSet()) }
-                            message=if(plan!=null)"" else if(result.plan==null) result.message else tr("الخطة فيها عمليات غير مدعومة هنا. مفيش خطوة اتنفّذت.", "The plan has actions not supported here. No step ran.")
+                            if(plan==null && result.plan!=null){
+                                proposal=ScreenProposal.checked(result.plan,text,hints)
+                                if(proposal!=null)proposedPkg=result.plan.steps.first().appHint
+                            }
+                            message=if(plan!=null || proposal!=null)"" else if(result.plan==null) result.message else tr("الخطة فيها عمليات غير مدعومة هنا. مفيش خطوة اتنفّذت.", "The plan has actions not supported here. No step ran.")
                         }
                     }){Text(if(busy)tr("بجهّز الخطة…", "Preparing the plan…") else tr("موافقة على التحليل مرة واحدة", "Approve the analysis once"))}
                 }else{

@@ -39,7 +39,7 @@ data class Tone(val greeting:Greeting,val formal:Boolean,val brief:Boolean,val h
         }
     }
 }
-enum class MemoryType(val title:String){ TAB("تبويب متكرر"), SEQUENCE("تطبيقين بالترتيب"), ALIAS("اسم بديل"),CHOICE("اختيار تطبيق"),ROUTINE("عادة فتح"),TONE("أسلوب كتابة") }
+enum class MemoryType(val title:String){ SEARCH("بحث مؤكد"), TAB("تبويب متكرر"), SEQUENCE("تطبيقين بالترتيب"), ALIAS("اسم بديل"),CHOICE("اختيار تطبيق"),ROUTINE("عادة فتح"),TONE("أسلوب كتابة") }
 enum class Origin(val title:String){ VERIFIED("تعلّم بعد فتح ناجح"), USER("تعليم مباشر"),PICK("اختيارك في المراجعة"),CHANGE("تصحيحك"),OPEN("فتح من Vee"),SAMPLE("مثال اخترته") }
 data class MemoryItem(val type:MemoryType,val key:String,val scope:String,val value:String,val origin:Origin,
                       val count:Int=1,val lastDay:Long=0,val previousPkg:String=""){
@@ -70,7 +70,7 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
         if(!enabled || (m.type!=MemoryType.TONE && !canLearn(m.value)))return this
         val rest=items.filterNot{it.sameSlot(m)}
         val merged=listOf(m)+rest
-        val habits=setOf(MemoryType.ROUTINE,MemoryType.SEQUENCE,MemoryType.TAB)
+        val habits=setOf(MemoryType.SEARCH,MemoryType.ROUTINE,MemoryType.SEQUENCE,MemoryType.TAB)
         return copy(items=merged.filter{it.type !in habits}+merged.filter{it.type in habits}.take(80))
     }
     fun forget(m:MemoryItem)=copy(items=items.filterNot{it.sameSlot(m)})
@@ -123,6 +123,22 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
         if(old!=null && old.lastDay>=day)return this
         return put(row.copy(count=(old?.count ?: 0)+1))
     }
+    fun verifiedSearch(pkg:String,term:String,scope:String,day:Long,matches:Int):MemoryBook {
+        if(matches!=1 || !canLearn(pkg) || PlanSchema.isBlockedPackage(pkg))return this
+        val label=TabNavigation.key(term) ?: return this
+        val slot=MemoryItem(MemoryType.SEARCH,"$pkg|$label",scope,pkg,Origin.VERIFIED,lastDay=day)
+        val old=items.find(slot::sameSlot)
+        if(old!=null && day<=old.lastDay)return this
+        return put(slot.copy(count=(old?.count ?: 0)+1))
+    }
+
+    fun searchIdeas(scope:String,today:Long)=items.filter {
+        val label=it.key.substringAfter('|')
+        it.type==MemoryType.SEARCH && it.scope==scope && it.origin==Origin.VERIFIED && it.count>=3 &&
+            it.lastDay in (today-14)..today && canLearn(it.value) && !PlanSchema.isBlockedPackage(it.value) &&
+            it.key=="${it.value}|$label" && TabNavigation.key(label)==label
+    }.groupBy { it.key.substringAfter('|') }.values.mapNotNull { it.singleOrNull() }
+
     fun verifiedTab(pkg:String,term:String,scope:String,day:Long,direction:String=""):MemoryBook {
         if(direction !in setOf("","up","down"))return this
         val label=TabNavigation.key(term) ?: return this

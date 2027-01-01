@@ -4,6 +4,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AssistantReviewTest {
+    private val app=AppHint("Reader","com.example.reader")
+    private val open=PlanStep("one",PlanOp.APP_OPEN,app.pkg)
+    private val nav=PlanStep("two",PlanOp.UI_TAP_NAV,app.pkg,dependsOn=listOf("one"),params=mapOf("label" to "Books"))
+    private fun checkProposal(text:String,vararg steps:PlanStep)=ScreenProposal.checked(
+        StructuredPlan(PlanSchema.VERSION,"id","",PlanRisk.SAFE,true,steps.toList()),text,listOf(app))
+    @Test fun compileOnlySupportedLocalSteps(){
+        val q=PlanStep("three",PlanOp.UI_SEARCH,app.pkg,dependsOn=listOf("two"),params=mapOf("query" to "Fantasy"))
+        val text="في Reader اختاري Books وشوفي Fantasy"
+        assertEquals(ScreenFind("Reader","Books",true,followUp="Fantasy"),checkProposal(text,open,nav,q))
+        assertEquals(ScreenFind("Reader","Fantasy"),checkProposal(text,q.copy(dependsOn=emptyList())))
+        assertNull(checkProposal(text,open,nav,q.copy(params=mapOf("query" to "Hidden"))))
+        assertNull(checkProposal(text,open,nav,q.copy(dependsOn=emptyList())))
+        assertNull(checkProposal(text,open,nav,q.copy(appHint="other")))
+        assertNull(checkProposal(text,open,nav,q.copy(params=q.params+("action" to "play_first"))))
+        assertNull(checkProposal(text,open,nav,q.copy(op=PlanOp.UI_TAP_SUBMIT)))
+    }
+    @Test fun rejectInventedDirection(){
+        val s=PlanStep("three",PlanOp.UI_SCROLL,app.pkg,dependsOn=listOf("two"),params=mapOf("direction" to "down"))
+        assertEquals(ScreenFind("Reader","Books",true,"down"),checkProposal("Reader Books انزلي لتحت",open,nav,s))
+        assertNull(checkProposal("Reader Books لفوق",open,nav,s))
+        assertNull(checkProposal("Reader Books",open,nav,s))
+    }
     @Test fun searchAcrossLanguages(){
         assertEquals(ScreenFind("Clock","Search"),ScreenFind.parse("open Clock and find Search"))
         assertEquals(1,ScreenFind.find("app","بحث",listOf(RawUiNode(pkg="app",desc="Search settings"))))

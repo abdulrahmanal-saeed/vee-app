@@ -7,7 +7,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 
 /** Search visible labels, never type into a field or click an inferred target. */
-data class ScreenFind(val app:String,val term:String,val navigate:Boolean=false,val direction:String="",val followUp:String="") {
+data class ScreenFind(val app:String,val term:String,val navigate:Boolean=false,val direction:String="",val followUp:String="",val alternative:String="") {
     companion object {
         private val command=Regex("""^افتحي? (.{1,44}?) و(?:دوري|دور|ابحثي|ابحث) (?:على|علي|عن) (.{2,60})$""")
         private val english=Regex("""^open (.{1,44}?) and find (.{2,60})$""",RegexOption.IGNORE_CASE)
@@ -17,6 +17,7 @@ data class ScreenFind(val app:String,val term:String,val navigate:Boolean=false,
         private val follow=Regex("""^(.{1,108}?) (?:وبعدين دوري على|ودوري على|وابحثي عن|then find|and find) (.{2,60})$""",RegexOption.IGNORE_CASE)
         fun parse(input:String):ScreenFind? {
             val line=Spoken.commandText(input).trim()
+            SearchPlan.parse(line)?.let { return it }
             tabScroll.matchEntire(line)?.let {
                 val (base,ar,en)=it.destructured
                 if(!tab.matches(base) || tabScroll.matches(base) || follow.matches(base))return null
@@ -66,7 +67,7 @@ data class ScreenFind(val app:String,val term:String,val navigate:Boolean=false,
             val key=Spoken.normalized(term)
             if(key.length<2)return 0
             val terms=listOf(setOf("بحث","search"),setOf("البطارية","بطارية","battery"),setOf("الإعدادات","إعدادات","settings"))
-                .map { group-> group.map(Spoken::normalized) }.firstOrNull { key in it } ?: listOf(key)
+                .map { group-> group.map(Spoken::normalized) }.firstOrNull { key in it } ?: TabNavigation.equivalents(term).ifEmpty { listOf(key) }
             return nodes.count { n -> n.pkg==pkg && n.visible && !n.password && !n.editable &&
                 listOf(n.text,n.desc).any { it.isNotBlank() && !UiLookup.hasSensitiveOrBidi(it) &&
                     terms.any { label -> (" "+Spoken.normalized(it)+" ").contains(" $label ") } } }
@@ -79,7 +80,10 @@ object ScreenVisit {
     private var outcome:String?=null
     fun takeResult():String?=outcome.also { outcome=null }
     private val handler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
-    private class Visit(val pkg:String,val term:String,val until:Long,val navigate:Boolean,val scope:String,val direction:String,val followUp:String){
+    private class Visit(var pkg:String,val term:String,val until:Long,val navigate:Boolean,val scope:String,val direction:String,val followUp:String,var alternative:String?){
+        var switched=false
+        var searchDirection=""
+        var lastPage:Int?=null
         var tabConfirmed=false
         var window:Int?=null
         var scrollStarted=-1L
@@ -90,17 +94,20 @@ object ScreenVisit {
         var rescanned=false
         var scheduled=false
         var pages=0
-        var lastPage=""
-        var lastScroll=0L
+
     }
     fun cancel(){session=null;handler.removeCallbacksAndMessages(null)}
-    fun begin(c:Activity,pkg:String,term:String,navigate:Boolean=false,direction:String="",followUp:String=""):Boolean {
+    fun begin(c:Activity,pkg:String,term:String,navigate:Boolean=false,direction:String="",followUp:String="",alternative:String?=null):Boolean {
+        if(alternative!=null && (alternative==pkg || navigate || direction.isNotEmpty() || followUp.isNotEmpty() ||
+            alternative in c.book().excluded || PlanSchema.isBlockedPackage(alternative) ||
+            c.packageManager.getLaunchIntentForPackage(alternative)?.component?.packageName!=alternative))return false
         if(!TaskClock.unlocked(c) || ChatAccess.current==null || PlanRunner.isActive() ||
             Domain.VISION in SkillClock.off(c) || pkg in c.book().excluded || PlanSchema.isBlockedPackage(pkg))return false
         val intent=c.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        if(intent.component?.packageName!=pkg)return false
         cancel()
         outcome=null
-        val visit=Visit(pkg,term,SystemClock.elapsedRealtime()+12_000,navigate,c.currentStyle().name,direction,followUp)
+        val visit=Visit(pkg,term,SystemClock.elapsedRealtime()+12_000,navigate,c.currentStyle().name,direction,followUp,alternative)
         session=visit
         handler.postDelayed({if(session===visit)cancel()},12_000)
         return runCatching {c.startActivity(intent);true}.getOrElse {cancel();false}
@@ -133,6 +140,7 @@ object ScreenVisit {
             if(root.packageName?.toString()!=v.pkg || root.windowId!=v.window)return@Runnable cancel()
             val tree=UiDriver.collectTree(root,v.pkg)
             val rows=tree.rawNodes.filter { it.pkg==v.pkg && it.visible && !it.password }
+            if(tree.hasPassword)return@Runnable cancel()
             if(v.tabConfirmed && TabNavigation.target(v.pkg,v.term,rows)?.selected!=true){
                 cancel()
                 outcome=tr("التبويب اتغيّر، وقفت باقي الخطوات","The tab changed. Remaining steps stopped.")
@@ -148,6 +156,7 @@ object ScreenVisit {
                 }
                 if(target!=null && !target.selected && !v.attempted){
                     val fresh=UiDriver.collectTree(c.rootInActiveWindow,v.pkg)
+                    if(fresh.hasPassword)return@Runnable cancel()
                     val checked=TabNavigation.target(v.pkg,v.term,fresh.rawNodes)
                     val node=checked?.takeIf { it==target }?.let { fresh.nodeMap[it.nodeId] }
                     if(node!=null && node.refresh() && node.windowId==v.window && node.packageName==v.pkg &&
@@ -209,24 +218,58 @@ object ScreenVisit {
                 Toast.makeText(c,outcome,Toast.LENGTH_LONG).show()
                 return@Runnable
             }
-            val count=ScreenFind.find(v.pkg,v.followUp.ifBlank { v.term },rows)
-            val page=rows.map { it.text to it.desc }.hashCode().toString()
-            if(count==0 && v.pages<2 && page!=v.lastPage && now-v.lastScroll>=400){
-                val list=ScreenFind.listFor(v.pkg,rows,"down")
-                if(list!=null && UiDriver.scroll(tree.nodeMap[list.nodeId],"down")){
-                    v.pages++
-                    v.lastPage=page
-                    v.lastScroll=now
-                    scheduleRescan()
-                    return@Runnable
+            val next=SearchPlan.decide(v.pkg,v.followUp.ifBlank { v.term },rows,v.pages,v.lastPage,
+                v.searchDirection,v.alternative!=null)
+            val prefix=when {
+                v.switched -> tr("جرّبت التطبيق التاني • ","Tried the second app • ")
+                v.tabConfirmed -> tr("اتأكدت من التبويب • ","Tab confirmed • ")
+                else -> ""
+            }
+            val result=when(next){
+                is SearchPlan.Next.Scroll -> {
+                    val node=tree.nodeMap[next.list.nodeId]
+                    if(node!=null && node.refresh() && node.isVisibleToUser && node.isScrollable &&
+                        node.packageName==v.pkg && node.windowId==v.window && !node.isPassword && !node.isEditable &&
+                        node.isEnabled && SystemClock.elapsedRealtime()<v.until && TaskClock.unlocked(c) &&
+                        UiDriver.scroll(node,next.direction)){
+                        v.pages++
+                        v.lastPage=SearchPlan.signature(rows)
+                        v.searchDirection=next.direction
+                        scheduleRescan()
+                        return@Runnable
+                    }
+                    tr("مقدرتش أتأكد من التمرير، وقفت","Could not verify scrolling. Stopped.")
                 }
+                SearchPlan.Next.Alternative -> {
+                    val pkg=v.alternative ?: return@Runnable cancel()
+                    val intent=c.packageManager.getLaunchIntentForPackage(pkg)
+                    if(intent?.component?.packageName==pkg && pkg !in c.book().excluded &&
+                        !PlanSchema.isBlockedPackage(pkg) && TaskClock.unlocked(c) &&
+                        SystemClock.elapsedRealtime()<v.until && c.rootInActiveWindow?.windowId==v.window){
+                        v.alternative=null
+                        v.pkg=pkg
+                        v.switched=true
+                        v.window=null
+                        v.pages=0
+                        v.lastPage=null
+                        v.searchDirection=""
+                        if(runCatching { c.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess)
+                            return@Runnable
+                    }
+                    tr("مقدرتش أفتح التطبيق التاني","Could not open the second app")
+                }
+                SearchPlan.Next.Miss -> tr("ملقتش المطلوب في الجزء اللي قدرت أقراه","No match in the area I could read")
+                SearchPlan.Next.Unclear -> tr("الشاشة أو حركة القائمة مش واضحة، وقفت","Screen or movement unclear. Stopped.")
+                is SearchPlan.Next.Found -> if(next.count==1)tr("لقيت المطلوب على الشاشة","Found a match on screen")
+                    else tr("فيه أكتر من نتيجة على الشاشة","Multiple matches on screen")
             }
             cancel()
-            outcome=(if(v.tabConfirmed)tr("اتأكدت من التبويب • ","Tab confirmed • ") else "")+when(count){
-                0 -> tr("ملقتش المطلوب في الجزء اللي قدرت أقراه","No match in the area I could read")
-                1 -> tr("لقيت المطلوب على الشاشة","Found a match on screen")
-                else -> tr("فيه أكتر من نتيجة على الشاشة","Multiple matches on screen")
+            if(next is SearchPlan.Next.Found && next.count==1 && !v.navigate && TaskClock.unlocked(c) &&
+                v.scope==c.currentStyle().name && Domain.VISION !in SkillClock.off(c) && TabNavigation.key(v.term)!=null){
+                val day=java.time.LocalDate.now().toEpochDay()
+                c.changeBook { it.verifiedSearch(v.pkg,v.term,v.scope,day,next.count) }
             }
+            outcome=prefix+result
             val review=c.getSystemService(android.app.ActivityManager::class.java).appTasks.singleOrNull {
                 it.taskInfo.topActivity?.className==AssistantReview::class.java.name
             }

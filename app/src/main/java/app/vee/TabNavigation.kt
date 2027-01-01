@@ -20,6 +20,10 @@ object TabNavigation {
         names.map { Spoken.normalized(it) to names.first() }
     }.toMap()
     fun key(label:String)=if(label.length in 2..40)keys[Spoken.normalized(label)] else null
+    fun equivalents(term:String):List<String> {
+        val canonical=key(term) ?: return emptyList()
+        return keys.filterValues { it==canonical }.keys.toList()
+    }
     private fun label(n:RawUiNode):String? {
         if(n.editable || n.password || !n.enabled || !n.visible || n.toggle || n.scrollable)return null
         val names=listOf(n.text,n.desc).filter { it.isNotBlank() }

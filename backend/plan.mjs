@@ -86,6 +86,8 @@ export const PLAN_SYSTEM = [
   'BLOCKED (never emit): protected/vault/password/authenticator/banking/wallet/payment apps, delete account/files, install/uninstall apps, system permissions or lock changes, and any password/otp/cvv/card fields.',
   'Privacy: NEVER include phone numbers, emails, secrets, tokens, or OTPs. Contact resolution happens locally on the phone, so use only the contact alias/name in params.contact_alias.',
   'For open_deeplink, params.url (or params.uri) MUST use https://, http://, geo:, market://, whatsapp://, netflix://, spotify://, or youtube://.',
+  'For a visible label lookup in one named app use app_open then ui_search with only params.query copied verbatim from the request. Never type into a field for this lookup.',
+  'For explicit tab navigation use ui_tap_nav with only params.label copied verbatim. For explicit vertical scrolling use ui_scroll with only params.direction up or down. Chain dependencies linearly in the same app.',
   'Few-shot example:',
   'Command: افتحي الواتساب وابعتي لأحمد أنا وصلت وبعدين افتحي نتفلكس ودوري على Dark',
   'Output:',

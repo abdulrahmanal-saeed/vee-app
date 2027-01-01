@@ -122,6 +122,7 @@ fun Main.MemoryPanel() {
                         val name = when (m.type) {
                             MemoryType.ALIAS -> "${m.key} ← ${label(m.value)}"
                             MemoryType.CHOICE -> "${shown(Operation.valueOf(m.key).title)} ← ${label(m.value)}"
+                            MemoryType.SEARCH -> tr("بحث عن ","Search for ")+m.key.substringAfter('|')+" • "+label(m.value)+" • "+m.count+tr(" أيام"," days")
                             MemoryType.TAB -> label(m.value)+" • "+m.tabDescription()+" • "+m.count+tr(" أيام", " days")
                             MemoryType.SEQUENCE -> tr("${label(m.firstApp)} ثم ${label(m.value)} • ${m.count} أيام", "${label(m.firstApp)} then ${label(m.value)} • ${m.count} days")
                             MemoryType.ROUTINE -> tr("${label(m.value)} • ${m.count} أيام", "${label(m.value)} • ${m.count} days")
@@ -143,7 +144,7 @@ fun Main.MemoryPanel() {
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (m.type !in setOf(MemoryType.ROUTINE,MemoryType.SEQUENCE,MemoryType.TAB)) {
+                                if (m.type !in setOf(MemoryType.ROUTINE,MemoryType.SEQUENCE,MemoryType.TAB,MemoryType.SEARCH)) {
                                     TextButton(enabled = state.enabled, onClick = {
                                         reset(); editing = m
                                         if (m.type == MemoryType.TONE) { audience = Audience.valueOf(m.key); section = 2 }

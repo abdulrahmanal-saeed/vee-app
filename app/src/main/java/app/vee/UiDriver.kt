@@ -217,7 +217,8 @@ object UiDriver {
         val rawNodes: List<RawUiNode>,
         val nodeMap: Map<String, AccessibilityNodeInfo>,
         val composerText: String,
-        val headerText: String
+        val headerText: String,
+        val hasPassword:Boolean=false
     )
 
     fun collectTree(root: AccessibilityNodeInfo?, targetPkg: String, limit:Int=160): CollectedTree {
@@ -232,6 +233,7 @@ object UiDriver {
         val nodeMap = linkedMapOf<String, AccessibilityNodeInfo>()
         var composerText = ""
         var headerText = ""
+        var hasPassword=false
         var idx = 1
 
         var group = 0
@@ -240,6 +242,7 @@ object UiDriver {
             val pkg = node.packageName?.toString().orEmpty()
             val visible = runCatching { node.isVisibleToUser }.getOrDefault(false)
             val password = runCatching { node.isPassword }.getOrDefault(false)
+            if(visible && password){hasPassword=true;return}
             var ownId=""
             if (visible && !password && (pkg.isEmpty() || pkg == targetPkg)) {
                 val id = "n${idx++}"
@@ -300,7 +303,7 @@ object UiDriver {
             }
         }
         walk(root, 0)
-        return CollectedTree(rawNodes, nodeMap, composerText, headerText)
+        return CollectedTree(rawNodes, nodeMap, composerText, headerText, hasPassword)
     }
 
     fun tap(node: AccessibilityNodeInfo?): Boolean {

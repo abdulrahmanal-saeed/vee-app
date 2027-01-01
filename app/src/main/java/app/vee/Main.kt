@@ -249,6 +249,7 @@ class Main : ComponentActivity() {
                 }){Text(tr("محلي فقط","On the phone only"))} }
             )
         }
+        var memoryTick by remember { mutableIntStateOf(0) }
         var logTick by remember { mutableIntStateOf(0) }
 
         val lifecycle = this@Main.lifecycle
@@ -265,6 +266,7 @@ class Main : ComponentActivity() {
                     "directSend" -> directSend = shared.getBoolean("directSend", false)
                     "displayName" -> name = shared.getString("displayName", "Vee") ?: "Vee"
                     "activity" -> logTick++
+                    "veeMemory1" -> memoryTick++
                 }
             }
             prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -503,6 +505,10 @@ class Main : ComponentActivity() {
         }
         val latestAudit = remember(logTick, page) { activityLog().firstOrNull()?.let { parseAuditEntry(it) } }
         val installedLabels = installedApps(this@Main).associate { it.pkg to it.label }
+        val searchIdea=remember(resumeTick,style,memoryTick,installedLabels,page) {
+            if(!TaskClock.unlocked(this@Main) || SkillClock.off(this@Main).any { it==Domain.AUTO || it==Domain.VISION })null
+            else book().searchIdeas(style.name,java.time.LocalDate.now().toEpochDay()).firstOrNull { it.value in installedLabels }
+        }
         val cloudOn = Cloud.publicVoice(this@Main)
         val planRunning = PlanRunner.isActive()
         val owner = prefs.getString("ownerName", null)?.takeIf { it.isNotBlank() } ?: tr("بيبو", "Bebo")
@@ -970,6 +976,22 @@ class Main : ComponentActivity() {
                                             style = MaterialTheme.typography.bodyMedium, color = vc.text,
                                             textAlign = TextAlign.Center
                                         )
+                                    }
+                                    if(searchIdea!=null && session==Turn.IDLE && TaskClock.unlocked(this@Main)){
+                                        val label=installedLabels[searchIdea.value].orEmpty()
+                                        val term=searchIdea.key.substringAfter('|')
+                                        VeeCard(contentPadding=PaddingValues(14.dp)){
+                                            Text(tr("أدور على $term في $label؟","Look for $term in $label?"),color=vc.text)
+                                            Text(tr("لقيته هناك في ${searchIdea.count} أيام مختلفة.","Found it there on ${searchIdea.count} different days."),style=MaterialTheme.typography.bodySmall,color=vc.muted)
+                                            Row {
+                                                TextButton(onClick={
+                                                    if(!reviewSearchIdea(searchIdea))memoryTick++
+                                                }){Text(tr("راجعي الخطة","Review plan"))}
+                                                TextButton(onClick={
+                                                    if(TaskClock.unlocked(this@Main))changeBook { it.forget(searchIdea) }
+                                                }){Text(tr("انسي الاقتراح","Forget suggestion"))}
+                                            }
+                                        }
                                     }
                                     if(latestAudit!=null){
                                         VeeCard(onClick={page="actions"},contentPadding=PaddingValues(14.dp)){
