@@ -23,6 +23,7 @@
     </queries>
     <application android:usesCleartextTraffic="false" android:label="Vee" android:icon="@drawable/vee" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar" android:supportsRtl="true">
+        <activity android:name=".AccessHub" android:exported="false" android:excludeFromRecents="true"/>
         <activity android:name=".TapVoice" android:exported="false" android:excludeFromRecents="true"
             android:taskAffinity="app.vee.voice" android:launchMode="singleTask" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
         <activity android:name=".Main" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">

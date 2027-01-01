@@ -874,6 +874,11 @@ class Main : ComponentActivity() {
                                         tr("${permissions.count { it.granted }} من ${permissions.size}", "${permissions.count { it.granted }} of ${permissions.size}")
                                 )
                                 PermissionsReadinessCard(items = permissions, onEnable = ::enablePermission)
+                                VeeCard {
+                                    LinkRow(tr("الصلاحيات والأدوات","Permissions and tools"),tr("راجع كل مصدر لوحده","Review each source separately"),R.drawable.ic_eye){
+                                        startActivity(Intent(this@Main,AccessHub::class.java))
+                                    }
+                                }
 
                                 Text(
                                     "Vee ${BuildConfig.VERSION_NAME}",
