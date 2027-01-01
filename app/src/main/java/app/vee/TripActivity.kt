@@ -42,6 +42,7 @@ object TripVisit {
         request=plan
         until=SystemClock.elapsedRealtime()+60_000
         handler.postDelayed({if(owner===token) clear()},60_000)
+        handler.postDelayed(recheck,700)
     }
     fun clear(){if(owner!=null)handler.removeCallbacksAndMessages(null);owner=null; request=null; returning=false; entered=false; matches=emptyList(); last=emptyList()}
     fun take(token:Any):List<TravelEstimate> {
@@ -51,35 +52,43 @@ object TripVisit {
         return result
     }
     fun observe(service:ChatAccess,pkg:String,windowChanged:Boolean) {
-        if(owner==null)return
+        if(owner==null || returning)return
         if(SystemClock.elapsedRealtime()>=until || !TaskClock.unlocked(service))return clear()
         if(pkg!=AppRecipes.MAPS){
             if(entered && windowChanged && pkg!=service.packageName)clear()
             return
         }
-        handler.removeCallbacks(recheck)
-        capture(service,pkg)
-        if(owner!=null)handler.postDelayed(recheck,500)
     }
-    private val recheck=Runnable {
-        val service=ChatAccess.current
-        if(service==null || !TaskClock.unlocked(service) || SystemClock.elapsedRealtime()>=until)clear()
-        else runCatching { capture(service,AppRecipes.MAPS) }.onFailure { clear() }
+    // A fresh sample after layout settles, even when Maps delivers no further events.
+    private val recheck=object:Runnable {
+        override fun run(){
+            if(owner==null || returning)return
+            val service=ChatAccess.current
+            if(service==null || !TaskClock.unlocked(service) || SystemClock.elapsedRealtime()>=until)return clear()
+            runCatching { capture(service,AppRecipes.MAPS) }.onFailure { clear() }
+            if(owner!=null && !returning)handler.postDelayed(this,750)
+        }
     }
     private fun capture(service:ChatAccess,pkg:String){
         if(pkg in service.book().excluded || SkillClock.off(service).any { it==Domain.MAP || it==Domain.VISION }
             || service.busy() || PlanRunner.isActive())return clear()
         val root=service.rootInActiveWindow ?: return
-        if(root.packageName?.toString()!=pkg)return
+        if(root.packageName?.toString()!=pkg){
+            last=emptyList()
+            if(entered && root.packageName!=service.packageName)clear()
+            return
+        }
         entered=true
-        val nodes=UiDriver.collectTree(root,pkg).rawNodes
+        val nodes=UiDriver.collectTree(root,pkg,limit=400).rawNodes
         val found=listOfNotNull(MapRoute.verified(request ?: return,nodes,pkg))
         matches=if(found==last)found else emptyList()
         last=found
         if(matches.isNotEmpty() && !returning){
             returning=true
             runCatching {
-                service.startActivity(Intent(service,TripActivity::class.java)
+                val tasks=service.getSystemService(android.app.ActivityManager::class.java).appTasks
+                tasks.singleOrNull { it.taskInfo.topActivity?.className==TripActivity::class.java.name }
+                    ?.moveToFront() ?: service.startActivity(Intent(service,TripActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             }
         }

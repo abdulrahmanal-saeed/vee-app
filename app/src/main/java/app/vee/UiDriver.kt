@@ -215,7 +215,7 @@ object UiDriver {
         val headerText: String
     )
 
-    fun collectTree(root: AccessibilityNodeInfo?, targetPkg: String): CollectedTree {
+    fun collectTree(root: AccessibilityNodeInfo?, targetPkg: String, limit:Int=160): CollectedTree {
         if (root == null || targetPkg.isBlank() || PlanSchema.isBlockedPackage(targetPkg)) {
             return CollectedTree(emptyList(), emptyMap(), "", "")
         }
@@ -231,7 +231,7 @@ object UiDriver {
 
         var group = 0
         fun walk(node: AccessibilityNodeInfo?, depth: Int, pair: Int = 0) {
-            if (node == null || depth > 24 || rawNodes.size >= 160) return
+            if (node == null || depth > 32 || rawNodes.size >= limit) return
             val pkg = node.packageName?.toString().orEmpty()
             val visible = runCatching { node.isVisibleToUser }.getOrDefault(false)
             val password = runCatching { node.isPassword }.getOrDefault(false)
@@ -280,7 +280,7 @@ object UiDriver {
             val rows = mutableMapOf<Pair<Int,Int>,Int>()
             for (i in 0 until count) {
                 val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
-                val row = if (card && count in 3..12 && child.isVisibleToUser) {
+                val row = if (card && count in 3..40 && child.isVisibleToUser) {
                     val rect = android.graphics.Rect()
                     child.getBoundsInScreen(rect)
                     if (rect.isEmpty) 0 else rows.getOrPut(rect.top to rect.bottom) { ++group }
