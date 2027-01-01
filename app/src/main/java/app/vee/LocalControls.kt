@@ -47,6 +47,8 @@ fun Context.localControl(command:String):Reply? {
     systemTool(command)?.let { return it }
     networkTool(command)?.let { return it }
     appTool(command)?.let { return it }
+    personalTool(command)?.let { return it }
+    notesTool(command)?.let { return it }
     val op=LocalControl.parse(command) ?: return null
     fun failed(text:String)=Reply(text,Mood.Confused)
     if(!TaskClock.unlocked(this) || PlanRunner.isActive() || Handoff.current!=null)

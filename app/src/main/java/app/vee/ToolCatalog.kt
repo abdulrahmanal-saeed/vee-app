@@ -161,16 +161,16 @@ object ToolCatalog {
         planned("play_store_install", "تثبيت تطبيق", "Install app", ToolRisk.SENSITIVE, ToolDomain.APPS, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
 
         // ── الاتصالات ───────────────────────────────────────────────
-        planned("sms_list", "قراءة الرسائل", "Read SMS", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.READ_SMS"),
+        s("sms_list", "قراءة الرسائل", "Read SMS", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.READ_SMS"),
         planned("send_to_sms_message", "إرسال رسالة", "Send SMS", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.SEND_SMS"),
-        planned("call_log_list", "سجل المكالمات", "Call log", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.READ_CALL_LOG"),
+        s("call_log_list", "سجل المكالمات", "Call log", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.READ_CALL_LOG"),
         planned("phone_dial", "طلب رقم", "Dial number", ToolRisk.SENSITIVE, ToolDomain.COMM),
         planned("contacts_list", "جهات الاتصال", "Contacts list", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.READ_CONTACTS"),
-        planned("contacts_create", "إضافة جهة اتصال", "Create contact", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.WRITE_CONTACTS"),
+        s("contacts_create", "إضافة جهة اتصال", "Create contact", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.WRITE_CONTACTS"),
 
         // ── التقويم ─────────────────────────────────────────────────
         planned("calendar_list_calendars", "قائمة التقويمات", "List calendars", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.READ_CALENDAR"),
-        planned("calendar_list_events", "أحداث التقويم", "Calendar events", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.READ_CALENDAR"),
+        s("calendar_list_events", "أحداث التقويم", "Calendar events", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.READ_CALENDAR"),
         planned("calendar_search_events", "بحث في الأحداث", "Search events", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.READ_CALENDAR"),
         planned("calendar_create_event", "إنشاء موعد", "Create event", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.WRITE_CALENDAR"),
         planned("calendar_update_event", "تعديل موعد", "Update event", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.WRITE_CALENDAR"),
@@ -185,12 +185,12 @@ object ToolCatalog {
         planned("mail_delete", "حذف رسالة", "Delete mail", ToolRisk.DESTRUCTIVE, ToolDomain.MAIL),
 
         // ── المذكرات والمهام ────────────────────────────────────────
-        planned("memo_create", "إنشاء مذكرة", "Create memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
-        planned("memo_list", "عرض المذكرات", "List memos", ToolRisk.SENSITIVE, ToolDomain.NOTES),
-        planned("memo_search", "بحث في المذكرات", "Search memos", ToolRisk.SENSITIVE, ToolDomain.NOTES),
+        s("memo_create", "إنشاء مذكرة", "Create memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
+        s("memo_list", "عرض المذكرات", "List memos", ToolRisk.SENSITIVE, ToolDomain.NOTES),
+        s("memo_search", "بحث في المذكرات", "Search memos", ToolRisk.SENSITIVE, ToolDomain.NOTES),
         planned("memo_update", "تعديل مذكرة", "Update memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
-        planned("memo_mark_done", "إتمام مذكرة", "Complete memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
-        planned("memo_delete", "حذف مذكرة", "Delete memo", ToolRisk.DESTRUCTIVE, ToolDomain.NOTES),
+        s("memo_mark_done", "إتمام مذكرة", "Complete memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
+        s("memo_delete", "حذف مذكرة", "Delete memo", ToolRisk.DESTRUCTIVE, ToolDomain.NOTES),
         planned("scheduled_task_list", "المهام المجدولة", "Scheduled tasks", ToolRisk.SAFE, ToolDomain.NOTES),
         planned("scheduled_task_create", "إنشاء مهمة مجدولة", "Create scheduled task", ToolRisk.SENSITIVE, ToolDomain.NOTES),
         planned("scheduled_task_delete", "حذف مهمة مجدولة", "Delete scheduled task", ToolRisk.DESTRUCTIVE, ToolDomain.NOTES),
@@ -209,7 +209,7 @@ object ToolCatalog {
         planned("travel_plan_update", "تعديل خطة سفر", "Update travel plan", ToolRisk.SENSITIVE, ToolDomain.LOCATION),
 
         // ── الإشعارات ───────────────────────────────────────────────
-        planned("sysinfo_query", "ملخص الإشعارات", "Notification summary", ToolRisk.SENSITIVE, ToolDomain.NOTIFY),
+        s("sysinfo_query", "ملخص الإشعارات", "Notification summary", ToolRisk.SENSITIVE, ToolDomain.NOTIFY),
         planned("sysinfo_thread", "سياق إشعار", "Notification thread", ToolRisk.SENSITIVE, ToolDomain.NOTIFY),
         planned("sysinfo_mark_reviewed", "تعليم كمُراجع", "Mark reviewed", ToolRisk.SENSITIVE, ToolDomain.NOTIFY),
         planned("sysinfo_delete", "حذف إشعار", "Delete notification", ToolRisk.DESTRUCTIVE, ToolDomain.NOTIFY),

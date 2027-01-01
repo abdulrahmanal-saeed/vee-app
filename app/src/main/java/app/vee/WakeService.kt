@@ -19,6 +19,11 @@ class Alerts:NotificationListenerService(){
         if(sbn.packageName==packageName || sbn.isOngoing || sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY!=0) return
         val rank=Ranking()
         if(sbn.notification.visibility==Notification.VISIBILITY_SECRET)return
+        val extras=sbn.notification.extras
+        NotificationLog.add(
+            extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
+            extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        )
         val high=rankings.getRanking(sbn.key,rank) && rank.importance>=NotificationManager.IMPORTANCE_HIGH && rank.matchesInterruptionFilter()
         TaskClock.notification(this,sbn.packageName,sbn.key,sbn.postTime,high){
             val extras=sbn.notification.extras
