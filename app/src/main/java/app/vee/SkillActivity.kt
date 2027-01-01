@@ -172,6 +172,7 @@ class SkillActivity : ComponentActivity() {
         val edit = draft
         val req = review
         var library by remember { mutableStateOf(false) }
+        var preview by remember { mutableStateOf<List<String>>(emptyList()) }
         var removing by remember { mutableStateOf<Routine?>(null) }
 
         if (req != null) {
@@ -269,6 +270,15 @@ class SkillActivity : ComponentActivity() {
                                     modifier = Modifier.weight(1f),
                                     shape = CircleShape
                                 ) { Text("تقرير الصبح") }
+                            }
+                            OutlinedButton(onClick = {
+                                preview=if(preview.isEmpty())Skills.morningPreview() else emptyList()
+                            }) { Text(if(preview.isEmpty())"جرّب تقرير الصبح من غير تفعيل" else "اقفل المعاينة") }
+                            if(preview.isNotEmpty()){
+                                VeeCard {
+                                    Text("مثال ببيانات تجريبية • مفيش تنبيه اتحفظ",color=vc.muted)
+                                    preview.forEach { Text(it) }
+                                }
                             }
                             TextButton(onClick = { library = !library }) {
                                 Text("مكتبة المهارات • ${Domain.entries.size - off.size} نطاق شغال")

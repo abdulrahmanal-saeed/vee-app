@@ -70,6 +70,7 @@ data class Routine(
         if(!enabled || !allowed || Domain.AUTO in off || !(power || timed))return this
         if(token.isEmpty())return if(power)copy(fired="") else this
         if(fired==token || pending || next!=null && done.isNotEmpty())return this
+        if((next ?: steps.firstOrNull())?.scope in off)return this
         var live=if(next==null)restart() else this
         while(live.next?.move in listOf(Move.REPORT,Move.POWER) && live.next!!.scope !in off){
             live=live.complete(read(live.next!!.move))
@@ -90,6 +91,18 @@ object Skills{
     fun safe(s:String)=!VisionText.sensitive(s) && !Regex("""(?i)pin\b|token|pass\s?word|secret|2fa|mfa|تحقق|باسورد|سر[ىي]|تأكيد الهوية|\d{4,}""").containsMatchIn(Signals.digits(s))
     fun meeting()=listOf(Move.MEET,Move.ROUTE,Move.REMIND,Move.ALARM).map{SkillStep(it)}
     fun morning()=Routine("تقرير الصبح",listOf(SkillStep(Move.REPORT),SkillStep(Move.POWER)),StartRule.MORNING)
+    /** Preview uses the routine engine without reading the phone or scheduling an alarm. */
+    fun morningPreview():List<String> {
+        val demo=morning()
+        val instant=LocalDateTime.of(2027,1,3,8,0)
+        return demo.automatic(demo.trigger(instant,false,72),emptySet(),true) {
+            when(it){
+                Move.REPORT -> "عندك مهمتين النهارده"
+                Move.POWER -> "البطارية ٧٢٪"
+                else -> error("unexpected demo step")
+            }
+        }.done
+    }
     fun requested(s:String)=Actions.key(s.trim()) in setOf("المهارات","افتحي المهارات","علميني","علمني","تقرير الصبح","روتين الصبح","مهاراتي","teach me") ||
         (s.contains("اجتماع") && listOf("مسار","طريق","منبه","منبّه","تذكير","فكريني").any{s.contains(it)})
     fun proposal(s:String):Routine?{

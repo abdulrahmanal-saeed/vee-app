@@ -54,6 +54,21 @@ class SkillPlanTest{
         for(value in listOf("password","OTP","كلمة السر","رمز تحقق","٠١٢٣","pin ٢٣٤","API_KEY"))
             assertNotNull(plan.copy(name=value).error(now,zone))
     }
+    @Test fun demoAndMorningPermissionLifecycle(){
+        assertEquals(listOf("عندك مهمتين النهارده","البطارية ٧٢٪"),Skills.morningPreview())
+        val pending=Skills.morning().copy(enabled=false)
+        val token="2027-01-03"
+        assertEquals(pending,pending.automatic(token,emptySet(),true){error("not approved")})
+        val approved=pending.copy(enabled=true)
+        assertEquals(approved,approved.automatic(token,setOf(Domain.WORK),true){error("disabled")})
+        val first=approved.automatic(token,emptySet(),true){it.name}
+        val restored=Skills.decode(Skills.encode(listOf(first))).single()
+        assertEquals(listOf("REPORT","POWER"),restored.done)
+        assertEquals(restored,restored.automatic(token,emptySet(),true){error("duplicate")})
+        assertEquals(restored,restored.automatic("2027-01-04",emptySet(),false){error("revoked")})
+        val stopped=restored.copy(enabled=false)
+        assertEquals(stopped,stopped.automatic("2027-01-04",emptySet(),true){error("cancelled")})
+    }
     @Test fun daily(){
         val r=Skills.morning()
         val key=r.trigger(start,false,88)
