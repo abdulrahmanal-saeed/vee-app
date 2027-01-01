@@ -46,19 +46,26 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 
-enum class ThemeMode(val key: String, val label: String) {
-    SYSTEM("SYSTEM", "تلقائي"),
-    LIGHT("LIGHT", "فاتح"),
-    DARK("DARK", "داكن");
+/** Light is the default look (design 2027-01). Dark and "like the phone" stay in Settings › Appearance. */
+enum class ThemeMode(val key: String) {
+    LIGHT("LIGHT"),
+    DARK("DARK"),
+    SYSTEM("SYSTEM");
+
+    val label: String get() = when (this) {
+        LIGHT -> tr("فاتح", "Light")
+        DARK -> tr("داكن", "Dark")
+        SYSTEM -> tr("زي الموبايل", "Like the phone")
+    }
 
     companion object {
         fun fromKey(raw: String?): ThemeMode =
-            entries.firstOrNull { it.key == raw } ?: SYSTEM
+            entries.firstOrNull { it.key == raw } ?: LIGHT
     }
 }
 
 val Context.themeMode: ThemeMode
-    get() = ThemeMode.fromKey(prefs.getString("themeMode", ThemeMode.SYSTEM.key))
+    get() = ThemeMode.fromKey(prefs.getString("themeMode", ThemeMode.LIGHT.key))
 
 fun Context.setThemeMode(mode: ThemeMode) {
     prefs.edit().putString("themeMode", mode.key).apply()
@@ -144,7 +151,7 @@ fun veeColors(accentInt: Int, isDark: Boolean): VeeColors {
             successSoft = Color(0xFFE6F4EC),
             warning = Color(0xFFB45309),
             warningSoft = Color(0xFFFEF3D6),
-            danger = Color(0xFFB91C1C),
+            danger = Color(0xFFB42318),
             dangerSoft = Color(0xFFFDECEC)
         )
     }
@@ -152,16 +159,19 @@ fun veeColors(accentInt: Int, isDark: Boolean): VeeColors {
 
 val LocalVeeColors = staticCompositionLocalOf { veeColors(themes.first(), false) }
 
+// Type scale from the design system: big title 28/36, screen title 24/32, card title 16/24,
+// body 14/22, label 13/18, note 12/18.
 val VeeTypography = Typography(
-    headlineSmall = TextStyle(fontSize = 23.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold),
+    headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold),
+    headlineSmall = TextStyle(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold),
     titleLarge = TextStyle(fontSize = 19.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold),
     titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
     titleSmall = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold),
     bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 23.sp, fontWeight = FontWeight.Normal),
-    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, fontWeight = FontWeight.Normal),
+    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal),
     bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal),
     labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
-    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium),
+    labelMedium = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
     labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
 )
 
@@ -178,6 +188,8 @@ fun VeeTheme(
     themeMode: ThemeMode = LocalContext.current.themeMode,
     content: @Composable () -> Unit
 ) {
+    val ctx = LocalContext.current
+    remember { Lang.load(ctx); true }
     val systemDark = isSystemInDarkTheme()
     val dark = when (themeMode) {
         ThemeMode.SYSTEM -> systemDark
@@ -247,7 +259,7 @@ fun VeeTheme(
     }
     CompositionLocalProvider(
         LocalVeeColors provides tokens,
-        LocalLayoutDirection provides LayoutDirection.Rtl
+        LocalLayoutDirection provides if (Lang.english) LayoutDirection.Ltr else LayoutDirection.Rtl
     ) {
         MaterialTheme(
             colorScheme = scheme,
@@ -441,12 +453,12 @@ fun checkAppPermissions(context: Context): List<PermissionItem> {
     val notify = TaskClock.allowed(context)
     val listener = TaskClock.access(context)
     return listOf(
-        PermissionItem("mic", "الميكروفون", "للأوامر الصوتية والنداء", mic),
-        PermissionItem("overlay", "الظهور فوق التطبيقات", "للكرة العايمة وشريط الخطة", overlay),
-        PermissionItem("accessibility", "إمكانية الوصول (Vee • WhatsApp)", "للتنفيذ والتحقق داخل التطبيقات", access),
-        PermissionItem("contacts", "جهات الاتصال", "للبحث المحلي بالأسماء فقط", contacts),
-        PermissionItem("notifications", "الإشعارات", "للتذكيرات وزر الإيقاف الفوري", notify),
-        PermissionItem("listener", "قراءة الإشعارات", "لمتابعة التنبيهات المهمة محليًا", listener)
+        PermissionItem("mic", tr("الميكروفون", "Microphone"), tr("عشان تكلّمني وتقول «يا Vee»", "So you can talk to me and say \"Hey Vee\""), mic),
+        PermissionItem("overlay", tr("الظهور فوق التطبيقات", "Display over apps"), tr("للكرة العايمة وشريط تنفيذ الخطة", "For the floating bubble and the plan bar"), overlay),
+        PermissionItem("accessibility", tr("إمكانية الوصول", "Accessibility"), tr("عشان أكتب وأدوس جوه التطبيقات وأتأكد", "So I can type and tap inside apps and check"), access),
+        PermissionItem("contacts", tr("جهات الاتصال", "Contacts"), tr("أدوّر بالأسماء على الموبايل بس", "I search names on the phone only"), contacts),
+        PermissionItem("notifications", tr("الإشعارات", "Notifications"), tr("للتذكيرات وزر الإيقاف السريع", "For reminders and the quick stop button"), notify),
+        PermissionItem("listener", tr("قراءة الإشعارات", "Notification access"), tr("لمتابعة التنبيهات المهمة محليًا", "To follow important alerts on the phone"), listener)
     )
 }
 
@@ -504,7 +516,7 @@ fun PermissionRow(
         }
         if (item.granted) {
             StatusPill(
-                text = "مفعّل",
+                text = tr("مسموح", "Allowed"),
                 container = c.successSoft,
                 contentColor = c.success,
                 iconRes = R.drawable.ic_check
@@ -520,7 +532,7 @@ fun PermissionRow(
                 ),
                 modifier = Modifier.height(34.dp)
             ) {
-                Text("فعّل", style = MaterialTheme.typography.labelMedium)
+                Text(tr("اسمح", "Allow"), style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -547,7 +559,7 @@ fun PermissionsReadinessCard(
                 modifier = Modifier.size(18.dp)
             )
             Text(
-                text = "حالة الأذونات",
+                text = tr("حالة الأذونات", "Permissions"),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f)
             )
@@ -558,7 +570,7 @@ fun PermissionsReadinessCard(
             )
         }
         Text(
-            text = if (allReady) "كل الأذونات جاهزة للتحكم الكامل." else "فعّل الأذونات الناقصة علشان Vee تشتغل بسلاسة.",
+            text = if (allReady) tr("كل الأذونات جاهزة.", "All permissions are ready.") else tr("فعّل الأذونات الناقصة عشان Vee تشتغل كويس.", "Turn on the missing ones so Vee works well."),
             style = MaterialTheme.typography.bodySmall,
             color = c.muted
         )
@@ -581,33 +593,33 @@ data class AuditEntry(
     val isLegacy: Boolean
 )
 
-private val auditOpLabels = mapOf(
-    "app_open" to "فتح تطبيق",
-    "open_deeplink" to "فتح رابط مباشر",
-    "ui_search" to "بحث داخل التطبيق",
-    "ui_tap_nav" to "تنقل داخل الشاشة",
-    "ui_scroll" to "تمرير الشاشة",
-    "ui_back" to "رجوع",
-    "ui_home" to "الشاشة الرئيسية",
-    "ui_type_text" to "كتابة نص",
-    "ui_tap" to "ضغطة على عنصر",
-    "ui_find_and_act" to "بحث وتنفيذ عنصر",
-    "media_control" to "تحكم في الوسائط",
-    "wait_for" to "انتظار",
-    "note_save" to "حفظ ملاحظة",
-    "time_read" to "قراءة الوقت",
-    "map_open" to "فتح الخريطة",
-    "chat_prepare" to "تجهيز رسالة",
-    "chat_send" to "إرسال رسالة",
-    "email_draft" to "مسودة بريد",
-    "dial_prepare" to "تجهيز اتصال",
-    "calendar_insert" to "إضافة موعد",
-    "alarm_set" to "ضبط منبّه",
-    "reminder_create" to "إنشاء تذكير",
-    "ride_open" to "تجهيز توصيلة",
-    "pdf_open" to "عرض ملف PDF",
-    "plan" to "تنفيذ خطة",
-    "action" to "إجراء"
+private fun auditOpLabels() = mapOf(
+    "app_open" to tr("فتح تطبيق", "Open app"),
+    "open_deeplink" to tr("فتح رابط مباشر", "Open link"),
+    "ui_search" to tr("بحث داخل التطبيق", "Search in app"),
+    "ui_tap_nav" to tr("تنقل داخل الشاشة", "Move on screen"),
+    "ui_scroll" to tr("تمرير الشاشة", "Scroll"),
+    "ui_back" to tr("رجوع", "Back"),
+    "ui_home" to tr("الشاشة الرئيسية", "Home screen"),
+    "ui_type_text" to tr("كتابة نص", "Type text"),
+    "ui_tap" to tr("ضغطة على عنصر", "Tap an item"),
+    "ui_find_and_act" to tr("بحث وتنفيذ عنصر", "Find and act"),
+    "media_control" to tr("تحكم في الوسائط", "Media control"),
+    "wait_for" to tr("انتظار", "Wait"),
+    "note_save" to tr("حفظ ملاحظة", "Save note"),
+    "time_read" to tr("قراءة الوقت", "Read time"),
+    "map_open" to tr("فتح الخريطة", "Open map"),
+    "chat_prepare" to tr("تجهيز رسالة", "Prepare message"),
+    "chat_send" to tr("إرسال رسالة", "Send message"),
+    "email_draft" to tr("مسودة بريد", "Email draft"),
+    "dial_prepare" to tr("تجهيز اتصال", "Prepare call"),
+    "calendar_insert" to tr("إضافة موعد", "Add event"),
+    "alarm_set" to tr("ضبط منبّه", "Set alarm"),
+    "reminder_create" to tr("إنشاء تذكير", "Create reminder"),
+    "ride_open" to tr("تجهيز توصيلة", "Prepare ride"),
+    "pdf_open" to tr("عرض ملف PDF", "Show PDF"),
+    "plan" to tr("تنفيذ خطة", "Run plan"),
+    "action" to tr("إجراء", "Action")
 )
 
 fun parseAuditEntry(raw: String): AuditEntry {
@@ -622,7 +634,7 @@ fun parseAuditEntry(raw: String): AuditEntry {
             val (resultLabel, tone) = mapAuditResult(resultKey)
             return AuditEntry(
                 opKey = opKey,
-                opLabel = auditOpLabels[opKey] ?: opKey.replace('_', ' '),
+                opLabel = auditOpLabels()[opKey] ?: opKey.replace('_', ' '),
                 pkg = pkg,
                 resultKey = resultKey,
                 resultLabel = resultLabel,
@@ -634,10 +646,10 @@ fun parseAuditEntry(raw: String): AuditEntry {
     }
     val fallbackResult = AuditLog.sanitizeResult(trimmed)
     val (label, tone) = mapAuditResult(fallbackResult)
-    val cleanOp = trimmed.substringBefore("—").substringBefore("•").trim().take(28).ifBlank { "إجراء سابق" }
+    val cleanOp = trimmed.substringBefore("—").substringBefore("•").trim().take(28).ifBlank { tr("إجراء سابق", "Earlier action") }
     return AuditEntry(
         opKey = "legacy",
-        opLabel = auditOpLabels[AuditLog.sanitizeOp(cleanOp)] ?: cleanOp,
+        opLabel = auditOpLabels()[AuditLog.sanitizeOp(cleanOp)] ?: cleanOp,
         pkg = "",
         resultKey = fallbackResult,
         resultLabel = label,
@@ -648,14 +660,14 @@ fun parseAuditEntry(raw: String): AuditEntry {
 }
 
 private fun mapAuditResult(key: String): Pair<String, AuditTone> = when {
-    key in setOf("ok", "success", "done", "sent") -> "تم" to AuditTone.OK
-    key == "cancelled" || "cancel" in key -> "ملغي" to AuditTone.MUTED
-    key == "blocked" || key == "locked" || "reject" in key || "denied" in key -> "مقفول" to AuditTone.WARNING
-    key == "awaiting_approval" -> "انتظار" to AuditTone.WARNING
-    key == "timeout" -> "مهلة" to AuditTone.WARNING
-    key == "redacted" -> "محجوب" to AuditTone.WARNING
-    key == "failed" || "error" in key || "fail" in key -> "خطأ" to AuditTone.DANGER
-    else -> "سجل" to AuditTone.MUTED
+    key in setOf("ok", "success", "done", "sent") -> tr("تم", "Done") to AuditTone.OK
+    key == "cancelled" || "cancel" in key -> tr("ملغي", "Cancelled") to AuditTone.MUTED
+    key == "blocked" || key == "locked" || "reject" in key || "denied" in key -> tr("مقفول", "Blocked") to AuditTone.WARNING
+    key == "awaiting_approval" -> tr("انتظار", "Waiting") to AuditTone.WARNING
+    key == "timeout" -> tr("مهلة", "Timed out") to AuditTone.WARNING
+    key == "redacted" -> tr("محجوب", "Hidden") to AuditTone.WARNING
+    key == "failed" || "error" in key || "fail" in key -> tr("خطأ", "Failed") to AuditTone.DANGER
+    else -> tr("سجل", "Logged") to AuditTone.MUTED
 }
 
 @Composable

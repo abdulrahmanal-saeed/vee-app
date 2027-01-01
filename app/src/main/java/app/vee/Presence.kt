@@ -1,6 +1,6 @@
 package app.vee
 
-enum class Stage { ACTIVE, SLEEPY, TUCK, WAKE, PEEK, CHARGE, DRAG }
+enum class Stage { ACTIVE, SLEEPY, TUCK, WAKE, PEEK, CHARGE, DRAG, SUMMON }
 
 /** Charging is a one-shot arrival, never a permanent override of inactivity. */
 class Presence {

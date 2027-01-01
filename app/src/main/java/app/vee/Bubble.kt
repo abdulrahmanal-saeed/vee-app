@@ -3,7 +3,11 @@ package app.vee
 import android.app.*
 import android.content.*
 import android.content.res.Configuration
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.graphics.PixelFormat
+import android.view.animation.PathInterpolator
 import android.os.*
 import android.provider.Settings
 import android.view.*
@@ -98,7 +102,10 @@ class Bubble:Service(){
     private val events=object:BroadcastReceiver(){
         override fun onReceive(context:Context,intent:Intent){
             when(intent.action){
-                Intent.ACTION_SCREEN_OFF -> { screen=false; view.removeCallbacks(tick);cancelPress(); sensors.stop() }
+                Intent.ACTION_SCREEN_OFF -> {
+                    screen=false; view.removeCallbacks(tick);cancelPress(); sensors.stop()
+                    if(stage==Stage.SUMMON) dropSummon()
+                }
                 Intent.ACTION_SCREEN_ON -> {
                     screen=true
                     sensors.start(false)
@@ -225,6 +232,7 @@ class Bubble:Service(){
         nextStyleCheck=now()+15000
     }
     fun engaged(active:Boolean){
+        if(active && !Main.foreground && stage!=Stage.SUMMON) summon()
         if(!active && WakeService.phase!=Turn.IDLE) return
         if(active==presence.engaged) return
         presence.engage(active,now())
@@ -232,6 +240,7 @@ class Bubble:Service(){
     }
     fun endSession(){
         engaged(false)
+        if(stage==Stage.SUMMON){ manualTuck=true; collapse(Stage.TUCK); return }
         if(!pressed && view.isAttachedToWindow){
             manualTuck=true
             change(Stage.TUCK)
@@ -241,7 +250,171 @@ class Bubble:Service(){
         if(!screen || pressed || getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
         presence.interact(now())
         manualTuck=false
+        // Called from outside the app (tap on the dot, "Hey Vee", the notification): she grows to the middle.
+        if(!Main.foreground && summon()) return
         change(Stage.WAKE)
+    }
+
+    // ---- Summoned Vee: grows from the dot to a big square in the middle of the screen, then shrinks back ----
+    private var collapsing=false
+    private var summonBox=Summon.Box(0,0,0)
+    private var summonSince=0L
+    private var quietSince=0L
+    private var summonAnim:ValueAnimator?=null
+    private var pendingLayout:ViewTreeObserver.OnPreDrawListener?=null
+    private val growCurve=PathInterpolator(.2f,0f,0f,1f)
+    private val shrinkCurve=PathInterpolator(.3f,0f,.8f,.15f)
+    private fun summonActive()=WakeService.phase!=Turn.IDLE || TapVoice.active!=null
+
+    /**
+     * Move the window, then run [after] in the first frame that already has the new size, so the
+     * texture transform and the window position change together and nothing jumps.
+     */
+    private fun relayout(left:Int,top:Int,width:Int,height:Int,touchable:Boolean,after:()->Unit){
+        pendingLayout?.let { view.viewTreeObserver.removeOnPreDrawListener(it) }
+        p.x=left;p.y=top;p.width=width;p.height=height
+        p.flags=if(touchable) p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            else p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        var done=false
+        val listener=object:ViewTreeObserver.OnPreDrawListener{
+            override fun onPreDraw():Boolean {
+                if(!done && view.width==width && view.height==height){
+                    done=true
+                    view.viewTreeObserver.removeOnPreDrawListener(this)
+                    if(pendingLayout===this) pendingLayout=null
+                    after()
+                }
+                return true
+            }
+        }
+        pendingLayout=listener
+        view.viewTreeObserver.addOnPreDrawListener(listener)
+        try { wm.updateViewLayout(view,p) } catch(_:IllegalArgumentException){ return }
+        view.invalidate()
+        // Safety net if the system skips the frame (screen off, window hidden).
+        view.postDelayed({
+            if(!done){
+                done=true
+                view.viewTreeObserver.removeOnPreDrawListener(listener)
+                if(pendingLayout===listener) pendingLayout=null
+                after()
+            }
+        },250)
+    }
+
+    private fun animateSummon(grow:Boolean,step:(Float)->Unit,end:()->Unit){
+        summonAnim?.cancel()
+        val reduced=motion<.2f
+        summonAnim=ValueAnimator.ofFloat(0f,1f).apply {
+            duration=if(reduced) 0L else if(grow) 460L else 360L
+            interpolator=if(grow) growCurve else shrinkCurve
+            addUpdateListener { step(it.animatedValue as Float) }
+            addListener(object:AnimatorListenerAdapter(){
+                var cancelled=false
+                override fun onAnimationCancel(animation:Animator){ cancelled=true }
+                override fun onAnimationEnd(animation:Animator){
+                    if(summonAnim===animation) summonAnim=null
+                    if(!cancelled) end()
+                }
+            })
+            start()
+        }
+    }
+
+    /** Grow to the middle of the screen. Returns false when she can't be summoned right now. */
+    fun summon():Boolean {
+        if(!::view.isInitialized || !view.isAttachedToWindow || !screen || pressed) return false
+        if(getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
+        presence.interact(now())
+        manualTuck=false
+        quietSince=0L
+        summonSince=now()
+        if(stage==Stage.SUMMON) return true
+        view.removeCallbacks(tick)
+        bounds()
+        val box=Summon.box(w,h,keyboard,size)
+        summonBox=box
+        val dotX=p.x.toFloat()
+        val dotY=p.y.toFloat()
+        val fromScale=size.toFloat()/box.size
+        stage=Stage.SUMMON
+        since=now()
+        view.closed=0f;view.tab=0f;view.compact=1f;view.tilt=0f;view.wink=0f;view.pulse=0f;view.spark=0f
+        view.shift=0f;view.shiftY=0f
+        view.contentDescription="إيقاف Vee"
+        view.grow(box.size)
+        // Full-screen, pass-through window only while she grows, so she is never clipped.
+        relayout(0,0,w,h,false){
+            view.summonFrame(fromScale,dotX,dotY)
+            animateSummon(true,{ f ->
+                view.summonFrame(Summon.mix(fromScale,1f,f),Summon.mix(dotX,box.left.toFloat(),f),Summon.mix(dotY,box.top.toFloat(),f))
+            }){
+                // Settle into the centred square only: the rest of the screen stays usable.
+                relayout(box.left,box.top,box.size,box.size,true){ view.summonFrame(1f,0f,0f) }
+                schedule()
+            }
+        }
+        schedule()
+        return true
+    }
+
+    /** Shrink back to the dot's resting place, then continue as [next]. */
+    private fun collapse(next:Stage){
+        if(stage!=Stage.SUMMON || collapsing) return
+        collapsing=true
+        view.removeCallbacks(tick)
+        summonAnim?.cancel()
+        val box=summonBox
+        val sign=if(right) 1 else -1
+        val restX=(if(next==Stage.TUCK) anchor() else anchor()-sign*9*d).coerceIn(0f,maxX.toFloat())
+        val restY=(if(presence.docked) dockY else homeY).coerceIn(0f,maxY.toFloat())
+        val toScale=size.toFloat()/box.size
+        relayout(0,0,w,h,false){
+            view.summonFrame(1f,box.left.toFloat(),box.top.toFloat())
+            animateSummon(false,{ f ->
+                view.summonFrame(Summon.mix(1f,toScale,f),Summon.mix(box.left.toFloat(),restX,f),Summon.mix(box.top.toFloat(),restY,f))
+            }){
+                x=restX;y=restY
+                relayout(restX.roundToInt(),restY.roundToInt(),size,size,true){
+                    view.summonFrame(toScale,0f,0f)
+                    view.post {
+                        view.shrinkBack()
+                        stage=Stage.ACTIVE
+                        change(next)
+                        collapsing=false
+                    }
+                }
+            }
+        }
+    }
+
+    /** Rotation or screen off while big: back to the dot at once, without animation. */
+    private fun dropSummon(){
+        if(stage!=Stage.SUMMON) return
+        summonAnim?.cancel();summonAnim=null
+        pendingLayout?.let { view.viewTreeObserver.removeOnPreDrawListener(it) };pendingLayout=null
+        collapsing=true
+        view.shrinkBack()
+        x=anchor();y=homeY.coerceIn(0f,maxY.toFloat())
+        p.x=x.roundToInt();p.y=y.roundToInt();p.width=size;p.height=size
+        p.flags=p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        runCatching { wm.updateViewLayout(view,p) }
+        stage=Stage.ACTIVE
+        change(rest())
+        collapsing=false
+    }
+
+    /** Big-Vee frame: blink, gaze, the listening and speaking face. No movement, no window updates. */
+    private fun bigFrame(time:Long){
+        if(collapsing || summonAnim!=null){ view.postDelayed(tick,100L); return }
+        if(summonActive()) quietSince=0L else if(quietSince==0L) quietSince=time
+        if(Summon.shouldRelease(summonActive(),time,summonSince,quietSince)){ collapse(rest()); return }
+        val age=time-presence.lastInteraction
+        view.closed=(1f-abs((age%4750L)-3300L)/145f).coerceAtLeast(0f)
+        if(time-gazeTime>650){view.gazeX*=.8f;view.gazeY*=.8f}
+        view.invalidate()
+        // 20 fps while she listens or talks, 10 fps otherwise.
+        view.postDelayed(tick,if(WakeService.phase!=Turn.IDLE) 50L else 100L)
     }
     fun peek(preview:Boolean=false){
         if(!screen || pressed || stage==Stage.WAKE || stage==Stage.PEEK || getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
@@ -251,15 +424,18 @@ class Bubble:Service(){
         change(Stage.PEEK)
     }
     fun look(px:Float,py:Float){
-        if(stage!=Stage.ACTIVE && stage!=Stage.WAKE && stage!=Stage.DRAG && stage!=Stage.CHARGE) return
+        if(stage!=Stage.ACTIVE && stage!=Stage.WAKE && stage!=Stage.DRAG && stage!=Stage.CHARGE && stage!=Stage.SUMMON) return
         val loc=IntArray(2)
         view.getLocationOnScreen(loc)
-        view.gazeX=((px-loc[0]-size/2)/size).coerceIn(-1f,1f)
-        view.gazeY=((py-loc[1]-size/2)/size).coerceIn(-1f,1f)
+        val box=if(stage==Stage.SUMMON && !collapsing && summonAnim==null) summonBox.size else size
+        view.gazeX=((px-loc[0]-box/2)/box).coerceIn(-1f,1f)
+        view.gazeY=((py-loc[1]-box/2)/box).coerceIn(-1f,1f)
         gazeTime=now()
         view.invalidate()
     }
     private fun change(next:Stage){
+        // While she is summoned only the collapse may move her; keyboard, power and style changes wait.
+        if(stage==Stage.SUMMON && !collapsing) return
         lastTilt=view.tilt
         fromX=x;fromY=y
         fromSleep=view.closed;fromTab=view.tab;fromScale=view.compact
@@ -278,6 +454,7 @@ class Bubble:Service(){
         if(!screen || !view.isAttachedToWindow || pressed) return
         val time=now()
         if(time>=nextStyleCheck) refreshStyle()
+        if(stage==Stage.SUMMON){ bigFrame(time); return }
         val age=time-presence.lastInteraction
         val elapsed=time-since
         when(stage){
@@ -398,6 +575,14 @@ class Bubble:Service(){
         tracker?.recycle();tracker=null
     }
     private fun touch(e:MotionEvent):Boolean {
+        if(stage==Stage.SUMMON){
+            // Big Vee: a tap stops the turn or closes the mic sheet. No dragging, no tuck.
+            when(e.actionMasked){
+                MotionEvent.ACTION_DOWN -> look(e.rawX,e.rawY)
+                MotionEvent.ACTION_UP -> if(!collapsing && summonAnim==null) view.performClick()
+            }
+            return true
+        }
         if(e.actionMasked==MotionEvent.ACTION_DOWN){
             cancelPress()
             pressed=true
@@ -457,11 +642,13 @@ class Bubble:Service(){
         super.onConfigurationChanged(config)
         if(running!=this) return
         bounds()
+        if(stage==Stage.SUMMON){ dropSummon(); return }
         change(rest())
     }
     override fun onDestroy(){
         if(running===this){
             running=null
+            summonAnim?.cancel()
             cancelPress()
             view.removeCallbacks(tick)
             unregisterReceiver(events)

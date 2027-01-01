@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,7 +49,7 @@ fun Main.TasksPanel() {
     var remaining by remember { mutableIntStateOf(30) }
     var permissionRefresh by remember { mutableIntStateOf(0) }
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        permissionRefresh++; message = if (it) "التنبيهات متاحة" else "التنبيهات مقفولة، راجع الإذن"
+        permissionRefresh++; message = if (it) tr("التنبيهات متاحة", "Notifications are on") else tr("التنبيهات مقفولة، راجع الإذن", "Notifications are off, check the permission")
     }
     val rows = remember(TaskClock.version) { TaskClock.load(this) }
     val allowed = remember(TaskClock.version, permissionRefresh) { TaskClock.allowed(this) }
@@ -57,7 +58,7 @@ fun Main.TasksPanel() {
 
     fun close() { TaskClock.clear(); edit = null; draft = null; filter = ""; saving = false }
     fun replace(r: Reminder, next: Reminder?) {
-        message = if (TaskClock.replace(this, next, r)) next?.result ?: "اتمسحت المهمة" else TaskClock.warning
+        message = if (TaskClock.replace(this, next, r)) next?.result ?: tr("اتمسحت المهمة", "Task deleted") else TaskClock.warning
     }
     fun start(r: Reminder?) {
         TaskClock.clear(); message = ""; filter = ""; edit = r
@@ -69,7 +70,7 @@ fun Main.TasksPanel() {
             edit = null; message = ""; draft = pending.draft
             while (true) {
                 remaining = ((pending.expires - SystemClock.elapsedRealtime() + 999) / 1000).toInt().coerceAtLeast(0)
-                if (remaining == 0) { close(); message = "انتهت المهلة من غير حفظ"; break }
+                if (remaining == 0) { close(); message = tr("انتهت المهلة من غير حفظ", "Timed out without saving"); break }
                 delay(200)
             }
         }
@@ -77,12 +78,12 @@ fun Main.TasksPanel() {
     var timed by remember { mutableStateOf(false) }
     LaunchedEffect(pending, draft != null) {
         if (pending != null) timed = true
-        else if (timed && draft != null) { close(); message = "انتهت المهلة من غير حفظ"; timed = false }
+        else if (timed && draft != null) { close(); message = tr("انتهت المهلة من غير حفظ", "Timed out without saving"); timed = false }
         else timed = false
     }
     LaunchedEffect(draft != null, tab) { scroll.scrollTo(0) }
     LaunchedEffect(Unit) { while (true) { delay(2500); permissionRefresh++ } }
-    BackHandler(draft != null) { close(); message = "اتلغى التعديل" }
+    BackHandler(draft != null) { close(); message = tr("اتلغى التعديل", "Edit cancelled") }
 
     Column(
         Modifier
@@ -95,9 +96,9 @@ fun Main.TasksPanel() {
             VeeCard(containerColor = vc.warningSoft, borderColor = vc.warning.copy(alpha = 0.35f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(painterResource(R.drawable.ic_warning), null, tint = vc.warning, modifier = Modifier.size(18.dp))
-                    Text("التنبيهات مقفولة", style = MaterialTheme.typography.titleSmall, color = vc.warning)
+                    Text(tr("التنبيهات مقفولة", "Notifications are off"), style = MaterialTheme.typography.titleSmall, color = vc.warning)
                 }
-                Text("تقدر تراجع المواعيد هنا حتى لو التنبيه ما ظهرش.", style = MaterialTheme.typography.bodySmall, color = vc.text)
+                Text(tr("تقدر تراجع المواعيد هنا حتى لو التنبيه ما ظهرش.", "You can still check times here if an alert doesn't show."), style = MaterialTheme.typography.bodySmall, color = vc.text)
                 FilledTonalButton(
                     onClick = {
                         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -105,7 +106,7 @@ fun Main.TasksPanel() {
                         else startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
                     },
                     shape = CircleShape
-                ) { Text("تفعيل التنبيهات") }
+                ) { Text(tr("تفعيل التنبيهات", "Turn on notifications")) }
             }
         }
 
@@ -120,16 +121,16 @@ fun Main.TasksPanel() {
         if (d != null) {
             VeeCard {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (edit == null) "تذكير أو متابعة جديدة" else "تعديل المهمة", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Text(if (edit == null) tr("تذكير أو متابعة جديدة", "New reminder or follow-up") else tr("تعديل المهمة", "Edit task"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     if (pending != null) {
-                        StatusPill("$remaining ث", vc.warningSoft, vc.warning, dotColor = vc.warning)
+                        StatusPill(tr("$remaining ث", "$remaining s"), vc.warningSoft, vc.warning, dotColor = vc.warning)
                     }
                 }
                 OutlinedTextField(
                     value = d.title,
                     onValueChange = { draft = d.copy(title = it.take(120)) },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("عنوان التذكير") },
+                    label = { Text(tr("عنوان التذكير", "Reminder title")) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp)
                 )
@@ -144,7 +145,7 @@ fun Main.TasksPanel() {
                                     pkg = if (type.watch) d.pkg else ""
                                 )
                             },
-                            label = { Text(type.label) }
+                            label = { Text(type.shown) }
                         )
                     }
                 }
@@ -152,23 +153,23 @@ fun Main.TasksPanel() {
                     LtrOutlinedTextField(
                         value = d.duration,
                         onValueChange = { draft = d.copy(duration = it) },
-                        label = "مدة المتابعة بالساعات (1–720)"
+                        label = tr("مدة المتابعة بالساعات (1–720)", "Follow-up length in hours (1–720)")
                     )
                     if (d.cycle == Cycle.LOW || d.cycle == Cycle.PRICE) {
                         LtrOutlinedTextField(
                             value = d.threshold,
                             onValueChange = { draft = d.copy(threshold = it) },
-                            label = if (d.cycle == Cycle.LOW) "البطارية عند أو أقل من %" else "السعر أقل من كام جنيه؟"
+                            label = if (d.cycle == Cycle.LOW) tr("البطارية عند أو أقل من %", "Battery at or below %") else tr("السعر أقل من كام جنيه؟", "Price below how much?")
                         )
                     }
                     if (d.cycle.battery) {
-                        Text("فحص محلي عند الحفظ وبعدها كل ١٥ دقيقة تقريبًا.", style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                        Text(tr("فحص محلي عند الحفظ وبعدها كل ١٥ دقيقة تقريبًا.", "Checked on the phone when saved, then about every 15 minutes."), style = MaterialTheme.typography.bodySmall, color = vc.muted)
                     }
                     if (d.cycle.watch) {
-                        Text("متابعة إشعارات تطبيق واحد وقت فتح القفل بدون حفظ نص الرسائل.", style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                        Text(tr("متابعة إشعارات تطبيق واحد وقت فتح القفل بدون حفظ نص الرسائل.", "Follows one app's notifications while unlocked, without saving message text."), style = MaterialTheme.typography.bodySmall, color = vc.muted)
                         if (!access) {
                             TextButton(onClick = { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) {
-                                Text("إدارة إذن قراءة الإشعارات")
+                                Text(tr("إدارة إذن قراءة الإشعارات", "Manage notification access"))
                             }
                         }
                         val selected = apps.find { it.pkg == d.pkg }
@@ -177,7 +178,7 @@ fun Main.TasksPanel() {
                                 value = filter,
                                 onValueChange = { filter = it },
                                 modifier = Modifier.fillMaxWidth(),
-                                label = { Text("ابحث باسم تطبيق المصدر") },
+                                label = { Text(tr("ابحث باسم تطبيق المصدر", "Search the source app by name")) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp)
                             )
@@ -194,14 +195,14 @@ fun Main.TasksPanel() {
                             }
                         } else {
                             FilledTonalButton(onClick = { draft = d.copy(pkg = "") }, shape = CircleShape) {
-                                Text("${selected.label} • تغيير المصدر")
+                                Text("${selected.label} • " + tr("تغيير المصدر", "Change source"))
                             }
                         }
                         OutlinedTextField(
                             value = d.word,
                             onValueChange = { draft = d.copy(word = it.take(80)) },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text(if (d.cycle == Cycle.DOWNLOAD) "كلمة اختيارية" else "كلمة أو عبارة مطابقة") },
+                            label = { Text(if (d.cycle == Cycle.DOWNLOAD) tr("كلمة اختيارية", "Optional word") else tr("كلمة أو عبارة مطابقة", "Matching word or phrase")) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp)
                         )
@@ -212,7 +213,7 @@ fun Main.TasksPanel() {
                                         selected = d.cooldown == m,
                                         onClick = { draft = d.copy(cooldown = m) },
                                         label = {
-                                            Text(when (m) { 0 -> "مرة"; 15 -> "كل ١٥ د"; 60 -> "كل ساعة"; else -> "كل يوم" })
+                                            Text(when (m) { 0 -> tr("مرة", "Once"); 15 -> tr("كل ١٥ د", "Every 15 min"); 60 -> tr("كل ساعة", "Hourly"); else -> tr("كل يوم", "Daily") })
                                         }
                                     )
                                 }
@@ -224,27 +225,16 @@ fun Main.TasksPanel() {
                         LtrOutlinedTextField(
                             value = d.minutes,
                             onValueChange = { draft = d.copy(minutes = it) },
-                            label = "بعد كام دقيقة؟ (سيبه فاضي لتاريخ)"
+                            label = tr("بعد كام دقيقة؟ (سيبه فاضي لتاريخ)", "In how many minutes? (leave empty for a date)")
                         )
                     }
                     if (d.minutes.isBlank()) {
-                        LtrOutlinedTextField(
-                            value = d.date,
-                            onValueChange = { draft = d.copy(date = it) },
-                            label = "تاريخ البداية YYYY-MM-DD"
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(onClick = { draft = d.copy(date = LocalDate.now().toString()) }, shape = CircleShape) { Text("النهارده") }
-                            FilledTonalButton(onClick = { draft = d.copy(date = LocalDate.now().plusDays(1).toString()) }, shape = CircleShape) { Text("بكرة") }
-                        }
-                        LtrOutlinedTextField(
-                            value = d.time,
-                            onValueChange = { draft = d.copy(time = it) },
-                            label = "وقت الجهاز HH:mm (24h)"
-                        )
+                        // Design: pick the day and the hour instead of typing YYYY-MM-DD and HH:mm.
+                        DayPicker(selected = d.date, onPick = { draft = d.copy(date = it) })
+                        TimeButton(time = d.time, onPick = { draft = d.copy(time = it) })
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("تنبيه محلي حسب توقيت", style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                        Text(tr("تنبيه محلي حسب توقيت", "Local alert in time zone"), style = MaterialTheme.typography.bodySmall, color = vc.muted)
                         LtrText(ZoneId.systemDefault().id, style = MaterialTheme.typography.labelSmall, color = vc.muted)
                     }
                 }
@@ -252,12 +242,12 @@ fun Main.TasksPanel() {
                 val valid = preview != null && (!d.cycle.watch || access && apps.any { it.pkg == d.pkg } && book().copy(enabled = true).canLearn(d.pkg))
                 if (preview != null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(if (d.cycle.condition) "تنتهي:" else "المرة الجاية:", style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                        Text(if (d.cycle.condition) tr("تنتهي:", "Ends:") else tr("المرة الجاية:", "Next time:"), style = MaterialTheme.typography.bodySmall, color = vc.muted)
                         LtrText(moment(preview.due), style = MaterialTheme.typography.labelLarge, color = vc.accent)
                     }
                 }
                 if (!valid) {
-                    Text("راجع العنوان والموعد أو شروط المتابعة والإذن. ما تضيفش أسرار.", style = MaterialTheme.typography.bodySmall, color = vc.warning)
+                    Text(tr("راجع العنوان والموعد أو شروط المتابعة والإذن. ما تضيفش أسرار.", "Check the title and time, or the follow-up conditions and permission. Don't add secrets."), style = MaterialTheme.typography.bodySmall, color = vc.warning)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
@@ -269,16 +259,16 @@ fun Main.TasksPanel() {
                             val live = d.build(System.currentTimeMillis(), ZoneId.systemDefault(), edit)
                             if (live == null || !Main.foreground || !TaskClock.unlocked(this@TasksPanel)) return@Button
                             if ((pending != null || timed) && (pending == null || pending !== TaskClock.request || pending.expires <= SystemClock.elapsedRealtime())) {
-                                close(); message = "انتهت المهلة"; return@Button
+                                close(); message = tr("انتهت المهلة", "Timed out"); return@Button
                             }
                             if (live.cycle.watch && (!TaskClock.access(this@TasksPanel) || !book().copy(enabled = true).canLearn(live.pkg))) return@Button
                             saving = true
                             if (TaskClock.replace(this@TasksPanel, live, edit)) {
-                                close(); tab = if (live.cycle.condition) 1 else 0; message = "حفظت المهمة على الجهاز"
+                                close(); tab = if (live.cycle.condition) 1 else 0; message = tr("حفظت المهمة على الجهاز", "Saved the task on the phone")
                             } else saving = false
                         }
-                    ) { Text("حفظ") }
-                    TextButton(onClick = { close(); message = "اتلغى التعديل" }) { Text("إلغاء") }
+                    ) { Text(tr("حفظ", "Save")) }
+                    TextButton(onClick = { close(); message = tr("اتلغى التعديل", "Edit cancelled") }) { Text(tr("إلغاء", "Cancel")) }
                 }
             }
         } else {
@@ -289,11 +279,11 @@ fun Main.TasksPanel() {
             ) {
                 Icon(painterResource(R.drawable.ic_plus), null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("تذكير أو متابعة جديدة")
+                Text(tr("تذكير أو متابعة جديدة", "New reminder or follow-up"))
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("القادمة", "المتابعات", "السابقة").forEachIndexed { i, s ->
+                listOf(tr("القادمة", "Upcoming"), tr("المتابعات", "Follow-ups"), tr("السابقة", "Past")).forEachIndexed { i, s ->
                     FilterChip(
                         selected = tab == i,
                         onClick = { tab = i; message = "" },
@@ -311,10 +301,10 @@ fun Main.TasksPanel() {
                 when (tab) {
                     0 -> !r.cycle.condition && r.state in setOf(Life.ACTIVE, Life.PAUSED)
                     1 -> r.cycle.condition && r.state in setOf(Life.ACTIVE, Life.PAUSED)
-                    else -> r.state in setOf(Life.DONE, Life.CANCELLED) || r.lastHit > 0 || r.result.contains("التنبيه")
+                    else -> r.state in setOf(Life.DONE, Life.CANCELLED) || r.lastHit > 0 || r.result.contains(tr("التنبيه", "Alert"))
                 }
             }.sortedWith(
-                compareBy<Reminder> { if (tab == 2 && it.result.contains("مهم •")) 0 else 1 }
+                compareBy<Reminder> { if (tab == 2 && it.result.contains(tr("مهم •", "Important •"))) 0 else 1 }
                     .thenBy { if (tab == 2) -it.stamp else it.next }
             )
 
@@ -326,7 +316,7 @@ fun Main.TasksPanel() {
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(painterResource(R.drawable.ic_tasks), null, tint = vc.muted, modifier = Modifier.size(28.dp))
-                        Text("مفيش مهام هنا دلوقتي", style = MaterialTheme.typography.titleSmall, color = vc.muted)
+                        Text(tr("مفيش مهام هنا دلوقتي", "Nothing here right now"), style = MaterialTheme.typography.titleSmall, color = vc.muted)
                     }
                 }
             }
@@ -334,10 +324,10 @@ fun Main.TasksPanel() {
             if (tab == 2) {
                 val counts = visible.filter { it.lastHit > 0 }.groupBy { it.pkg }
                 counts.forEach { (pkg, hits) ->
-                    val top = hits.count { it.result.startsWith("مهم •") }
+                    val top = hits.count { it.result.startsWith(tr("مهم •", "Important •")) }
                     VeeCard(containerColor = vc.subtle) {
                         Text(
-                            "${apps.find { it.pkg == pkg }?.label ?: pkg} • ${hits.size} متابعات مطابقة، منها $top مهمة",
+                            "${apps.find { it.pkg == pkg }?.label ?: pkg} • " + tr("${hits.size} متابعات مطابقة، منها $top مهمة", "${hits.size} matching follow-ups, $top important"),
                             style = MaterialTheme.typography.bodySmall,
                             color = vc.text
                         )
@@ -350,13 +340,13 @@ fun Main.TasksPanel() {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(r.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                         StatusPill(
-                            text = if (r.state == Life.PAUSED) "متوقفة" else r.cycle.label,
+                            text = if (r.state == Life.PAUSED) tr("متوقفة", "Stopped") else r.cycle.shown,
                             container = if (r.state == Life.PAUSED) vc.warningSoft else vc.accentSoft,
                             contentColor = if (r.state == Life.PAUSED) vc.warning else vc.accent
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (r.cycle.condition) Text("لحد", style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                        if (r.cycle.condition) Text(tr("لحد", "Until"), style = MaterialTheme.typography.bodySmall, color = vc.muted)
                         LtrText(moment(r.next), style = MaterialTheme.typography.labelMedium, color = vc.muted)
                     }
                     if (r.cycle.watch) {
@@ -370,40 +360,98 @@ fun Main.TasksPanel() {
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (tab != 2) {
-                            TextButton(onClick = { start(r) }) { Text("تعديل") }
+                            TextButton(onClick = { start(r) }) { Text(tr("تعديل", "Edit")) }
                             TextButton(onClick = {
                                 val now = System.currentTimeMillis()
-                                if (r.active) replace(r, r.change(now, "متوقفة مؤقتًا", Life.PAUSED))
-                                else if (r.cycle.watch && !TaskClock.access(this@TasksPanel)) message = "راجع إذن المتابعة الأول"
+                                if (r.active) replace(r, r.change(now, tr("متوقفة مؤقتًا", "Paused"), Life.PAUSED))
+                                else if (r.cycle.watch && !TaskClock.access(this@TasksPanel)) message = tr("راجع إذن المتابعة الأول", "Check the follow-up permission first")
                                 else if (r.next <= now && !r.cycle.periodic) start(r)
                                 else {
                                     val resumed = if (r.next <= now) r.advance(now, ZoneId.systemDefault()) else r
-                                    replace(r, resumed.copy(started = now).change(now, "رجعت تشتغل", Life.ACTIVE))
+                                    replace(r, resumed.copy(started = now).change(now, tr("رجعت تشتغل", "Running again"), Life.ACTIVE))
                                 }
-                            }) { Text(if (r.active) "إيقاف" else "استئناف") }
+                            }) { Text(if (r.active) tr("إيقاف", "Pause") else tr("استئناف", "Resume")) }
                             if (!r.cycle.condition && r.active) {
-                                TextButton(onClick = { replace(r, r.snooze(System.currentTimeMillis())) }) { Text("تأجيل ١٠ د") }
+                                TextButton(onClick = { replace(r, r.snooze(System.currentTimeMillis())) }) { Text(tr("تأجيل ١٠ د", "Snooze 10 min")) }
                                 if (r.cycle.periodic) {
                                     TextButton(onClick = {
                                         val now = System.currentTimeMillis()
-                                        replace(r, r.advance(now, ZoneId.systemDefault()).change(now, "تخطيت مرة"))
-                                    }) { Text("تخطي") }
+                                        replace(r, r.advance(now, ZoneId.systemDefault()).change(now, tr("تخطيت مرة", "Skipped once")))
+                                    }) { Text(tr("تخطي", "Skip")) }
                                 }
                             }
-                            TextButton(onClick = { replace(r, r.change(System.currentTimeMillis(), "اتلغت", Life.CANCELLED)) }) {
-                                Text("إلغاء", color = vc.danger)
+                            TextButton(onClick = { replace(r, r.change(System.currentTimeMillis(), tr("اتلغت", "Cancelled"), Life.CANCELLED)) }) {
+                                Text(tr("إلغاء", "Cancel"), color = vc.danger)
                             }
                         } else if (!r.active && r.state != Life.PAUSED) {
                             if (!r.cycle.condition) {
                                 TextButton(onClick = { replace(r, r.snooze(System.currentTimeMillis())); tab = 0 }) {
-                                    Text("تذكير بعد ١٠ د")
+                                    Text(tr("تذكير بعد ١٠ د", "Remind in 10 min"))
                                 }
                             }
-                            TextButton(onClick = { replace(r, null) }) { Text("حذف", color = vc.danger) }
+                            TextButton(onClick = { replace(r, null) }) { Text(tr("حذف", "Delete"), color = vc.danger) }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/** Seven day chips starting today. Stores the ISO date the draft already understands. */
+@Composable
+private fun DayPicker(selected: String, onPick: (String) -> Unit) {
+    val today = LocalDate.now()
+    val locale = if (Lang.english) java.util.Locale.ENGLISH else java.util.Locale("ar")
+    Text(tr("اليوم", "Day"), style = MaterialTheme.typography.titleSmall)
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        (0L..6L).forEach { add ->
+            val day = today.plusDays(add)
+            val name = when (add) {
+                0L -> tr("النهارده", "Today")
+                1L -> tr("بكرة", "Tomorrow")
+                else -> day.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, locale)
+            }
+            FilterChip(
+                selected = selected == day.toString(),
+                onClick = { onPick(day.toString()) },
+                label = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(name, style = MaterialTheme.typography.labelMedium)
+                        Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+            )
+        }
+    }
+}
+
+/** Opens the system time picker and stores HH:mm. */
+@Composable
+private fun TimeButton(time: String, onPick: (String) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val vc = LocalVeeColors.current
+    val parsed = runCatching { java.time.LocalTime.parse(Signals.digits(time).padStart(5, '0')) }.getOrNull()
+    val shown = parsed?.format(
+        DateTimeFormatter.ofPattern("h:mm a", if (Lang.english) java.util.Locale.ENGLISH else java.util.Locale("ar"))
+    ) ?: tr("اختار الساعة", "Pick a time")
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(tr("الساعة", "Time"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        FilledTonalButton(
+            onClick = {
+                val start = parsed ?: java.time.LocalTime.now().plusHours(1).withMinute(0)
+                android.app.TimePickerDialog(
+                    context,
+                    { _, h, m -> onPick("%02d:%02d".format(java.util.Locale.ROOT, h, m)) },
+                    start.hour,
+                    start.minute,
+                    android.text.format.DateFormat.is24HourFormat(context)
+                ).show()
+            },
+            shape = CircleShape
+        ) { Text(shown, color = if (parsed == null) vc.muted else vc.text) }
     }
 }
