@@ -28,7 +28,7 @@ class Understanding {
         return true
     }
     private val correction=Regex("""(?:^|\s)(?:لا |no )?(?:خليها|خليه|قصدي|اقصد|make it|change it to|actually|i meant) +""")
-    private val alarm=Regex("""^(?:(?:اعملي|اعمل|اضبطي|اضبط|ظبطي|ظبط|set(?: an| a)?) )?(?:منبه|alarm|فكريني|فكرني|صحيني|remind me|wake me up)(?: |$)""")
+    private val alarm=Regex("""^(?:(?:اعملي|اعمل|اضبطيلي|اضبطلي|اضبطي|اضبط|ضبطلي|ضبطي|ضبط|ظبطلي|ظبطي|ظبط|سجلي|سجل|set(?: an| a)?) )?(?:منبه|alarm|فكريني|فكرني|صحيني|remind me|wake me up)(?: |$)""")
     private val commands=listOf(
         Skill.NOTE to Regex("""^(?:(?:اكتبي|سجلي|احفظي|take a|save a) +)?(?:ملاحظ[هة]|note)(?:[:، ]+|$)"""),
         Skill.OPEN to Regex("""^(?:افتحيلي|افتحلي|افتحي|افتح|open|launch)(?: +|$)"""),
@@ -40,13 +40,25 @@ class Understanding {
             .replace(Regex("""(\d)(am|pm)$"""),"$1 $2")
             .replace(Regex("""(?: ونص| و نص| and a half)(?= |$)""")," 30")
             .replace(Regex(""" وربع(?= |$)""")," 15")
+            .replace(Regex("""(?:احد|إحد) عشر"""),"11")
+            .replace(Regex("""(?:اثنا|إثنا) عشر"""),"12")
         val words="zero one two three four five six seven eight nine ten eleven twelve".split(" ")
         return Spoken.alarm(line.split(" ").joinToString(" "){
             when(it){
                 "am" -> "ص"
                 "pm" -> "م"
-                "ثلاثة","ثلاثه" -> "3"
-                "واحد" -> "1"
+                "واحد","واحدة","واحده" -> "1"
+                "اتنين","اثنين","تنين" -> "2"
+                "تلاتة","تلاته","ثلاثة","ثلاثه" -> "3"
+                "اربعة","اربعه","أربعة","أربعه" -> "4"
+                "خمسة","خمسه" -> "5"
+                "ستة","سته" -> "6"
+                "سبعة","سبعه" -> "7"
+                "تمانية","تمانيه","ثمانية","ثمانيه" -> "8"
+                "تسعة","تسعه" -> "9"
+                "عشرة","عشره" -> "10"
+                "حداشر","احداشر" -> "11"
+                "اتناشر","اثناشر" -> "12"
                 else -> words.indexOf(it).takeIf { n->n>=0 }?.toString() ?: it
             }
         })?.removePrefix("منبه ")
