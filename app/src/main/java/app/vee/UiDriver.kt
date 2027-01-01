@@ -27,7 +27,9 @@ data class RawUiNode(
     val selected: Boolean = false,
     val pairId: Int = 0,
     val leftEdge:Int = 0,
-    val rightEdge:Int = 0
+    val rightEdge:Int = 0,
+    val parentGroup:Int=0,
+    val toggle:Boolean=false
 )
 
 sealed interface WhatsappVerifyResult {
@@ -230,7 +232,7 @@ object UiDriver {
         var idx = 1
 
         var group = 0
-        fun walk(node: AccessibilityNodeInfo?, depth: Int, pair: Int = 0) {
+        fun walk(node: AccessibilityNodeInfo?, depth: Int, pair: Int = 0, parentGroup:Int=0) {
             if (node == null || depth > 32 || rawNodes.size >= limit) return
             val pkg = node.packageName?.toString().orEmpty()
             val visible = runCatching { node.isVisibleToUser }.getOrDefault(false)
@@ -266,7 +268,7 @@ object UiDriver {
                         enabled = node.isEnabled,
                         visible = true,
                         selected = node.isSelected,
-                        pairId = pair,
+                        pairId = pair, parentGroup=parentGroup, toggle=node.isCheckable,
                         leftEdge = bounds.left, rightEdge = bounds.right,
                         pkg = targetPkg
                     )
@@ -277,15 +279,17 @@ object UiDriver {
             val card = targetPkg == AppRecipes.MAPS && visible && !password && pkg == targetPkg
             val count = node.childCount
             val pairGroup = if (card && count == 2) ++group else 0
-            val rows = mutableMapOf<Pair<Int,Int>,Int>()
+            val siblings=if(visible && !password && pkg==targetPkg && count in 2..10) ++group else 0
+            val rows = if(card && count in 3..40)mutableMapOf<Pair<Int,Int>,Int>() else null
             for (i in 0 until count) {
+                if(rawNodes.size>=limit)break
                 val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
-                val row = if (card && count in 3..40 && child.isVisibleToUser) {
+                val row = if (rows!=null && child.isVisibleToUser) {
                     val rect = android.graphics.Rect()
                     child.getBoundsInScreen(rect)
                     if (rect.isEmpty) 0 else rows.getOrPut(rect.top to rect.bottom) { ++group }
                 } else pairGroup
-                walk(child, depth + 1, row)
+                walk(child, depth + 1, row, siblings)
             }
         }
         walk(root, 0)

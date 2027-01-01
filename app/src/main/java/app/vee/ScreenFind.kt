@@ -7,16 +7,21 @@ import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 
 /** Search visible labels, never type into a field or click an inferred target. */
-data class ScreenFind(val app:String,val term:String) {
+data class ScreenFind(val app:String,val term:String,val navigate:Boolean=false) {
     companion object {
         private val command=Regex("""^افتحي? (.{1,44}?) و(?:دوري|دور|ابحثي|ابحث) (?:على|علي|عن) (.{2,60})$""")
         private val english=Regex("""^open (.{1,44}?) and find (.{2,60})$""",RegexOption.IGNORE_CASE)
+        private val tab=Regex("""^(?:افتحي? (.{1,44}?) و(?:اختاري|اختار|افتحي|افتح) (?:تبويب|قسم) |open (.{1,44}?) and select )(.{2,40})$""",RegexOption.IGNORE_CASE)
         fun parse(input:String):ScreenFind? {
             val line=Spoken.commandText(input).trim()
-            val (app,term)=(command.matchEntire(line) ?: english.matchEntire(line))?.destructured ?: return null
+            val nav=tab.matchEntire(line)
+            val match=nav ?: command.matchEntire(line) ?: english.matchEntire(line) ?: return null
+            val app=match.groupValues[1].ifBlank { match.groupValues[2] }
+            val term=match.groupValues.last()
+            if(nav!=null && TabNavigation.key(term)==null)return null
             if(UiLookup.hasSensitiveOrBidi(app) || PlanSchema.hasBlockedContent(app))return null
             if(UiLookup.hasSensitiveOrBidi(term) || PlanSchema.hasBlockedContent(term) || Spoken.normalized(term).length<2)return null
-            return ScreenFind(app.trim(),term)
+            return ScreenFind(app.trim(),term,nav!=null)
         }
         fun find(pkg:String,term:String,nodes:List<RawUiNode>):Int {
             val key=Spoken.normalized(term)
@@ -35,21 +40,23 @@ object ScreenVisit {
     private var outcome:String?=null
     fun takeResult():String?=outcome.also { outcome=null }
     private val handler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
-    private class Visit(val pkg:String,val term:String,val until:Long){
+    private class Visit(val pkg:String,val term:String,val until:Long,val navigate:Boolean){
         var window:Int?=null
+        var attempted=false
+        var rescanned=false
         var scheduled=false
         var pages=0
         var lastPage=""
         var lastScroll=0L
     }
     fun cancel(){session=null;handler.removeCallbacksAndMessages(null)}
-    fun begin(c:Activity,pkg:String,term:String):Boolean {
+    fun begin(c:Activity,pkg:String,term:String,navigate:Boolean=false):Boolean {
         if(!TaskClock.unlocked(c) || ChatAccess.current==null || PlanRunner.isActive() ||
             Domain.VISION in SkillClock.off(c) || pkg in c.book().excluded || PlanSchema.isBlockedPackage(pkg))return false
         val intent=c.packageManager.getLaunchIntentForPackage(pkg) ?: return false
         cancel()
         outcome=null
-        val visit=Visit(pkg,term,SystemClock.elapsedRealtime()+12_000)
+        val visit=Visit(pkg,term,SystemClock.elapsedRealtime()+12_000,navigate)
         session=visit
         handler.postDelayed({if(session===visit)cancel()},12_000)
         return runCatching {c.startActivity(intent);true}.getOrElse {cancel();false}
@@ -77,6 +84,37 @@ object ScreenVisit {
             if(root.packageName?.toString()!=v.pkg || root.windowId!=v.window)return@Runnable cancel()
             val tree=UiDriver.collectTree(root,v.pkg)
             val rows=tree.rawNodes.filter { it.pkg==v.pkg && it.visible && !it.password }
+            if(v.navigate){
+                val target=TabNavigation.target(v.pkg,v.term,rows)
+                if(target==null && !v.rescanned){
+                    v.rescanned=true
+                    scheduleRescan()
+                    return@Runnable
+                }
+                if(target!=null && !target.selected && !v.attempted){
+                    val node=tree.nodeMap[target.nodeId]
+                    if(node!=null && node.refresh() && node.windowId==v.window && node.packageName==v.pkg &&
+                        node.isClickable && !node.isSelected && !node.isCheckable && !node.isEditable &&
+                        !node.isPassword && node.isVisibleToUser && node.isEnabled &&
+                        node.text?.toString().orEmpty()==target.text && node.contentDescription?.toString().orEmpty()==target.desc &&
+                        SystemClock.elapsedRealtime()<v.until && TaskClock.unlocked(c)){
+                        v.attempted=true
+                        node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+                        scheduleRescan()
+                        return@Runnable
+                    }
+                }
+                val verified=target?.selected==true
+                cancel()
+                outcome=when {
+                    verified && v.attempted -> "اتأكدت إن التبويب المطلوب اتفتح"
+                    verified -> "التبويب ده مفتوح بالفعل"
+                    v.attempted -> "مقدرتش أتأكد من الاختيار، مش هكرره"
+                    else -> "ملقتش تبويب واحد مطابق. ما ضغطتش على حاجة"
+                }
+                Toast.makeText(c,outcome,Toast.LENGTH_LONG).show()
+                return@Runnable
+            }
             val count=ScreenFind.find(v.pkg,v.term,rows)
             val page=rows.map { it.text to it.desc }.hashCode().toString()
             if(count==0 && v.pages<2 && page!=v.lastPage && now-v.lastScroll>=400){

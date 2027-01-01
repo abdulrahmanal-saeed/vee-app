@@ -71,17 +71,17 @@ class AssistantReview:ComponentActivity(){
             SystemClock.elapsedRealtime()<until && Handoff.current==null && ChatAccess.current?.busy()==false
         Column(Modifier.fillMaxSize().background(vc.backgroundBrush).safeDrawingPadding()
             .verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-            Text(if(find==null)"مراجعة خطة فتح التطبيقات" else "بحث محلي على الشاشة",style=MaterialTheme.typography.headlineSmall,color=vc.text)
+            Text(if(find==null)"مراجعة خطة فتح التطبيقات" else if(find.navigate)"اختيار تبويب" else "بحث محلي على الشاشة",style=MaterialTheme.typography.headlineSmall,color=vc.text)
             Text(command,color=vc.text)
             if(find!=null){
                 val target=remember { (deviceMatch(find.app) as? AppMatch.Exact)?.app }
                 if(target==null) Text("راجع اسم التطبيق والاستثناءات",color=vc.text)
                 else {
-                    Text("هفتح "+target.label+" وأدوّر على النص الظاهر محليًا لمدة ١٢ ثانية، بحد أقصى تمريرتين. مش هضغط على أي نتيجة.",color=vc.text)
+                    Text(if(find.navigate)"هفتح "+target.label+" وأختار تبويب "+find.term+" مرة واحدة لو لقيته بوضوح. هراجع الاختيار محليًا خلال ١٢ ثانية." else "هفتح "+target.label+" وأدوّر على النص الظاهر محليًا لمدة ١٢ ثانية، بحد أقصى تمريرتين. مش هضغط على أي نتيجة.",color=vc.text)
                     Button(onClick={
-                        if(ready() && ScreenVisit.begin(this@AssistantReview,target.pkg,find.term))searching=true
+                        if(ready() && ScreenVisit.begin(this@AssistantReview,target.pkg,find.term,find.navigate))searching=true
                         else message="اتأكد من تفعيل تسهيل الاستخدام والرؤية وإن مفيش طلب تاني شغّال"
-                    }){Text("السماح بالبحث مرة واحدة")}
+                    }){Text(if(find.navigate)"اختاري التبويب مرة واحدة" else "السماح بالبحث مرة واحدة")}
                     if(outcome.isNotBlank())Text(outcome,color=vc.text)
                 }
             }else{
