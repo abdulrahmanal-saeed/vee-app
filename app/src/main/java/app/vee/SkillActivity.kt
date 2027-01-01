@@ -289,6 +289,23 @@ class SkillActivity : ComponentActivity() {
                             }
                         }
 
+                        if(Domain.AUTO !in off && Domain.VISION !in off){
+                            book().tabs(currentStyle().name).take(3).forEach { item ->
+                                val app=directory().firstOrNull { it.pkg==item.value } ?: return@forEach
+                                val tab=item.key.substringAfter('|')
+                                VeeCard {
+                                    Text("فتحت تبويب $tab في "+app.label+" في "+item.count+" أيام مختلفة.")
+                                    Text("أفتحه تاني؟ هراجع التبويب من الشاشة الحالية.",color=vc.muted)
+                                    Button(onClick={
+                                        val resolved=(deviceMatch(app.label) as? AppMatch.Exact)?.app
+                                        if(live() && resolved?.pkg==item.value && item in book().tabs(currentStyle().name)){
+                                            assistantReview("open "+app.label+" and select "+tab)
+                                        }else message="اسم التطبيق أو تفضيلاتك اتغيرت، راجع الطلب"
+                                    }){Text("راجعي الاختصار")}
+                                    TextButton(onClick={changeBook { it.forget(item) };message="نسيت اقتراح التبويب"}){Text("نسيان الاقتراح")}
+                                }
+                            }
+                        }
                         if(Domain.AUTO !in off && Domain.WORK !in off){
                             val memory=book()
                             memory.sequences(currentStyle().name).take(3).forEach { item ->

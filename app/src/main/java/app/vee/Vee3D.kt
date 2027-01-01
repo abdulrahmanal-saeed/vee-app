@@ -39,7 +39,15 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
     @Volatile private var lookX=0f
     @Volatile private var lookY=0f
     @Volatile private var lookChanged=true
-    private val lookListener={ lookChanged=true; sensorsFor(windowVisibility==VISIBLE) }
+    private var inViewport=true
+    private val lookListener={ lookChanged=true; sensorsFor(windowVisibility==VISIBLE && inViewport) }
+    fun setInViewport(shown:Boolean){
+        if(inViewport==shown)return
+        inViewport=shown
+        val active=shown && windowVisibility==VISIBLE
+        loop?.visible=active
+        sensorsFor(active)
+    }
     /** Tilt to move her a little; shake to wake her (or make her dizzy if she is awake). */
     private val motion=VeeMotion(context){ play(if(director.sleepy) "WakeUp" else "Dizzy") }
     private fun sensorsFor(shown:Boolean){
@@ -68,7 +76,7 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
 
     override fun onAttachedToWindow(){ super.onAttachedToWindow(); VeeLook.listen(lookListener) }
     override fun onDetachedFromWindow(){ VeeLook.unlisten(lookListener); super.onDetachedFromWindow() }
-    override fun onWindowVisibilityChanged(v:Int){ super.onWindowVisibilityChanged(v); loop?.visible=v==VISIBLE; sensorsFor(v==VISIBLE) }
+    override fun onWindowVisibilityChanged(v:Int){ super.onWindowVisibilityChanged(v); loop?.visible=v==VISIBLE && inViewport; sensorsFor(v==VISIBLE && inViewport) }
 
     override fun onSurfaceTextureAvailable(s:SurfaceTexture,w:Int,h:Int){
         var sx=0f; var sy=0f; var hadFx=false
@@ -89,11 +97,22 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
             val fx=p.fx.particles
             if(fx || hadFx){ frame=FxFrame(p,f[0],f[1],f[2]); fxLayer.postInvalidateOnAnimation() }
             hadFx=fx
-        }.also { it.visible=windowVisibility==VISIBLE; it.start() }
-        sensorsFor(windowVisibility==VISIBLE)
+        }.also { it.visible=windowVisibility==VISIBLE && inViewport; it.start() }
+        sensorsFor(windowVisibility==VISIBLE && inViewport)
     }
     override fun onSurfaceTextureSizeChanged(s:SurfaceTexture,w:Int,h:Int){ loop?.resize(w,h) }
-    override fun onSurfaceTextureDestroyed(s:SurfaceTexture):Boolean { motion.stop(); loop?.finish(); loop=null; return true }
+    override fun onSurfaceTextureDestroyed(s:SurfaceTexture):Boolean {
+        motion.stop()
+        val renderer=loop ?: return true
+        loop=null
+        // EGL still owns this surface. Release it once the render thread exits, off the UI thread.
+        renderer.stopRendering()
+        Thread({
+            renderer.join()
+            s.release()
+        },"VeeSurfaceRelease").start()
+        return false
+    }
     override fun onSurfaceTextureUpdated(s:SurfaceTexture){}
     /** Wear a ready look: the studio shows its face until another expression is picked. */
     fun lookFace(pose:VeePose.()->Unit){ director.express("Idle",SystemClock.uptimeMillis(),pose); hop() }
@@ -159,7 +178,8 @@ internal class VeeLoop(private val context:Context,private val window:Any,@Volat
     fun request(){ synchronized(lock){ dirty=true; lock.notifyAll() } }
     private fun wake(){ synchronized(lock){ lock.notifyAll() } }
     /** Stops the thread and waits for it, so the surface can be released safely. */
-    fun finish(){ synchronized(lock){ running=false; lock.notifyAll() }; runCatching { join(1500) } }
+    fun stopRendering(){ synchronized(lock){ running=false; lock.notifyAll() } }
+    fun finish(){ stopRendering(); runCatching { join(1500) } }
 
     override fun run(){
         val egl=VeeEgl(window,samples)
@@ -183,7 +203,7 @@ internal class VeeLoop(private val context:Context,private val window:Any,@Volat
                 egl.swap()
                 val spent=SystemClock.uptimeMillis()-start
                 val remaining=minimumFrameMs-spent
-                if(remaining>0)sleep(remaining)
+                if(remaining>0)synchronized(lock){ if(running && visible && !dirty)lock.wait(remaining) }
             }
         } catch(e:InterruptedException){
         } catch(e:Throwable){

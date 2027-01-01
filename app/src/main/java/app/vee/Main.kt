@@ -16,6 +16,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -934,7 +936,9 @@ class Main : ComponentActivity() {
                                     ) {
                                         AndroidView(
                                             factory = { Vee3DView(it).also { v -> vee = v } },
-                                            modifier = Modifier.fillMaxSize(),
+                                            modifier = Modifier.fillMaxSize().onGloballyPositioned { coords ->
+                                                vee?.setInViewport(!coords.boundsInWindow().isEmpty)
+                                            },
                                             update = { it.recolor(tone.toArgb()); it.orbit = false; it.show(expression) }
                                         )
                                     }
