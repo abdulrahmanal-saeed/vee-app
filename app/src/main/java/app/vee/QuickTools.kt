@@ -120,7 +120,7 @@ private fun Context.nearbyPlaces(query: String): Reply {
 
 private fun Context.memoUpdate(query: String, newText: String): Reply {
     val memos = MemoStore.list(this)
-    val target = memos.firstOrNull { it.text.contains(query, ignoreCase = true) } ?: return fail(tr("مش لاقية مذكرة باسم «$query»", "I can't find a memo matching \"$query\""))
+    val target = memos.singleOrNull { it.text.contains(query, ignoreCase = true) } ?: return fail(tr("مش لاقية مذكرة باسم «$query»", "I can't find a memo matching \"$query\""))
     val arr = org.json.JSONArray()
     for (m in memos) {
         val o = org.json.JSONObject().put("id", m.id).put("text", if (m.id == target.id) newText else m.text)
@@ -145,7 +145,8 @@ private fun Context.permissionStatus(): Reply {
 }
 
 private fun Context.mailAccounts(): Reply {
-    return Reply(tr("البريد بيشتغل بمسودة عبر تطبيق البريد على الجهاز، من غير حساب منفصل.", "Mail works as a draft through the device email app, no separate account."), Mood.Speaking)
+    val user=prefs.getString("imapUser",null)
+    return Reply(user ?: tr("مفيش حساب بريد محفوظ","No saved mail account"),Mood.Wink)
 }
 
 private fun Context.setFontScale(up: Boolean): Reply {
@@ -153,7 +154,7 @@ private fun Context.setFontScale(up: Boolean): Reply {
     return try {
         val current = Settings.System.getFloat(contentResolver, Settings.System.FONT_SCALE, 1.0f)
         val next = (current + if (up) 0.15f else -0.15f).coerceIn(0.85f, 1.5f)
-        if (Settings.System.putFloat(contentResolver, Settings.System.FONT_SCALE, next)) {
+        if (Settings.System.putFloat(contentResolver, Settings.System.FONT_SCALE, next) && Settings.System.getFloat(contentResolver,Settings.System.FONT_SCALE)==next) {
             Reply(if (up) tr("كبّرت الخط", "Made the text bigger") else tr("صغّرت الخط", "Made the text smaller"), Mood.Wink)
         } else fail(tr("مش قادرة أظبط الخط", "I can't set the font scale"))
     } catch (_: Exception) {

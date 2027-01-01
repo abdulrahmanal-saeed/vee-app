@@ -42,7 +42,7 @@ object AutomationStore {
 
     fun delete(ctx: Context, query: String): Boolean {
         val items = read(ctx)
-        val target = items.firstOrNull { it.name.contains(query, ignoreCase = true) || it.body.contains(query, ignoreCase = true) } ?: return false
+        val target = items.singleOrNull { it.name.contains(query, ignoreCase = true) || it.body.contains(query, ignoreCase = true) } ?: return false
         write(ctx, items.filter { it.id != target.id })
         return true
     }

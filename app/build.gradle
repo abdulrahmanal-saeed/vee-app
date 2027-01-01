@@ -14,14 +14,17 @@ android {
         applicationId 'app.vee'
         minSdk 28
         targetSdk 36
-        versionCode 56
-        versionName '0.51'
+        versionCode 57
+        versionName '0.52'
         def workerUrl = (project.findProperty('veeWorkerUrl') ?: 'https://vee-personal-bebo-7d92.wayshift.workers.dev').toString().replace('\\', '\\\\').replace('"', '\\"')
         buildConfigField "String", "VEE_WORKER_URL", "\"${workerUrl}\""
     }
+    packaging { resources { merges += ['META-INF/LICENSE.md','META-INF/NOTICE.md'] } }
     buildFeatures { compose true; buildConfig true }
 }
 dependencies {
+    implementation 'com.sun.mail:android-mail:1.6.7'
+    implementation 'com.sun.mail:android-activation:1.6.7'
     testImplementation 'org.json:json:20240303'
     testImplementation 'junit:junit:4.13.2'
     implementation files('libs/vosk.aar','libs/jna.aar','libs/tesseract4android-4.9.0.aar')

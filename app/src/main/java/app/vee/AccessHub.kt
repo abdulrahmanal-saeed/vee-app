@@ -113,11 +113,13 @@ class AccessHub:ComponentActivity(){
                 Text(tr("الصلاحيات والأدوات","Permissions and tools"),style=MaterialTheme.typography.headlineSmall,color=vc.text)
                 Text(tr("اختار المصدر اللي محتاجه بس. السماح مش بيشغّل مهمة.","Choose only the sources you need. Granting access runs no task."),color=vc.muted)
                 if(notice.isNotEmpty())Text(notice,color=vc.accent)
+                val declared=remember(tick){
+                    packageManager.getPackageInfo(packageName,android.content.pm.PackageManager.GET_PERMISSIONS)
+                        .requestedPermissions.orEmpty()
+                }
                 LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){
                     items(Source.entries,key={it.name}) { s ->
                         val active=remember(tick){
-                            val declared=packageManager.getPackageInfo(packageName,android.content.pm.PackageManager.GET_PERMISSIONS)
-                                .requestedPermissions.orEmpty()
                             s.runtime(Build.VERSION.SDK_INT).all { it in declared }
                         }
                         val ok=remember(tick){allowedSource(s)}

@@ -169,7 +169,7 @@ fun Context.networkTool(command: String): Reply? {
         return when {
             line.contains("مقترن") || line.contains("الاجهزه المقترنه") -> guarded("bluetooth_paired_devices", command) { btPaired() }
             line.contains("متصل") -> guarded("bluetooth_connected_devices", command) { btConnected() }
-            line.contains("قريب") || line.contains("مسح") -> guarded("bluetooth_nearby_devices", command) { openSystemSetting(Settings.ACTION_BLUETOOTH_SETTINGS, tr("فتحت إعدادات البلوتوث للمسح", "Opened Bluetooth settings to scan")) }
+            line.contains("قريب") || line.contains("مسح") -> extraTool("bluetooth_nearby_devices")
             line.contains("شغل") || line.contains("افتح") || line.contains("فعل") -> guarded("open_bluetooth", command) { btToggle(true) }
             line.contains("قفل") || line.contains("طفي") || line.contains("اقفل") -> guarded("close_bluetooth", command) { btToggle(false) }
             else -> guarded("bluetooth_state", command) { btStatus() }

@@ -34,7 +34,7 @@ private fun ToolRow(tool: Tool, onChanged: () -> Unit) {
     val enabled = ToolCatalog.isEnabled(ctx, tool.id)
     val policy = ToolCatalog.policyFor(ctx, tool)
     val (pillBg, pillFg) = tool.risk.pillColors(vc)
-    val planned = tool.status == ToolStatus.PLANNED
+    val planned = tool.status in setOf(ToolStatus.PLANNED,ToolStatus.UNVERIFIED)
 
     VeeCard(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -58,9 +58,10 @@ private fun ToolRow(tool: Tool, onChanged: () -> Unit) {
                         contentColor = pillFg,
                         dotColor = pillBg
                     )
+                    if(tool.status==ToolStatus.HANDOFF)Text(tr("إكمال يدوي","Hand-off"),color=vc.muted)
                     if (planned) {
                         StatusPill(
-                            text = tr("قريبًا", "Soon"),
+                            text = if(tool.status==ToolStatus.UNVERIFIED)tr("قيد التحقق","Unverified") else tr("قريبًا", "Soon"),
                             container = vc.subtle,
                             contentColor = vc.muted
                         )
@@ -73,6 +74,9 @@ private fun ToolRow(tool: Tool, onChanged: () -> Unit) {
                         color = vc.muted
                     )
                 }
+            }
+            if(tool.id in ExtraRequests.labels && enabled && policy!=ToolPolicy.DENY){
+                TextButton(onClick={ctx.extraTool(tool.id)}){ Text(tr("فتح","Open")) }
             }
             Switch(
                 checked = enabled,
@@ -149,8 +153,8 @@ fun ToolSettings() {
                 )
                 Text(
                     text = tr(
-                        "التغييرات بتطبّق على الطلب الجاي. الأدوات الحساسة بتطلب موافقتك قبل التنفيذ.",
-                        "Changes apply to the next request. Sensitive tools ask for your approval before running."
+                        "السياسة للأوامر المحلية. الإكمال اليدوي بيحتاج خطوة منك. المهارات القديمة لها إعدادات منفصلة.",
+                        "Policies apply to local commands. Hand-offs require your input. Existing skills have separate controls."
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = vc.muted

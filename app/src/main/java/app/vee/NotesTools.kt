@@ -66,14 +66,14 @@ object MemoStore {
 
     fun markDone(ctx: Context, query: String): Boolean {
         val memos = read(ctx)
-        val target = memos.firstOrNull { it.text.contains(query, ignoreCase = true) && !it.done } ?: return false
+        val target = memos.singleOrNull { it.text.contains(query, ignoreCase = true) && !it.done } ?: return false
         write(ctx, memos.map { if (it.id == target.id) it.copy(done = true) else it })
         return true
     }
 
     fun delete(ctx: Context, query: String): Boolean {
         val memos = read(ctx)
-        val target = memos.firstOrNull { it.text.contains(query, ignoreCase = true) } ?: return false
+        val target = memos.singleOrNull { it.text.contains(query, ignoreCase = true) } ?: return false
         write(ctx, memos.filter { it.id != target.id })
         return true
     }
@@ -122,6 +122,11 @@ fun Context.notesTool(command: String): Reply? {
     if (line.isBlank()) return null
 
     // المذكرات
+    val findMemo=Regex("""^(?:دوري في المذكرات عن|ابحثي في المذكرات عن) (.{2,80})$""").matchEntire(line)
+    if(findMemo!=null)return guarded("memo_search",command){
+        val hits=MemoStore.list(this).filter { Spoken.normalized(it.text).contains(findMemo.groupValues[1]) }
+        Reply(hits.take(10).joinToString("\n"){ it.text.take(160) }.ifBlank { "مفيش مذكرات مطابقة" },Mood.Wink)
+    }
     val memoAdd = Regex("""^(?:اكتب مذكره|اكتب مذكرة|احفظ مذكره|احفظ مذكرة|سجلي مذكره|سجلي مذكرة|مذكره جديده|مذكرة جديدة)(?: +|: +|)(.+)$""").find(line)
     if (memoAdd != null) return guarded("memo_create", command) { memoCreate(memoAdd.groupValues[1].trim()) }
 

@@ -15,7 +15,7 @@ object ToolGate {
     fun end(a:Activity){ grants.remove(a); pending.remove(a)?.dismiss() }
     fun reset(){ grants.clear() }
     fun decide(tool:Tool?,enabled:Boolean,policy:ToolPolicy,until:Long,now:Long):Gate {
-        if(tool==null || tool.status!=ToolStatus.LIVE || !enabled || policy==ToolPolicy.DENY)return Gate.STOP
+        if(tool==null || tool.status !in setOf(ToolStatus.LIVE,ToolStatus.HANDOFF) || !enabled || policy==ToolPolicy.DENY)return Gate.STOP
         if(tool.risk==ToolRisk.DESTRUCTIVE)return Gate.ASK
         if(policy==ToolPolicy.AUTO || (policy==ToolPolicy.ASK_ONCE && until>now))return Gate.RUN
         return Gate.ASK
@@ -34,7 +34,11 @@ object ToolGate {
         val slot=scope+"|"+id
         val decision=decide(tool,true,policy,grants[a]?.get(slot) ?: 0,now)
         if(decision==Gate.STOP)return stopped()
-        if(decision==Gate.RUN)return runCatching(action).getOrElse { stopped() }
+        if(decision==Gate.RUN){
+            val result=runCatching(action).getOrElse { stopped() }
+            return if(tool.risk==ToolRisk.SENSITIVE && result.mood==Mood.Speaking)
+                Reply(result.text,Mood.Idle) else result
+        }
         val until=now+30_000
         val name=tr(tool.nameAr,tool.nameEn)
         fun show(d:AlertDialog){

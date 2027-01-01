@@ -42,6 +42,7 @@ enum class LocalControl(val panel:String?=null) {
 }
 
 fun Context.localControl(command:String):Reply? {
+    ExtraRequests.match(command)?.let { id -> return extraTool(id) }
     if(Spoken.normalized(Spoken.commandText(command)) in setOf("خدي لقطه شاشه","خدي لقطة شاشة","صوري الشاشه","صوري الشاشة","take screenshot"))
         return guarded("screenshot_take",command){
             startActivity(Intent(this,Vision::class.java))

@@ -39,7 +39,7 @@ enum class ToolDomain(val ar: String, val en: String) {
     SKILLS("المهارات والأتمتة", "Skills & automation")
 }
 
-enum class ToolStatus { PLANNED, LIVE }
+enum class ToolStatus { PLANNED, LIVE, HANDOFF, UNVERIFIED }
 
 data class Tool(
     val id: String,
@@ -69,6 +69,14 @@ object ToolCatalog {
     private fun planned(id: String, ar: String, en: String, risk: ToolRisk, domain: ToolDomain, permission: String = "") =
         t(id, ar, en, risk, domain, permission = permission, status = ToolStatus.PLANNED)
 
+    private val delegated=setOf("wifi_forget","wifi_set_enabled","wifi_disconnect","open_bluetooth","close_bluetooth",
+        "system_settings_set_eye_comfort","camera_take_photo","play_store_install","play_store_open_app_page",
+        "send_to_sms_message","phone_dial","contacts_create","calendar_create_event","calendar_update_event",
+        "calendar_delete_event","mail_send","web_fetch","web_search","shopping_compare","map_navigate",
+        "alarm_modify_alarm","alarm_set_alarm","screenshot_open","screenshot_open_latest","location_search_nearby_place")
+    private val unchecked=setOf("list_skills","add_skill","update_skill","remove_skill","enable_skill","disable_skill","device_app_sensitive_audit","system_settings_set_user_rotation",
+        "sysinfo_thread","scheduled_task_list","scheduled_task_create","scheduled_task_delete",
+        "shortcut_save_agent_prompt","shortcut_save_direct_tool","play_store_check_app")
     val all: List<Tool> = listOf(
         // ── حالة الجهاز (موجود جزئيًا) ──────────────────────────────
         s("device_battery_status", "حالة البطارية", "Battery status", ToolRisk.SAFE, ToolDomain.DEVICE),
@@ -97,16 +105,16 @@ object ToolCatalog {
         s("wifi_scan_networks", "مسح شبكات واي فاي", "Scan Wi-Fi networks", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.NEARBY_WIFI_DEVICES"),
         s("wifi_configured_networks", "الشبكات المحفوظة", "Saved Wi-Fi networks", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.ACCESS_WIFI_STATE"),
         s("wifi_set_enabled", "تشغيل/إيقاف واي فاي", "Toggle Wi-Fi", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.CHANGE_WIFI_STATE"),
-        planned("wifi_connect", "اتصال بشبكة", "Connect to Wi-Fi", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.CHANGE_WIFI_STATE"),
+        s("wifi_connect", "اتصال بشبكة", "Connect to Wi-Fi", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.CHANGE_WIFI_STATE"),
         s("wifi_disconnect", "قطع اتصال واي فاي", "Disconnect Wi-Fi", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.CHANGE_WIFI_STATE"),
-        planned("wifi_forget", "نسيان شبكة", "Forget Wi-Fi", ToolRisk.DESTRUCTIVE, ToolDomain.NETWORK, "android.permission.CHANGE_WIFI_STATE"),
+        s("wifi_forget", "نسيان شبكة من الإعدادات", "Forget Wi-Fi in Settings", ToolRisk.DESTRUCTIVE, ToolDomain.NETWORK, "android.permission.CHANGE_WIFI_STATE"),
 
         // ── بلوتوث ──────────────────────────────────────────────────
         s("bluetooth_state", "حالة البلوتوث", "Bluetooth state", ToolRisk.SAFE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_CONNECT"),
-        planned("bluetooth_nearby_devices", "الأجهزة القريبة", "Nearby Bluetooth devices", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_SCAN"),
+        s("bluetooth_nearby_devices", "الأجهزة القريبة", "Nearby Bluetooth devices", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_SCAN"),
         s("bluetooth_paired_devices", "الأجهزة المقترنة", "Paired Bluetooth devices", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_CONNECT"),
         s("bluetooth_connected_devices", "الأجهزة المتصلة", "Connected Bluetooth devices", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_CONNECT"),
-        planned("bluetooth_pair_device", "اقتران جهاز", "Pair Bluetooth device", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_CONNECT"),
+        s("bluetooth_pair_device", "اقتران جهاز", "Pair Bluetooth device", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_CONNECT"),
         s("open_bluetooth", "فتح البلوتوث", "Open Bluetooth", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_CONNECT"),
         s("close_bluetooth", "إغلاق البلوتوث", "Close Bluetooth", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.BLUETOOTH_CONNECT"),
 
@@ -162,7 +170,7 @@ object ToolCatalog {
 
         // ── الاتصالات ───────────────────────────────────────────────
         s("sms_list", "قراءة الرسائل", "Read SMS", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.READ_SMS"),
-        s("send_to_sms_message", "إرسال رسالة", "Send SMS", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.SEND_SMS"),
+        s("send_to_sms_message", "مسودة وإرسال من تطبيق الرسائل", "Review SMS in Messages", ToolRisk.SENSITIVE, ToolDomain.COMM),
         s("call_log_list", "سجل المكالمات", "Call log", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.READ_CALL_LOG"),
         s("phone_dial", "طلب رقم", "Dial number", ToolRisk.SENSITIVE, ToolDomain.COMM),
         s("contacts_list", "جهات الاتصال", "Contacts list", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.READ_CONTACTS"),
@@ -178,10 +186,10 @@ object ToolCatalog {
 
         // ── البريد ──────────────────────────────────────────────────
         s("mail_account_list", "حسابات البريد", "Mail accounts", ToolRisk.SENSITIVE, ToolDomain.MAIL),
-        planned("mail_account_save", "حفظ حساب بريد", "Save mail account", ToolRisk.SENSITIVE, ToolDomain.MAIL),
+        s("mail_account_save", "حفظ حساب بريد", "Save mail account", ToolRisk.SENSITIVE, ToolDomain.MAIL),
         s("mail_list", "قائمة الرسائل", "Mail list", ToolRisk.SENSITIVE, ToolDomain.MAIL),
         s("mail_read", "قراءة رسالة", "Read mail", ToolRisk.SENSITIVE, ToolDomain.MAIL),
-        s("mail_send", "إرسال بريد", "Send mail", ToolRisk.SENSITIVE, ToolDomain.MAIL),
+        s("mail_send", "مسودة بريد", "Draft mail", ToolRisk.SENSITIVE, ToolDomain.MAIL),
         s("mail_delete", "حذف رسالة", "Delete mail", ToolRisk.DESTRUCTIVE, ToolDomain.MAIL),
 
         // ── المذكرات والمهام ────────────────────────────────────────
@@ -197,16 +205,16 @@ object ToolCatalog {
         s("workflow_save", "حفظ أتمتة", "Save workflow", ToolRisk.SENSITIVE, ToolDomain.NOTES),
         s("workflow_list", "قائمة الأتمتة", "List workflows", ToolRisk.SENSITIVE, ToolDomain.NOTES),
         s("workflow_delete", "حذف أتمتة", "Delete workflow", ToolRisk.DESTRUCTIVE, ToolDomain.NOTES),
-        planned("voice_memo_read", "قراءة مذكرة صوتية", "Read voice memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
-        planned("voice_memo_update", "تعديل مذكرة صوتية", "Update voice memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
+        s("voice_memo_read", "قراءة مذكرة صوتية", "Read voice memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
+        s("voice_memo_update", "تسجيل أو تغيير المذكرة", "Record or replace voice memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
 
         // ── الموقع والسفر ───────────────────────────────────────────
         s("get_location", "الموقع الحالي", "Current location", ToolRisk.SENSITIVE, ToolDomain.LOCATION, "android.permission.ACCESS_FINE_LOCATION"),
         s("location_search_nearby_place", "أماكن قريبة", "Nearby places", ToolRisk.SENSITIVE, ToolDomain.LOCATION, "android.permission.ACCESS_FINE_LOCATION"),
         s("get_installed_map_apps", "تطبيقات الخرائط", "Map apps", ToolRisk.SAFE, ToolDomain.LOCATION),
-        planned("travel_plan_list", "خطط السفر", "Travel plans", ToolRisk.SENSITIVE, ToolDomain.LOCATION),
-        planned("travel_plan_create", "إنشاء خطة سفر", "Create travel plan", ToolRisk.SENSITIVE, ToolDomain.LOCATION),
-        planned("travel_plan_update", "تعديل خطة سفر", "Update travel plan", ToolRisk.SENSITIVE, ToolDomain.LOCATION),
+        s("travel_plan_list", "خطط السفر", "Travel plans", ToolRisk.SENSITIVE, ToolDomain.LOCATION),
+        s("travel_plan_create", "إنشاء خطة سفر", "Create travel plan", ToolRisk.SENSITIVE, ToolDomain.LOCATION),
+        s("travel_plan_update", "تعديل خطة سفر", "Update travel plan", ToolRisk.SENSITIVE, ToolDomain.LOCATION),
 
         // ── الإشعارات ───────────────────────────────────────────────
         s("sysinfo_query", "ملخص الإشعارات", "Notification summary", ToolRisk.SENSITIVE, ToolDomain.NOTIFY),
@@ -228,16 +236,22 @@ object ToolCatalog {
         s("disable_skill", "تعطيل مهارة", "Disable skill", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
         s("shortcut_save_agent_prompt", "اختصار بطلب وكيل", "Save agent shortcut", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
         s("shortcut_save_direct_tool", "اختصار أداة مباشرة", "Save tool shortcut", ToolRisk.SENSITIVE, ToolDomain.SKILLS)
-    )
+    ).map { tool ->
+        when(tool.id){
+            in delegated -> tool.copy(status=ToolStatus.HANDOFF)
+            in unchecked -> tool.copy(status=ToolStatus.UNVERIFIED)
+            else -> tool
+        }
+    }
 
     fun available(ctx:Context,id:String):Boolean {
         val tool=byId(id) ?: return false
-        return tool.status==ToolStatus.LIVE && isEnabled(ctx,id) && policyFor(ctx,tool)!=ToolPolicy.DENY
+        return tool.status in setOf(ToolStatus.LIVE,ToolStatus.HANDOFF) && isEnabled(ctx,id) && policyFor(ctx,tool)!=ToolPolicy.DENY
     }
     fun byId(id: String): Tool? = all.firstOrNull { it.id == id }
     fun byDomain(domain: ToolDomain): List<Tool> = all.filter { it.domain == domain }
     fun domains(): List<ToolDomain> = ToolDomain.entries.filter { d -> all.any { it.domain == d } }
-    fun live(): List<Tool> = all.filter { it.status == ToolStatus.LIVE }
+    fun live(): List<Tool> = all.filter { it.status in setOf(ToolStatus.LIVE,ToolStatus.HANDOFF) }
     fun search(query: String): List<Tool> {
         val q = query.trim().lowercase()
         if (q.isEmpty()) return all
