@@ -353,6 +353,10 @@ class Main : ComponentActivity() {
                     return@launch
                 }
                 val decision = decideLocal(understanding, command, android.os.SystemClock.elapsedRealtime())
+                if(sendIfExplicit(command,decision){foreground && hasWindowFocus()}){
+                    mood=Mood.Wink;reply="فتحت واتساب";return@launch
+                }
+                if(!foreground)return@launch
                 val answer = handle(decision)
                 saved = notes()
                 logTick++

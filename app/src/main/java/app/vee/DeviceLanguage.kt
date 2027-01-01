@@ -6,10 +6,20 @@ object DeviceLanguage {
     private val address = Regex("""(?i)[\s،,]+(?:يا|ي|hey)\s*(?:vee|v|ڤي+|في+)[.!؟،,\s]*$""")
     private val lead = Regex("""(?i)^(?:ممكن|لو سمحت[يى]?|بعد اذنك|من فضلك|عايزك|عاوزك|please)[،, ]+""")
     private val join = Regex("""(?i)[،, ]+(?:(?:وبعدين|بعدين|وبعدها|بعدها|ثم|بعد كده|وبعد كده|and then|then|and)\s+|و\s*|(?=(?:[اإ]بعت[يى]?|[اأ]رسل[يى]?)\s+))(?=(?:افتح|إفتح|شغل|خش|وديني|ادخل|ابعت|إبعت|ابعتي|ارسل|أرسل|جهز|open|launch|send))""")
+    private val findAndTell=Regex("""(?i)^(.+?)\s+(?:و?دور(?:ي)?(?:لي)?|و?ابحث(?:ي)?)\s+عل[ىي]\s+(.+?)\s+و(?:قول[يى]?\s+(?:ليها|ليه|لها|له)|قولها|قوله|قوليلها|قوليله)\s+(.+)$""")
     private val send = Regex("""(?i)^(?:[اإ]بعت[يى]?|[اأ]رسل[يى]?|جهز[يى]?|send)\s+(?:(?:رسال[هة]|مسج|مسيج|ميسج|message)\s+)?(?:لـ?\s*|[اإ]ل[ىي]\s+|to\s+)?(.+)$""")
     private val separator = Regex("""(?i)(?:\s*[:،,]\s*|\s+(?:بالنص|قوليله|قوليلها|قوله|قولها|قول[يى]? +(?:ليها|ليه|له|لها)|saying|text)[:،, ]+|\s+(?=[إا]ن[يا]?\s))""")
     private val implicitBody = Regex("""\s+(?=(?:[أا]نا|[إا]نت|سلام|صباح|مساء|هتأخر|وصلت|تمام|فينك|عامل|ازيك|إزيك|معلش|متنساش|كلمني|تعالى|تعالي)(?:\s|$))""")
     private val explicitWhatsapp = Regex("""(?i)(?:^|\s)(?:ال)?(?:واتس\s*[اآأ]?ب?|whatsapp)(?:\s|[:،]|$)""")
+
+    // Recover a misheard imperative only for a single, unambiguous installed app.
+    fun heardOpen(line:String, match:(String)->AppMatch):Installed? {
+        val tail=Regex("""^(?:يفتح|يفتحلي|يفتح لي|فتحي|فتح|إفتحي|إفتح)[،,: ]+(.+)$""")
+            .matchEntire(line)?.groupValues?.get(1) ?: return null
+        if(Normalizer.isMultiStep(line) || join.containsMatchIn(line)) return null
+        val hint=appName("افتح "+tail) ?: return null
+        return (match(hint) as? AppMatch.Exact)?.app
+    }
 
     fun fromSpeech(raw:String):String {
         val words=Spoken.normalized(raw).split(" ")
@@ -25,7 +35,7 @@ object DeviceLanguage {
         val polite = lead.replaceFirst(line,"").replaceFirst(
             Regex("""^ت(?=فتحي|فتحلي|فتحيلي)"""),"ا").replaceFirst(Regex("""^ت(?=شغلي|شغللي)"""),"")
         // Never strip an address that belongs to dictated content.
-        return if ((opening.containsMatchIn(Normalizer.normalize(polite)) || Regex("""^(?:الساعة كام|الساعه كام|ازيك|أهلا|اهلا|عايز |عاوز )""").containsMatchIn(polite)) && !join.containsMatchIn(polite))
+        return if ((opening.containsMatchIn(Normalizer.normalize(polite)) || Regex("""^(?:الساعة كام|الساعه كام|ازيك|أهلا|اهلا|عايز |عاوز )""").containsMatchIn(polite)) && !join.containsMatchIn(polite) && !findAndTell.matches(polite))
             address.replace(polite,"").trimEnd('،',',',' ','!','؟','?','.')
         else polite
     }
@@ -39,6 +49,12 @@ object DeviceLanguage {
 
     fun parse(raw:String, recent:String?, match:(String)->AppMatch):Decision? {
         val line=clean(raw)
+        findAndTell.matchEntire(line)?.let { result ->
+            val hint=appName(result.groupValues[1]) ?: return clarify()
+            val pkg=(match(hint) as? AppMatch.Exact)?.app?.pkg ?: return clarify()
+            if(Messenger.entries.none { it.pkg==pkg })return clarify()
+            return Decision.Prepare(ActionSpec(Operation.CHAT,result.groupValues[2].trim(),result.groupValues[3],pkg))
+        }
         val parts=join.split(line,limit=2)
         val name=appName(parts.first())
         if (name == null) {

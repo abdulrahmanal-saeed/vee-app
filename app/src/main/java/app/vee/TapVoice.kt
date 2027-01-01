@@ -13,6 +13,7 @@ import android.view.*
 import android.widget.*
 import java.util.concurrent.Executors
 import kotlin.math.*
+import kotlinx.coroutines.*
 
 /** Visible, single-turn microphone owner. No microphone foreground service for a tap. */
 class TapVoice:Activity() {
@@ -21,6 +22,7 @@ class TapVoice:Activity() {
             private set
         private val decode=Executors.newSingleThreadExecutor()
     }
+    private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     private val main=Handler(Looper.getMainLooper())
     private val voice by lazy { Voice(this) }
     private lateinit var title:TextView
@@ -161,7 +163,11 @@ class TapVoice:Activity() {
                 release()
                 if(!canRun())return
                 if(!began && !ready)capture()
-                else edit("","السماع وقف. اكتب الأمر أو المس الدوت تاني.")
+                else edit("",when(error){
+                    SpeechRecognizer.ERROR_NO_MATCH,SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "مسمعتش بوضوح • جرّب بعد كلمة سامعاك"
+                    SpeechRecognizer.ERROR_NETWORK,SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "النت قطع • جرّب السماع المحلي"
+                    else -> "السماع وقف. اكتب الأمر أو المس الدوت تاني."
+                })
             }
             override fun onResults(results:Bundle?){
                 if(system!==recognizer)return
@@ -254,7 +260,8 @@ class TapVoice:Activity() {
         val asName=if(line.length<=40 && line.split(" ").size<=3 && DeviceLanguage.appName(line)==null &&
             !Spoken.safeLocked(line) && !Regex("""^(ابعت|ابعتي|اتصل|سجل|ملاحظة|منبه) """).containsMatchIn(line))
             deviceMatch(line) as? AppMatch.Exact else null
-        val decision=if(asName!=null)Decision.Run(Task(Skill.OPEN,asName.app.pkg))
+        val heard=asName?.app ?: DeviceLanguage.heardOpen(line){ deviceMatch(it) }
+        val decision=if(heard!=null)Decision.Run(Task(Skill.OPEN,heard.pkg))
             else decideLocal(Understanding(),line,SystemClock.elapsedRealtime())
         if(decision is Decision.Say && decision.unknown){
             edit(raw,"ده اللي سمعته، تقصد إيه؟");return
@@ -267,6 +274,15 @@ class TapVoice:Activity() {
             Main.transcript=Main.Companion.Heard(raw)
             startActivity(Intent(this,Main::class.java));finish();return
         }
+        run.isEnabled=false
+        scope.launch {
+            if(sendIfExplicit(line,decision){canRun() && hasWindowFocus()}){finish();return@launch}
+            if(canRun())dispatch(decision,raw)
+        }
+    }
+
+    private fun dispatch(decision:Decision,raw:String){
+        run.isEnabled=true
         val result=handle(decision)
         if(Handoff.current!=null){
             startActivity(Intent(this,Main::class.java));finish();return
@@ -287,6 +303,7 @@ class TapVoice:Activity() {
     private fun cancel(){
         if(cancelled)return
         cancelled=true
+        scope.cancel()
         main.removeCallbacksAndMessages(null)
         runCatching { mic?.stop() }
         val local=system;system=null;local?.destroy()

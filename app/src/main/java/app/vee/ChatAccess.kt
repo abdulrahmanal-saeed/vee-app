@@ -45,6 +45,8 @@ class ChatAccess : AccessibilityService() {
         super.onDestroy()
     }
 
+    fun busy()=request!=null
+
     fun cancel() {
         request = null
         main.removeCallbacksAndMessages(null)
@@ -52,14 +54,14 @@ class ChatAccess : AccessibilityService() {
 
     fun arm(d: Dictation, p: Person, done: (Boolean) -> Unit) {
         cancel()
-        val r = Request(d, p, SystemClock.elapsedRealtime() + 7500, done)
+        val r = Request(d, p, SystemClock.elapsedRealtime() + 12000, done)
         request = r
         main.postDelayed({
             if (request === r) {
                 cancel()
                 done(false)
             }
-        }, 7500)
+        }, 12000)
     }
 
     fun captureCurrent(targetPkg: String): UiDriver.CollectedTree? {
@@ -100,7 +102,7 @@ class ChatAccess : AccessibilityService() {
                     headerText = title.text?.toString().orEmpty(),
                     composerText = entry.text?.toString().orEmpty()
                 )
-                if (verified !is WhatsappVerifyResult.Ok) return
+                if (verified !is WhatsappVerifyResult.Ok || entry.text?.toString()!=r.d.text) return
                 cancel()
                 r.callback(runCatching { send.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false))
             }
@@ -137,6 +139,7 @@ fun Context.openDictation(d: Dictation, p: Person, callback: (Boolean) -> Unit):
     val link = Uri.Builder().scheme("whatsapp").authority("send").appendQueryParameter("phone", phone)
         .appendQueryParameter("text", d.text).build()
     val access = ChatAccess.current?.takeIf { prefs.getBoolean("directSend", false) }
+    if(access?.busy()==true || d.app in book().excluded)return false
     return try {
         startActivity(Intent(Intent.ACTION_VIEW, link).setPackage(d.app).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         if (access != null) access.arm(d, p, callback) else callback(false)

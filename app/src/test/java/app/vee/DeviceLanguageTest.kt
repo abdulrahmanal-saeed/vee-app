@@ -18,6 +18,13 @@ class DeviceLanguageTest {
     @Test fun dotConsent(){
         for(mask in 0..7) assertEquals(mask==7,SpeechMode.allowSystem(mask and 1 != 0,mask and 2 != 0,mask and 4 != 0))
     }
+    @Test fun misheardVerbOnlyForKnownApp(){
+        assertEquals(camera,DeviceLanguage.heardOpen("يفتح الكاميرا",::resolve))
+        assertEquals(camera,DeviceLanguage.heardOpen("يفتح لي تطبيق الكاميرا",::resolve))
+        assertNull(DeviceLanguage.heardOpen("يفتح تطبيق مش موجود",::resolve))
+        assertNull(DeviceLanguage.heardOpen("يفتح الكاميرا وبعدين افتح واتساب",::resolve))
+        assertNull(DeviceLanguage.heardOpen("يفتح Chrame",::resolve))
+    }
     @Test fun shortSpeech(){
         assertEquals("افتحي واتساب",DeviceLanguage.fromSpeech("يا في، افتحي، واتساب."))
         assertEquals("",DeviceLanguage.fromSpeech("افتحي، افتحي، افتحي، واتساب"))
@@ -45,6 +52,21 @@ class DeviceLanguageTest {
         val short=parse("افتح واتساب ابعت مسج لأحمد قولي له بكرة") as Decision.Prepare
         assertEquals("بكرة",short.spec.body)
         assertEquals("أحمد",short.spec.target)
+    }
+    @Test fun directRequiresExplicitTextAndUniqueRecipient(){
+        for(line in listOf("افتح الواتساب دورلي علي Test Name وقولها صباح الخير",
+            "افتحي الواتساب ابعتي مسج ل Test Name قولي ليها صباح الخير")){
+            val spec=(parse(line) as Decision.Prepare).spec
+            assertEquals(ActionSpec(Operation.CHAT,"Test Name","صباح الخير",chat.pkg),spec)
+            assertTrue(DirectChat.requested(line,spec))
+            assertFalse(DirectChat.requested(line,spec.copy(authored=true)))
+            assertFalse(DirectChat.requested("جهزي مسودة صباح الخير",spec))
+            assertFalse(DirectChat.requested(line+" من غير ما تبعت",spec.copy(body="صباح الخير من غير ما تبعت")))
+        }
+        val p=Person("Test Name ☀️","01000000000")
+        assertEquals(p,DirectChat.recipient("test name",listOf(p)))
+        assertNull(DirectChat.recipient("test",listOf(p)))
+        assertNull(DirectChat.recipient("test name",listOf(p,p.copy(number="01100000000"))))
     }
     @Test fun session(){
         val session=AppSession()
