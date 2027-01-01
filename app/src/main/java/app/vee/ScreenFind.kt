@@ -40,7 +40,7 @@ object ScreenVisit {
     private var outcome:String?=null
     fun takeResult():String?=outcome.also { outcome=null }
     private val handler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
-    private class Visit(val pkg:String,val term:String,val until:Long,val navigate:Boolean){
+    private class Visit(val pkg:String,val term:String,val until:Long,val navigate:Boolean,val scope:String){
         var window:Int?=null
         var attempted=false
         var rescanned=false
@@ -56,7 +56,7 @@ object ScreenVisit {
         val intent=c.packageManager.getLaunchIntentForPackage(pkg) ?: return false
         cancel()
         outcome=null
-        val visit=Visit(pkg,term,SystemClock.elapsedRealtime()+12_000,navigate)
+        val visit=Visit(pkg,term,SystemClock.elapsedRealtime()+12_000,navigate,c.currentStyle().name)
         session=visit
         handler.postDelayed({if(session===visit)cancel()},12_000)
         return runCatching {c.startActivity(intent);true}.getOrElse {cancel();false}
@@ -106,6 +106,10 @@ object ScreenVisit {
                 }
                 val verified=target?.selected==true
                 cancel()
+                if(verified && v.attempted && v.scope==c.currentStyle().name && TaskClock.unlocked(c)){
+                    val day=java.time.LocalDate.now().toEpochDay()
+                    c.changeBook { it.verifiedTab(v.pkg,v.term,v.scope,day) }
+                }
                 outcome=when {
                     verified && v.attempted -> "اتأكدت إن التبويب المطلوب اتفتح"
                     verified -> "التبويب ده مفتوح بالفعل"

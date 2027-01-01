@@ -5,6 +5,20 @@ import org.junit.Test
 class TabNavigationTest {
     private val a=RawUiNode(pkg="clock",parentGroup=7,desc="Timer",selected=true)
     private val b=a.copy(desc="Stopwatch",selected=false,clickable=true)
+    @Test fun suggestionsRespectDaysScopeAndForget(){
+        var b=MemoryBook()
+        for(day in listOf(4L,4L,5L,4L))b=b.verifiedTab("clock","Timer","HOME",day)
+        assertTrue(b.tabs("HOME").isEmpty())
+        b=MemoryBook.decode(b.verifiedTab("clock","المؤقت","HOME",6L).encode())
+        val saved=b.tabs("HOME").single()
+        assertEquals(3,saved.count)
+        assertTrue(b.tabs("WORK").isEmpty())
+        assertTrue(b.copy(enabled=false).tabs("HOME").isEmpty())
+        assertTrue(b.exclude("clock",true).items.isEmpty())
+        assertTrue(b.forget(saved).items.isEmpty())
+        assertEquals(b,b.verifiedTab("com.wallet","Timer","HOME",7))
+        assertEquals(b,b.verifiedTab("clock","private name","HOME",7))
+    }
     @Test fun sameGoalAfterReorder(){
         val input=ScreenFind.parse("افتحي الساعة واختاري تبويب ساعة الإيقاف")
         assertTrue(input?.navigate==true)
