@@ -352,7 +352,10 @@ class Main : ComponentActivity() {
                     mood = Mood.Idle; reply = ""
                     return@launch
                 }
-                val decision = decideLocal(understanding, command, android.os.SystemClock.elapsedRealtime())
+                val start=android.os.SystemClock.elapsedRealtime()
+                val local=decideLocal(understanding,command,start)
+                val decision=IntentKnowledge.route(this@Main,command,local,start)
+                if(!foreground || !TaskClock.unlocked(this@Main))return@launch
                 if(sendIfExplicit(command,decision){foreground && hasWindowFocus()}){
                     mood=Mood.Wink;reply="فتحت واتساب";return@launch
                 }
@@ -933,6 +936,7 @@ class Main : ComponentActivity() {
                                     }
                                     if(Voice.lastSource.isNotEmpty()) Text("آخر صوت • "+Voice.lastSource,style=MaterialTheme.typography.labelSmall,color=vc.muted,modifier=Modifier.weight(1f),textAlign=TextAlign.End)
                                 }
+                                if(IntentKnowledge.status.isNotEmpty()) Text(IntentKnowledge.status,style=MaterialTheme.typography.labelSmall,color=vc.muted)
                                 // Main expandable Command Composer Card
                                 VeeCard(
                                     shape = RoundedCornerShape(26.dp),

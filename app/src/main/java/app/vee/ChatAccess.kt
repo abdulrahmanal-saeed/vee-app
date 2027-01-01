@@ -76,6 +76,8 @@ class ChatAccess : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val eventPkg = event?.packageName?.toString().orEmpty()
         if (eventPkg.isEmpty()) return
+        if(event?.eventType==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || event?.eventType==AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+            IntentKnowledge.observed(this,eventPkg)
 
         // 1. Legacy directSend WhatsApp dictation flow (preserved with hardened verification)
         val r = request

@@ -18,6 +18,7 @@ object DeviceIndex {
     private val changes = object : BroadcastReceiver() {
         override fun onReceive(context:Context, intent:Intent) {
             session.clear()
+            IntentKnowledge.cancel()
             if (intent.action!=Intent.ACTION_SCREEN_OFF) refresh(context)
         }
     }

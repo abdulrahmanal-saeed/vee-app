@@ -40,7 +40,7 @@ data class Tone(val greeting:Greeting,val formal:Boolean,val brief:Boolean,val h
     }
 }
 enum class MemoryType(val title:String){ ALIAS("اسم بديل"),CHOICE("اختيار تطبيق"),ROUTINE("عادة فتح"),TONE("أسلوب كتابة") }
-enum class Origin(val title:String){ USER("تعليم مباشر"),PICK("اختيارك في المراجعة"),CHANGE("تصحيحك"),OPEN("فتح من Vee"),SAMPLE("مثال اخترته") }
+enum class Origin(val title:String){ VERIFIED("تعلّم بعد فتح ناجح"), USER("تعليم مباشر"),PICK("اختيارك في المراجعة"),CHANGE("تصحيحك"),OPEN("فتح من Vee"),SAMPLE("مثال اخترته") }
 data class MemoryItem(val type:MemoryType,val key:String,val scope:String,val value:String,val origin:Origin,
                       val count:Int=1,val lastDay:Long=0){
     fun sameSlot(other:MemoryItem)=type==other.type && key==other.key && scope==other.scope

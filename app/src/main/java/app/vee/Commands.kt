@@ -76,6 +76,7 @@ fun Context.respond(decision:Decision):Reply {
     }
     val app=match.app
     val result=launch(packageManager.getLaunchIntentForPackage(app.pkg),"طلبت فتح "+app.label)
+    IntentKnowledge.launched(app.pkg,result.mood==Mood.Wink)
     if(result.mood==Mood.Wink)openedFromVee(app.pkg)
     return result
 }

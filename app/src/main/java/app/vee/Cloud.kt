@@ -70,8 +70,8 @@ object Cloud {
         try{
             connection.instanceFollowRedirects=false
             connection.useCaches=false
-            connection.connectTimeout=6500
-            connection.readTimeout=36000
+            connection.connectTimeout=if(route=="/intent")1050 else 6500
+            connection.readTimeout=if(route=="/intent")1700 else 36000
             connection.requestMethod="POST"
             connection.doOutput=true
             connection.setRequestProperty("Content-Type","application/json")
@@ -93,6 +93,14 @@ object Cloud {
             return JSONObject(connection.inputStream.bufferedReader().use {it.readText()})
         }finally{if(!streaming)connection.disconnect()}
     }
+    fun canClassify(c:Context)=enabled(c) && c.prefs.getBoolean("intentAI",true)
+    fun classify(c:Context,phrase:String):String? {
+        if(!canClassify(c) || IntentKnowledge.publicKey(phrase)!=phrase)return null
+        val body=JSONObject().put("id",UUID.randomUUID().toString()).put("tier","normal")
+            .put("consent",true).put("audio",false).put("text",phrase)
+        return send("/intent",token(c),body).optString("intent").takeIf { it.isNotBlank() }
+    }
+
     fun publicVoice(c:Context):Boolean = enabled(c) && c.prefs.getBoolean("aiVoice",true) &&
         c.prefs.getBoolean("eleven",true) && c.prefs.getBoolean("publicSpeech",true) &&
         c.prefs.getBoolean("voice",true) && c.currentStyle()!=Style.FOCUS &&

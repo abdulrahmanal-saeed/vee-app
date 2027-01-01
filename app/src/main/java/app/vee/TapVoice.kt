@@ -30,6 +30,8 @@ class TapVoice:Activity() {
     private lateinit var run:Button
     private var system:SpeechRecognizer?=null
     private var started=false
+    @Volatile private var utteranceEnd=0L
+    private var alternatives=emptyList<String>()
     private var fallback=false
     @Volatile private var cancelled=false
     @Volatile private var mic:AudioRecord?=null
@@ -151,7 +153,9 @@ class TapVoice:Activity() {
             override fun onBeginningOfSpeech(){began=true}
             override fun onRmsChanged(rmsdB:Float){}
             override fun onBufferReceived(buffer:ByteArray?){}
-            override fun onEndOfSpeech(){ if(system===recognizer)title.text="بفهم طلبك…" }
+            override fun onEndOfSpeech(){
+                if(system===recognizer){utteranceEnd=SystemClock.elapsedRealtime();title.text="بفهم طلبك…"}
+            }
             override fun onPartialResults(partialResults:Bundle?){
                 if(system!==recognizer || !canRun())return
                 val part=partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
@@ -171,7 +175,9 @@ class TapVoice:Activity() {
             }
             override fun onResults(results:Bundle?){
                 if(system!==recognizer)return
-                val text=results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                val guesses=results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                val text=guesses.firstOrNull().orEmpty()
+                alternatives=guesses.drop(1).take(2)
                 release()
                 execute(text)
             }
@@ -231,6 +237,7 @@ class TapVoice:Activity() {
                 samples.clear();frame.fill(0)
             }
             if(cancelled){clip?.fill(0);return@Thread}
+            utteranceEnd=SystemClock.elapsedRealtime()
             val data=clip
             if(data==null){main.post { if(canRun())edit("","مسمعتش بوضوح • الميكروفون اتقفل") };return@Thread}
             main.post { if(canRun())title.text="بفهم طلبك • الميكروفون اتقفل" }
@@ -253,6 +260,7 @@ class TapVoice:Activity() {
 
     private fun execute(raw:String,corrected:Boolean=false){
         if(!canRun()){finish();return}
+        val received=SystemClock.elapsedRealtime()
         val line=if(corrected)DeviceLanguage.clean(raw) else DeviceLanguage.fromSpeech(raw)
         if(line.isBlank() && raw.isNotBlank()){edit("","الصوت اتكرر، اكتب الطلب أو المس الكرة تاني");return}
         if(line.isEmpty()){edit(raw,"مسمعتش بوضوح، تقصد إيه؟");return}
@@ -274,8 +282,30 @@ class TapVoice:Activity() {
             !Spoken.safeLocked(line) && !Regex("""^(ابعت|ابعتي|اتصل|سجل|ملاحظة|منبه) """).containsMatchIn(line))
             deviceMatch(line) as? AppMatch.Exact else null
         val heard=asName?.app ?: DeviceLanguage.heardOpen(line){ deviceMatch(it) }
-        val decision=if(heard!=null)Decision.Run(Task(Skill.OPEN,heard.pkg))
+        val local=if(heard!=null)Decision.Run(Task(Skill.OPEN,heard.pkg))
             else decideLocal(Understanding(),line,SystemClock.elapsedRealtime())
+        val start=if(corrected || utteranceEnd==0L)received else utteranceEnd
+        run.isEnabled=false
+        scope.launch {
+            val decision=IntentKnowledge.route(this@TapVoice,line,local,start,received)
+            if(!canRun())return@launch
+            run.isEnabled=true
+            if(!corrected && decision is Decision.Prepare && decision.spec.op==Operation.CHAT){
+                val names=alternatives.mapNotNull { alternative ->
+                    val text=DeviceLanguage.fromSpeech(alternative)
+                    val parsed=DeviceLanguage.parse(text,DeviceIndex.session.recent(received)){deviceMatch(it)}
+                    ((parsed as? Decision.Prepare)?.spec ?: Actions.parse(text))?.takeIf { it.op==Operation.CHAT }?.target
+                }.filter { it.isNotBlank() && Spoken.normalized(it)!=Spoken.normalized(decision.spec.target) }.distinct()
+                if(names.isNotEmpty()){
+                    edit(raw,"تقصد "+(listOf(decision.spec.target)+names).joinToString(" ولا ")+"؟ عدّل الاسم لو محتاج.")
+                    return@launch
+                }
+            }
+            applyDecision(decision,raw,corrected,line)
+        }
+    }
+
+    private fun applyDecision(decision:Decision,raw:String,corrected:Boolean,line:String){
         if(decision is Decision.Say && decision.unknown){
             edit(raw,"ده اللي سمعته، تقصد إيه؟");return
         }

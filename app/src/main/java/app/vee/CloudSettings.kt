@@ -167,7 +167,7 @@ fun CloudSettings() {
                     Switch(active, { active = it; prefs.edit().putBoolean("cloud", it).apply() })
                 }
                 if (active) {
-                    Text("فهم الأوامر واختيار التطبيقات على الموبايل. الأسئلة غير الواضحة بتطلب توضيح من غير إرسال للسحابة.", style=MaterialTheme.typography.bodySmall)
+                    setting("intentAI","فهم الأوامر العامة الجديدة","بعد الذاكرة، عبارات عامة فقط إلى OpenAI عبر Cloudflare من رصيدك. من غير قائمة تطبيقات أو رسائل أو أسماء. التطبيق بيتعلّم بعد التحقق من الفتح.")
                     setting("publicSpeech","ElevenLabs للردود العامة","جمل ثابتة فقط من رصيد الحروف. الأسماء والرسائل والتفاصيل الخاصة تفضل على الجهاز.")
                     if (Voice.lastSource.isNotBlank()) Text("آخر صوت اشتغل • "+Voice.lastSource)
                     HorizontalDivider(color = vc.cardBorder)

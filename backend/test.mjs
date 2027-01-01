@@ -90,3 +90,23 @@ test('eleven failure leaves text, no second provider',async()=>{
  assert.equal(reply.stream,null)
  assert.equal(reply.audio,null)
 })
+
+test('intent classification reserves a bounded text-only request and rejects invented actions',async()=>{
+ const req={id:crypto.randomUUID(),tier:'normal',consent:true,mode:'intent',audio:false,text:'عايز اخد سيلفي'}
+ const cfg={OPENAI_API_KEY:'sample'}
+ const job=plan(req,cfg)
+ assert.ok(job.reserve>0)
+ assert.equal(job.chars,0)
+ assert.equal(plan({...req,apps:['x']},cfg),null)
+ assert.equal(plan({...req,text:'call 01234'},cfg),null)
+ for(const answer of ['camera','send','here is some information','https://example.org']){
+   const result=await complete(job,req,cfg,async(url,init)=>{
+     const data=JSON.parse(init.body)
+     assert.equal(data.store,false)
+     assert.equal(data.messages[1].content,req.text)
+     assert.equal(data.max_tokens,8)
+     return Response.json({choices:[{message:{content:answer}}]})
+   })
+   assert.equal(result.text,answer==='camera'?'camera':'unknown')
+ }
+})
