@@ -1,6 +1,8 @@
 package app.vee
 
 import android.app.NotificationManager
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import android.content.*
 import android.media.AudioManager
 import android.provider.Settings
@@ -133,12 +135,14 @@ fun Main.Designer(tone: Color) {
             androidx.compose.foundation.Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))) {
                 drawContext.canvas.nativeCanvas.let { WallpaperArt.draw(it, size.width, size.height, tone.toArgb(), dark) }
             }
+            var visible by remember { mutableStateOf(true) }
             AndroidView(
-                factory = { Vee3DView(it) },
+                factory = { Vee3DView(it,settleOnIdle=true) },
                 modifier = Modifier.align(Alignment.TopCenter)
                     .offset(y = (254 * WallpaperArt.VEE_Y - 138 * WallpaperArt.VEE_SIZE / 2).dp)
-                    .size((138 * WallpaperArt.VEE_SIZE).dp),
-                update = { it.recolor(tone.toArgb()); it.show(Mood.Idle) }
+                    .size((138 * WallpaperArt.VEE_SIZE).dp)
+                    .onGloballyPositioned { visible = !it.boundsInWindow().isEmpty },
+                update = { it.recolor(tone.toArgb()); it.show(Mood.Idle); it.setInViewport(visible) }
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

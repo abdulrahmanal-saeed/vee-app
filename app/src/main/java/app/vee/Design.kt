@@ -367,9 +367,9 @@ fun VeeHub(tone: Color, styleLabel: String, latestCount: Int, floating: Boolean,
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(96.dp)) {
                     AndroidView(
-                        factory = { Vee3DView(it) },
+                        factory = { Vee3DView(it,settleOnIdle=true) },
                         modifier = Modifier.fillMaxSize(),
-                        update = { it.recolor(tone.toArgb()); it.orbit = false }
+                        update = { it.recolor(tone.toArgb()); it.orbit = false; it.show(Mood.Idle) }
                     )
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

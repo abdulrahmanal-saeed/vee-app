@@ -112,7 +112,7 @@ class Vee3DView(context:Context,private val settleOnIdle:Boolean=false):FrameLay
         VeeLook.load(context)
     }
 
-    fun recolor(color:Int){ if(accent!=color){ accent=color; lookChanged=true } }
+    fun recolor(color:Int){ if(accent!=color){ accent=color; lookChanged=true; wakeRenderer() } }
     @Volatile private var resting=false
     fun show(mood:Mood){
         val next=mood==Mood.Idle

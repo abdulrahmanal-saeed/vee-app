@@ -139,7 +139,7 @@ private fun ColorPicker(initial: Int, dismiss: () -> Unit, save: (Int) -> Unit) 
             ) {
                 Text(tr("اختار لون Vee", "Pick Vee's colour"), style = MaterialTheme.typography.titleLarge, color = vc.text)
                 AndroidView(
-                    factory = { Vee3DView(it) },
+                    factory = { Vee3DView(it,settleOnIdle=true) },
                     modifier = Modifier.size(132.dp),
                     update = { it.recolor(selected); it.show(Mood.Idle) }
                 )
