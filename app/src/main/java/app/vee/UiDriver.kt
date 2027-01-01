@@ -25,7 +25,9 @@ data class RawUiNode(
     val visible: Boolean = true,
     val pkg: String = "",
     val selected: Boolean = false,
-    val pairId: Int = 0
+    val pairId: Int = 0,
+    val leftEdge:Int = 0,
+    val rightEdge:Int = 0
 )
 
 sealed interface WhatsappVerifyResult {
@@ -246,6 +248,8 @@ object UiDriver {
                 if (viewId.endsWith(":id/entry") && editable) composerText = text
                 if (viewId.endsWith(":id/conversation_contact_name")) headerText = text
 
+                val bounds = android.graphics.Rect()
+                if (pair != 0) node.getBoundsInScreen(bounds)
                 rawNodes.add(
                     RawUiNode(
                         nodeId = id,
@@ -263,14 +267,25 @@ object UiDriver {
                         visible = true,
                         selected = node.isSelected,
                         pairId = pair,
+                        leftEdge = bounds.left, rightEdge = bounds.right,
                         pkg = targetPkg
                     )
                 )
                 nodeMap[id] = node
             }
-            val children = if (visible && !password && pkg == targetPkg && node.childCount == 2) ++group else 0
-            for (i in 0 until node.childCount) {
-                walk(runCatching { node.getChild(i) }.getOrNull(), depth + 1, children)
+            // Compressed accessibility trees flatten the summary row into a larger card.
+            val card = targetPkg == AppRecipes.MAPS && visible && !password && pkg == targetPkg
+            val count = node.childCount
+            val pairGroup = if (card && count == 2) ++group else 0
+            val rows = mutableMapOf<Pair<Int,Int>,Int>()
+            for (i in 0 until count) {
+                val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
+                val row = if (card && count in 3..12 && child.isVisibleToUser) {
+                    val rect = android.graphics.Rect()
+                    child.getBoundsInScreen(rect)
+                    if (rect.isEmpty) 0 else rows.getOrPut(rect.top to rect.bottom) { ++group }
+                } else pairGroup
+                walk(child, depth + 1, row)
             }
         }
         walk(root, 0)

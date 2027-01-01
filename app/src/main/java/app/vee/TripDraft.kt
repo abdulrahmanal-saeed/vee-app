@@ -12,17 +12,26 @@ import android.widget.Toast
 object TripDraft {
     private const val pkg="com.whatsapp"
     private data class Request(val name:String,val body:String,val until:Long,var entered:Boolean=false)
+    private var prompt:android.app.AlertDialog?=null
     private var pending:Request?=null
     private val handler by lazy { Handler(Looper.getMainLooper()) }
     fun cancel(){
         if(pending!=null)handler.removeCallbacksAndMessages(null)
         pending=null
+        prompt?.dismiss()
+        prompt=null
     }
     fun valid(name:String,body:String)=name.isNotBlank() && name.length<=45 && body.isNotBlank() &&
         body.length<=500 && !UiLookup.hasSensitiveOrBidi(name) && !UiLookup.hasSensitiveOrBidi(body) &&
         !PlanSchema.hasBlockedContent(name)
     fun canFill(name:String,headers:List<String>,entries:List<String>)=
         name.isNotBlank() && headers.singleOrNull()?.trim()==name.trim() && entries.singleOrNull()==""
+    fun matches(name:String,actual:String):Boolean {
+        val tail=Regex("""[\p{So}\p{Sk}\u200d\ufe0f\s]+$""")
+        val target=name.trim()
+        return target.isNotEmpty() && (actual.trim().equals(target,true) ||
+            actual.trim().replace(tail,"").equals(target,true))
+    }
     private fun allowed(c:ChatAccess)=TaskClock.unlocked(c) && !c.busy() && !PlanRunner.isActive() &&
         Handoff.current==null && pkg !in c.book().excluded &&
         SkillClock.off(c).none { it==Domain.CHAT || it==Domain.VISION }
@@ -31,18 +40,20 @@ object TripDraft {
         if(!valid(name,body) || !allowed(c))return false
         val intent=a.packageManager.getLaunchIntentForPackage(pkg) ?: return false
         cancel()
-        pending=Request(name,body,SystemClock.elapsedRealtime()+30000)
-        handler.postDelayed({cancel()},30000)
+        pending=Request(name,body,SystemClock.elapsedRealtime()+60000)
+        handler.postDelayed({cancel()},60000)
         return runCatching { a.startActivity(intent);true }.getOrElse {cancel();false}
     }
     fun observe(c:ChatAccess,app:String,changed:Boolean){
         val r=pending ?: return
+        if(prompt!=null && app==c.packageName)return
         if(app!=pkg){
             if(changed && r.entered)cancel()
             return
         }
         r.entered=true
         if(!allowed(c) || SystemClock.elapsedRealtime()>=r.until)return cancel()
+        if(prompt!=null)return
         handler.removeCallbacks(checkChat)
         handler.postDelayed(checkChat,450)
     }
@@ -58,12 +69,44 @@ object TripDraft {
             val entries=fields("entry")
             if(entries.isEmpty())return@Runnable
             val headers=fields("conversation_contact_name")
-            cancel()
+            val name=headers.singleOrNull()?.text?.toString().orEmpty()
+            if(!matches(r.name,name) || UiLookup.hasSensitiveOrBidi(name)) {
+                cancel()
+                Toast.makeText(c,"اسم المحادثة مختلف. ما كتبتش حاجة.",Toast.LENGTH_SHORT).show()
+                return@Runnable
+            }
+            val window=root.windowId
+            val dialog=android.app.AlertDialog.Builder(c,android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle("اتأكد من المحادثة المفتوحة")
+                .setMessage("أحط المسودة في $name من غير إرسال؟ لو الاسم مكرر اتأكد من الشات.")
+                .setNegativeButton("إلغاء"){_,_->cancel()}
+                .setOnCancelListener { cancel() }
+                .setPositiveButton("حطّي المسودة"){_,_->
+                    handler.postDelayed({if(pending===r)fill(c,r,name,window)},350)
+                }.create()
+            dialog.window?.apply {
+                setType(android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
+                addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            }
+            prompt=dialog
+            dialog.show()
+        }.onFailure {cancel()}
+    }
+    private fun fill(c:ChatAccess,r:Request,name:String,window:Int){
+        cancel()
+        runCatching {
+            if(!allowed(c) || SystemClock.elapsedRealtime()>=r.until)return
+            val root=c.rootInActiveWindow ?: return
+            if(root.packageName!=pkg || root.windowId!=window)return
+            fun fields(id:String)=root.findAccessibilityNodeInfosByViewId("$pkg:id/$id")
+                .filter { it.isVisibleToUser && it.packageName==pkg && !it.isPassword }
+            val entries=fields("entry")
+            val headers=fields("conversation_contact_name")
             val box=entries.singleOrNull()
             fun text(n:AccessibilityNodeInfo)=if(n.isShowingHintText) "" else n.text?.toString().orEmpty()
             val ready=box!=null && box.isEnabled && box.isEditable &&
-                canFill(r.name,headers.map { it.text.toString() },entries.map(::text)) &&
-                headers.single().refresh() && headers.single().text?.toString()?.trim()==r.name.trim() &&
+                canFill(name,headers.map { it.text.toString() },entries.map(::text)) &&
+                headers.single().refresh() && headers.single().text?.toString()?.trim()==name.trim() &&
                 box.refresh() && text(box).isEmpty() && allowed(c) && SystemClock.elapsedRealtime()<r.until
             val result=if(!ready) "راجِع اسم المحادثة وخانة الكتابة. ما غيّرتش حاجة."
             else {

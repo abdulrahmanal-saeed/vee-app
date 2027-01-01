@@ -151,7 +151,7 @@ class TripActivity:ComponentActivity(){
             if(from || MapRoute.needsCity(trip.destination)){
                 Text("محطة مصر في أنهي مدينة؟",color=vc.text)
                 listOf("الإسكندرية","القاهرة").forEach { city ->
-                    OutlinedButton(onClick={
+                    OutlinedButton(modifier=Modifier.fillMaxWidth(),onClick={
                         trip=if(from)trip.copy(origin="محطة مصر $city") else trip.copy(destination="محطة مصر $city")
                     }){Text(city)}
                 }
@@ -181,7 +181,7 @@ class TripActivity:ComponentActivity(){
                     TextButton(onClick={finish()}){Text("إلغاء")}
                     return@Column
                 }
-                Text("اختار المحادثة الصح خلال ٣٠ ثانية. هكتب بس في خانة فاضية لو الاسم مطابق. لو فيه اسم مكرر راجع المستلم الأول.",color=vc.muted)
+                Text("اختار المحادثة الصح وأكّد الاسم خلال دقيقة. مش هغيّر أي نص موجود.",color=vc.muted)
                 Button(onClick={
                     if(active && !TripDraft.begin(this@TripActivity,recipient.trim(),draft.body))
                         message="مش متاح أكتب في واتساب. راجع المسودة هنا."

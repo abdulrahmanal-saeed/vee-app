@@ -32,8 +32,10 @@ object MapRoute {
         }.toMutableSet()
         // Fallback for Maps layouts with exactly two children in the summary row.
         for(pair in rows.filter { it.pairId>0 }.groupBy { it.pairId }.values){
-            if(pair.size>2)return null
+            if(pair.size>2)continue
             if(pair.size!=2)continue
+            val (left,right)=pair.sortedBy { it.leftEdge }
+            if(left.rightEdge!=right.leftEdge || left.rightEdge<=left.leftEdge || right.rightEdge<=right.leftEdge)continue
             val parts=pair.mapNotNull { n ->
                 listOf(n.text,n.desc).filter(String::isNotBlank).map {
                     Normalizer.digits(it).lowercase().replace('\u00a0',' ').replace('\u202f',' ').trim()
