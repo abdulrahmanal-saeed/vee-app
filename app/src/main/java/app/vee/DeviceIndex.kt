@@ -19,6 +19,11 @@ object DeviceIndex {
         override fun onReceive(context:Context, intent:Intent) {
             session.clear()
             IntentKnowledge.cancel()
+            IntentKnowledge.forgetVisit()
+            ClockContext.live.clear()
+            ScreenVisit.cancel()
+            TripVisit.clear()
+            if(intent.action==Intent.ACTION_SCREEN_OFF && PlanRunner.isActive())PlanRunner.cancel("الشاشة اتقفلت")
             if (intent.action!=Intent.ACTION_SCREEN_OFF) refresh(context)
         }
     }

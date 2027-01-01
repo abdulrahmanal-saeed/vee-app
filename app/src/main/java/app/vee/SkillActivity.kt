@@ -154,6 +154,7 @@ class SkillActivity : ComponentActivity() {
             }
             val intent = target(r)
             require(intent.resolveActivity(packageManager) == expected)
+            require(expected?.packageName !in book().excluded)
             val waiting = r.copy(pending = true)
             if (!change(r, waiting, "راجع النتيجة بعد الرجوع")) return
             try { startActivity(intent) }

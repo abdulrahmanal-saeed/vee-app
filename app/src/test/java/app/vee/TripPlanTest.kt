@@ -15,11 +15,19 @@ class TripPlanTest {
         assertTrue("8.5 كم • 25 دقيقة" in spec.body)
     }
     @Test fun noMixingOrInventedNumbers(){
-        listOf("20 min","8 km","5 km 8 km 20 min","10-15 min 5 km","1 hr 20 min 18 km","0 km 0 min").forEach {
+        listOf("20 min","8 km","5 km 8 km 20 min","10-15 min 5 km","1 hr 80 min 18 km","0 km 0 min").forEach {
             assertNull(it,TravelEstimate.parse(it))
         }
         assertNull(TripPlan.parse("افتحي واتساب"))
         assertNull(TripPlan.parse("من هنا للمكتبة مشي وابعتي رسالة لعلي"))
+    }
+    @Test fun sameNodeFallbackAndHours(){
+        assertEquals(TravelEstimate(18.0,80),TravelEstimate.parse("1 hr 20 min 18 km"))
+        val item=RawUiNode(text="١ س ٢٠ د",desc="١٨ كم",pkg="maps")
+        assertEquals(listOf(TravelEstimate(18.0,80)),TravelEstimate.candidates(listOf(item),"maps"))
+        val conflicting=item.copy(text="1 min 2 km",desc="7 min 4 km")
+        assertTrue(TravelEstimate.candidates(listOf(conflicting),"maps").isEmpty())
+        assertNull(TravelEstimate.parse("ساعة و 5 دقائق 12 كم"))
     }
     @Test fun packageAndVisibility(){
         val node=RawUiNode(text="15 min (2.1 km)",pkg="maps")

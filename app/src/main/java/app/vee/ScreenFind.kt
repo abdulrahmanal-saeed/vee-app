@@ -51,6 +51,7 @@ object ScreenVisit {
             if(v.window!=null && type==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)cancel()
             return
         }
+        if(!TaskClock.unlocked(c) || SystemClock.elapsedRealtime()>=v.until || v.pkg in c.book().excluded)return cancel()
         if(v.window==null)v.window=c.rootInActiveWindow?.takeIf { it.packageName?.toString()==pkg }?.windowId ?: return
         handler.removeCallbacks(scan)
         handler.postDelayed(scan,420)

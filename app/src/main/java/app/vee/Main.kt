@@ -334,7 +334,20 @@ class Main : ComponentActivity() {
             job = scope.launch {
                 yield()
                 if (!foreground) { mood = Mood.Idle; reply = ""; return@launch }
+                if(Spoken.stop(command)){
+                    ScreenVisit.cancel()
+                    TripVisit.clear()
+                    if(PlanRunner.isActive())PlanRunner.cancel()
+                }
+                localControl(command)?.let { result ->
+                    ClockContext.live.clear()
+                    understanding.clear()
+                    react(result.mood,result.text)
+                    if(style!=Style.FOCUS && result.mood==Mood.Speaking)voice.say(result.text)
+                    return@launch
+                }
                 if (startTrip(command) || assistantReview(command)) {
+                    ClockContext.live.clear()
                     understanding.clear()
                     mood=Mood.Idle;reply=""
                     return@launch
@@ -1025,6 +1038,9 @@ class Main : ComponentActivity() {
                                 ) {
                                     QuickChip("رسالة واتساب", R.drawable.ic_chat) {
                                         input = "افتحي واتساب وابعتي "; request.requestFocus()
+                                    }
+                                    QuickChip("حالة البطارية", R.drawable.ic_star) {
+                                        input = "البطارية كام؟"; request.requestFocus()
                                     }
                                     QuickChip("توقيت القاهرة", R.drawable.ic_alarm) {
                                         input = "الساعة كام في القاهرة؟"; request.requestFocus()

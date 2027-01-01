@@ -11,6 +11,7 @@ class ClockContext {
     companion object { val live = ClockContext() }
     private var reference: ZonedDateTime? = null
     private var last = 0L
+    fun clear(){ reference=null }
     private val cairo = Regex("(?:الساع[هة] كام|كام الساع[هة]|الوقت كام)(?: دلوقتي)? (?:في |بتوقيت )?القاهر[هة](?: دلوقتي)?")
     private val add = Regex("(?:زود[ي]?|ضيفي|اضيفي)(?: عليها| عليه)? (ساع[هة] و ?نص|ساع[هة]|[0-9]{1,3} (?:دقيق[هة]|دقايق))(?: و? ?افتح[ي]? (?:الحاسب[هة]|الال[هة] الحاسب[هة]|calculator))?")
     fun interpret(input:String, elapsed:Long, now:Instant=Instant.now()):Decision? {

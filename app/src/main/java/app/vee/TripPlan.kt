@@ -22,21 +22,31 @@ data class TravelEstimate(val km:Double,val minutes:Int) {
     companion object {
         private val distance=Regex("""(?<![\d.])(\d{1,4}(?:\.\d{1,2})?)\s*(?:km|كم|كلم|كيلومتر)(?!\p{L})""")
         private val duration=Regex("""(?<![\d.])(\d{1,3})\s*(?:min(?:ute)?s?|دقيق[ةه]|دقائق|دقايق|د)(?!\p{L})""")
-        private val unsupported=Regex("""\b(?:h|hr|hours?|ساع[ةه]|ساعات|س)\b|\d\s*[-–:]\s*\d""")
+        private val hours=Regex("""(?<![\d.])(\d{1,2})\s*(?:h|hr|hours?|ساع[ةه]|ساعات|س)(?!\p{L})""")
+        private val unsupported=Regex("""\d\s*[-–:]\s*\d|[-–]\s*\d|[+]\s*\d""")
         // Never join numbers across rows or use the first of several routes.
         fun parse(row:String):TravelEstimate? {
             if(row.length>240)return null
             val text=Normalizer.digits(row).lowercase().replace('٫','.').replace(Regex("(?<=\\d),(?=\\d)"),".")
             if(unsupported.containsMatchIn(text))return null
             val d=distance.findAll(text).singleOrNull() ?: return null
-            val t=duration.findAll(text).singleOrNull() ?: return null
-            if(distance.replace(duration.replace(text,""),"").any(Char::isDigit))return null
+            val h=hours.findAll(text).toList()
+            val t=duration.findAll(text).toList()
+            if(h.size>1 || t.size>1 || h.isEmpty() && t.isEmpty())return null
+            val remaining=hours.replace(distance.replace(duration.replace(text,""),""),"")
+            if(remaining.any(Char::isDigit) || Regex("""ساع[هة]|ساعات|hours?|دقيق|mins?""").containsMatchIn(remaining))return null
             val km=d.groupValues[1].toDoubleOrNull() ?: return null
-            val minutes=t.groupValues[1].toIntOrNull() ?: return null
+            val part=t.singleOrNull()?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            if(h.isNotEmpty() && part>=60)return null
+            val minutes=(h.singleOrNull()?.groupValues?.get(1)?.toIntOrNull() ?: 0)*60+part
             return if(km>0 && minutes>0) TravelEstimate(km,minutes) else null
         }
         fun candidates(nodes:List<RawUiNode>,pkg:String):List<TravelEstimate> =
             nodes.asSequence().filter { it.pkg==pkg && it.visible && !it.password && !it.editable }
-                .flatMap { sequenceOf(it.text,it.desc) }.mapNotNull(::parse).distinct().take(5).toList()
+                .mapNotNull { n ->
+                    val combined=listOf(n.text,n.desc).mapNotNull(::parse).distinct()
+                    if(combined.isNotEmpty())combined.singleOrNull()
+                    else parse(n.text+" "+n.desc)
+                }.distinct().take(5).toList()
     }
 }

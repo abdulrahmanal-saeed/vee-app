@@ -28,6 +28,7 @@ fun Activity.startTrip(command:String):Boolean {
 
 /** In-memory, one foreground visit. Only numeric alternatives leave the maps screen. */
 object TripVisit {
+    private val handler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
     private var owner:Any?=null
     private var until=0L
     private var entered=false
@@ -37,8 +38,9 @@ object TripVisit {
         clear()
         owner=token
         until=SystemClock.elapsedRealtime()+60_000
+        handler.postDelayed({if(owner===token) clear()},60_000)
     }
-    fun clear(){owner=null; entered=false; matches=emptyList(); last=emptyList()}
+    fun clear(){if(owner!=null)handler.removeCallbacksAndMessages(null);owner=null; entered=false; matches=emptyList(); last=emptyList()}
     fun take(token:Any):List<TravelEstimate> {
         if(owner!==token)return emptyList()
         val result=if(SystemClock.elapsedRealtime()<until) matches else emptyList()
@@ -52,6 +54,16 @@ object TripVisit {
             if(entered && windowChanged && pkg!=service.packageName)clear()
             return
         }
+        handler.removeCallbacks(recheck)
+        capture(service,pkg)
+        if(owner!=null)handler.postDelayed(recheck,500)
+    }
+    private val recheck=Runnable {
+        val service=ChatAccess.current
+        if(service==null || !TaskClock.unlocked(service) || SystemClock.elapsedRealtime()>=until)clear()
+        else runCatching { capture(service,AppRecipes.MAPS) }.onFailure { clear() }
+    }
+    private fun capture(service:ChatAccess,pkg:String){
         if(pkg in service.book().excluded || SkillClock.off(service).any { it==Domain.MAP || it==Domain.VISION }
             || service.busy() || PlanRunner.isActive())return clear()
         val root=service.rootInActiveWindow ?: return
@@ -71,7 +83,7 @@ class TripActivity:ComponentActivity(){
     private var choices by mutableStateOf(emptyList<TravelEstimate>())
     private var message by mutableStateOf("")
     private var selected by mutableStateOf<TravelEstimate?>(null)
-    private lateinit var trip:TripPlan
+    private var trip by mutableStateOf(TripPlan("","",""))
     private var manual by mutableStateOf("")
 
     override fun onCreate(savedInstanceState:Bundle?){
@@ -121,6 +133,11 @@ class TripActivity:ComponentActivity(){
             .verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
             Text("الطريق ورسالة واتساب",style=MaterialTheme.typography.headlineSmall,color=vc.text)
             Text("من "+trip.origin+" إلى "+trip.destination+" • "+trip.mode,color=vc.text)
+            OutlinedButton(onClick={
+                trip=trip.copy(walking=!trip.walking)
+                selected=null;manual="";choices=emptyList()
+                message="غيّرت الوسيلة. هات نتيجة جديدة للطريق."
+            }){ Text(if(trip.walking)"خليها بالعربية" else "خليها مشي") }
             Text("هشارك البداية والوجهة مع خرائط Google. لو اخترت القراءة هراجع أرقام الطريق محليًا لمدة دقيقة. ارجع هنا بعد ظهور الطريق.",color=vc.muted)
             Button(onClick={showMap(true)}){Text("افتحي واقري الطريق المرة دي")}
             OutlinedButton(onClick={showMap(false)}){Text("فتح من غير قراءة")}

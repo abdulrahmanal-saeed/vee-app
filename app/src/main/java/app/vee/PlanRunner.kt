@@ -149,6 +149,10 @@ class PlanStateMachine(
     private val stepRetries = mutableMapOf<String, Int>()
 
     fun armedPackage(): String? = armedPkg
+    fun acceptsPackageOnly():Boolean {
+        val step=activePlan?.steps?.getOrNull(stepIndex) ?: return false
+        return step.op==PlanOp.APP_OPEN && step.expect.type==ExpectType.PACKAGE_ANY
+    }
 
     fun sensitiveStepsSummary(plan: StructuredPlan): List<String> {
         val sensitive = plan.steps.filter { it.risk == PlanRisk.SENSITIVE }
@@ -495,7 +499,7 @@ class PlanStateMachine(
         // Capture pre-step baseline when armed
         if (resolvedPkg.isNotEmpty() && (step.op != PlanOp.APP_OPEN || step.expect.type != ExpectType.NONE)) {
             arm(resolvedPkg)
-            val (snap, composer) = env.captureSnapshot(resolvedPkg)
+            val (snap, composer) = if(acceptsPackageOnly()) null to "" else env.captureSnapshot(resolvedPkg)
             screenHashBefore = snap?.let { UiLookup.screenHash(it) }.orEmpty()
             composerBefore = composer
         } else {
@@ -627,7 +631,7 @@ class PlanStateMachine(
 
         // Fallback to /plan-step recovery (STRICT cap of 2 calls per plan!)
         if (
-            step.onFail == OnFailPolicy.FALLBACK_UI &&
+            !acceptsPackageOnly() && step.onFail == OnFailPolicy.FALLBACK_UI &&
             recoveryCallsUsed < MAX_PLAN_STEP_CALLS &&
             currentResolvedPkg.isNotEmpty() &&
             !PlanSchema.isBlockedPackage(currentResolvedPkg) &&
@@ -765,6 +769,12 @@ object PlanRunner {
     fun isActive(): Boolean = machine?.isActive() == true
 
     fun armedPackage(): String? = machine?.armedPackage()
+    fun acceptPackageOnly(pkg:String):Boolean {
+        val m=machine ?: return false
+        if(m.armedPackage()!=pkg || !m.acceptsPackageOnly())return false
+        m.onAccessibilityFrame(pkg,UiSnapshot(pkg,"",emptyList()),"","")
+        return true
+    }
 
     fun start(
         context: Context,

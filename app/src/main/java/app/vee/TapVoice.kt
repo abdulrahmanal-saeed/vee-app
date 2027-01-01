@@ -264,7 +264,14 @@ class TapVoice:Activity() {
         val line=if(corrected)DeviceLanguage.clean(raw) else DeviceLanguage.fromSpeech(raw)
         if(line.isBlank() && raw.isNotBlank()){edit("","الصوت اتكرر، اكتب الطلب أو المس الكرة تاني");return}
         if(line.isEmpty()){edit(raw,"مسمعتش بوضوح، تقصد إيه؟");return}
-        if(Spoken.stop(line)){DeviceIndex.session.clear();finish();return}
+        if(Spoken.stop(line)){
+            DeviceIndex.session.clear()
+            ClockContext.live.clear()
+            ScreenVisit.cancel()
+            TripVisit.clear()
+            if(PlanRunner.isActive())PlanRunner.cancel()
+            finish();return
+        }
         when(DeviceLanguage.exitRequest(line,intent.getStringExtra("underDot")){deviceMatch(it)}){
             DeviceLanguage.Exit.HOME -> {
                 DeviceIndex.session.clear()
@@ -278,7 +285,12 @@ class TapVoice:Activity() {
             }
             null -> Unit
         }
-        if(startTrip(line) || assistantReview(line)){finish();return}
+        localControl(line)?.let { result ->
+            ClockContext.live.clear()
+            if(result.mood==Mood.Wink)finish() else showReply(result,raw)
+            return
+        }
+        if(startTrip(line) || assistantReview(line)){ClockContext.live.clear();finish();return}
         val asName=if(line.length<=40 && line.split(" ").size<=3 && DeviceLanguage.appName(line)==null &&
             !Spoken.safeLocked(line) && !Regex("""^(ابعت|ابعتي|اتصل|سجل|ملاحظة|منبه) """).containsMatchIn(line))
             deviceMatch(line) as? AppMatch.Exact else null
@@ -332,6 +344,10 @@ class TapVoice:Activity() {
             startActivity(Intent(this,Main::class.java));finish();return
         }
         if(decision.quiet(result)){finish();return}
+        showReply(result,raw)
+    }
+
+    private fun showReply(result:Reply,raw:String){
         if(result.mood==Mood.Confused){edit(raw,result.text);return}
         title.text=result.text
         input.visibility=View.GONE;run.visibility=View.GONE

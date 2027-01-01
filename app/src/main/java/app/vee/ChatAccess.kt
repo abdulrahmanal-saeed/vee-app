@@ -130,9 +130,14 @@ class ChatAccess : AccessibilityService() {
             return
         }
 
+        if(armedPkg in book().excluded){
+            PlanRunner.cancel("التطبيق مستبعد")
+            return
+        }
         runCatching {
             val root = rootInActiveWindow ?: return
             if (root.packageName?.toString() != armedPkg) return
+            if(PlanRunner.acceptPackageOnly(armedPkg))return
             val tree = UiDriver.collectTree(root, armedPkg)
             val snapshot = UiLookup.buildRedactedSnapshot(
                 pkg = armedPkg,

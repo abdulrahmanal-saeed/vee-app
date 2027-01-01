@@ -187,6 +187,23 @@ class PlanRunnerTest {
     }
 
     @Test
+    fun packageVerificationNeedsNoScreenText() {
+        val env=FakeEnv()
+        env.snapshotProvider={error("opening should only check the package")}
+        val pkg="com.example.reader"
+        val plan=StructuredPlan(PlanSchema.VERSION,"launch","",PlanRisk.SAFE,true,listOf(
+            PlanStep("open",PlanOp.APP_OPEN,pkg,expect=PlanExpect(ExpectType.PACKAGE_ANY,listOf(pkg)))
+        ))
+        val machine=PlanStateMachine(env)
+        machine.start(plan)
+        assertTrue(machine.acceptsPackageOnly())
+        machine.onAccessibilityFrame("other",UiSnapshot("other","",emptyList()),"","")
+        assertEquals(PlanState.STEP_WAIT,machine.state)
+        machine.onAccessibilityFrame(pkg,UiSnapshot(pkg,"",emptyList()),"","")
+        assertEquals(PlanState.DONE,machine.state)
+    }
+
+    @Test
     fun cancellationStopsDelayedSafeRetry() {
         val env = FakeEnv()
         env.recipeHandler = { _, _, _, _ -> RecipeOutcome.Failed("temporary") }
