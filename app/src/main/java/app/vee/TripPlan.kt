@@ -18,7 +18,7 @@ data class TripPlan(val origin:String, val destination:String, val recipient:Str
 }
 
 data class TravelEstimate(val km:Double,val minutes:Int) {
-    val label get()=(if(km%1.0==0.0) km.toInt().toString() else km.toString())+" كم • $minutes دقيقة"
+    val label get()=(if(km%1.0==0.0) km.toInt().toString() else km.toString())+" كم • $minutes "+if(minutes%100 in 3..10)"دقايق" else "دقيقة"
     companion object {
         private val distance=Regex("""(?<![\d.])(\d{1,4}(?:\.\d{1,2})?)\s*(?:km|كم|كلم|كيلومتر)(?!\p{L})""")
         private val duration=Regex("""(?<![\d.])(\d{1,3})\s*(?:min(?:ute)?s?|دقيق[ةه]|دقائق|دقايق|د)(?!\p{L})""")

@@ -98,6 +98,7 @@ object TripVisit {
 class TripActivity:ComponentActivity(){
     private val token=Any()
     private var waiting=false
+    private var drafting=false
     private var active by mutableStateOf(false)
     private var choices by mutableStateOf(emptyList<TravelEstimate>())
     private var message by mutableStateOf("")
@@ -119,6 +120,7 @@ class TripActivity:ComponentActivity(){
         TripDraft.cancel()
         active=TaskClock.unlocked(this)
         if(!active){finish();return}
+        if(drafting){message=TripDraft.result();drafting=false}
         if(waiting){
             choices=TripVisit.take(token)
             selected=choices.singleOrNull()
@@ -192,7 +194,8 @@ class TripActivity:ComponentActivity(){
                 }
                 Text("اختار المحادثة الصح وأكّد الاسم خلال دقيقة. مش هغيّر أي نص موجود.",color=vc.muted)
                 Button(onClick={
-                    if(active && !TripDraft.begin(this@TripActivity,recipient.trim(),draft.body))
+                    drafting=active && TripDraft.begin(this@TripActivity,recipient.trim(),draft.body)
+                    if(!drafting)
                         message="مش متاح أكتب في واتساب. راجع المسودة هنا."
                 }){Text("حطّي المسودة في واتساب من غير إرسال")}
                 OutlinedButton(onClick={

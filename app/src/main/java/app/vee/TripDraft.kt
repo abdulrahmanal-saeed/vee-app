@@ -14,6 +14,8 @@ object TripDraft {
     private data class Request(val name:String,val body:String,val until:Long,var entered:Boolean=false)
     private var prompt:android.app.AlertDialog?=null
     private var pending:Request?=null
+    private var status=""
+    fun result():String=status.also { status="" }
     private val handler by lazy { Handler(Looper.getMainLooper()) }
     fun cancel(){
         if(pending!=null)handler.removeCallbacksAndMessages(null)
@@ -40,6 +42,7 @@ object TripDraft {
         if(!valid(name,body) || !allowed(c))return false
         val intent=a.packageManager.getLaunchIntentForPackage(pkg) ?: return false
         cancel()
+        status="انتهت محاولة المسودة من غير تأكيد."
         pending=Request(name,body,SystemClock.elapsedRealtime()+60000)
         handler.postDelayed({cancel()},60000)
         return runCatching { a.startActivity(intent);true }.getOrElse {cancel();false}
@@ -76,13 +79,15 @@ object TripDraft {
                 return@Runnable
             }
             val window=root.windowId
+            status="مستني تأكيد المحادثة"
             val dialog=android.app.AlertDialog.Builder(c,android.R.style.Theme_Material_Light_Dialog_Alert)
                 .setTitle("اتأكد من المحادثة المفتوحة")
                 .setMessage("أحط المسودة في $name من غير إرسال؟ لو الاسم مكرر اتأكد من الشات.")
                 .setNegativeButton("إلغاء"){_,_->cancel()}
                 .setOnCancelListener { cancel() }
                 .setPositiveButton("حطّي المسودة"){_,_->
-                    handler.postDelayed({if(pending===r)fill(c,r,name,window)},350)
+                    status="توقفت قبل التحقق من نافذة واتساب"
+                    handler.postDelayed({if(pending===r)fill(c,r,name,window)},750)
                 }.create()
             dialog.window?.apply {
                 setType(android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
@@ -95,25 +100,42 @@ object TripDraft {
     private fun fill(c:ChatAccess,r:Request,name:String,window:Int){
         cancel()
         runCatching {
+            status="الصلاحية أو المهلة اتغيّرت"
             if(!allowed(c) || SystemClock.elapsedRealtime()>=r.until)return
+            status="نافذة واتساب اتغيّرت"
             val root=c.rootInActiveWindow ?: return
             if(root.packageName!=pkg || root.windowId!=window)return
+            status="مقدرتش أتأكد من خانة الكتابة"
             fun fields(id:String)=root.findAccessibilityNodeInfosByViewId("$pkg:id/$id")
                 .filter { it.isVisibleToUser && it.packageName==pkg && !it.isPassword }
             val entries=fields("entry")
             val headers=fields("conversation_contact_name")
             val box=entries.singleOrNull()
-            fun text(n:AccessibilityNodeInfo)=if(n.isShowingHintText) "" else n.text?.toString().orEmpty()
+            fun text(n:AccessibilityNodeInfo):String {
+                val value=n.text?.toString().orEmpty()
+                if(n.isShowingHintText)return ""
+                // Some editors expose a hint as text without setting isShowingHintText.
+                if(value.isNotEmpty() && n.hintText?.toString()==value &&
+                    n.textSelectionStart==0 && n.textSelectionEnd==0 &&
+                    fields("voice_note_btn").size==1 && fields("send").isEmpty())return ""
+                return value
+            }
             val ready=box!=null && box.isEnabled && box.isEditable &&
                 canFill(name,headers.map { it.text.toString() },entries.map(::text)) &&
                 headers.single().refresh() && headers.single().text?.toString()?.trim()==name.trim() &&
                 box.refresh() && text(box).isEmpty() && allowed(c) && SystemClock.elapsedRealtime()<r.until
-            val result=if(!ready) "راجِع اسم المحادثة وخانة الكتابة. ما غيّرتش حاجة."
+            val result=if(!ready) when {
+                box==null || !box.isEnabled || !box.isEditable -> "خانة الكتابة مش متاحة"
+                text(box).isNotEmpty() -> "الخانة فيها نص أو تلميح مش مؤكد. ما غيّرتش حاجة."
+                else -> "اتغيّر اسم المحادثة أو خانة الكتابة. ما غيّرتش حاجة."
+            }
             else {
                 val args=Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,r.body) }
+                status="راجع واتساب قبل أي محاولة تانية"
                 val ok=box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args)
                 if(ok && box.refresh() && text(box)==r.body)"المسودة جاهزة من غير إرسال" else "راجع المسودة في واتساب"
             }
+            status=result
             if(TaskClock.unlocked(c))Toast.makeText(c,result,Toast.LENGTH_LONG).show()
         }.onFailure {cancel()}
     }
