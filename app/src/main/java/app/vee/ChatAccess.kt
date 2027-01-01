@@ -36,12 +36,14 @@ class ChatAccess : AccessibilityService() {
 
     override fun onInterrupt() {
         TripVisit.clear()
+        ScreenVisit.cancel()
         cancel()
         PlanRunner.cancel("انقطعت خدمة إمكانية الوصول")
     }
 
     override fun onDestroy() {
         TripVisit.clear()
+        ScreenVisit.cancel()
         if (current === this) current = null
         cancel()
         super.onDestroy()
@@ -77,6 +79,9 @@ class ChatAccess : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val eventPkg = event?.packageName?.toString().orEmpty()
+        if(event!=null && event.eventType in listOf(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,AccessibilityEvent.TYPE_VIEW_SCROLLED))
+            ScreenVisit.observe(this,eventPkg,event.eventType)
         if (eventPkg.isEmpty()) return
         if(event?.eventType==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || event?.eventType==AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED){
             runCatching { TripVisit.observe(this,eventPkg,event.eventType==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) }

@@ -248,6 +248,8 @@ class PlanStateMachine(
         val plan = activePlan ?: return
         if (!isActive() && state != PlanState.PAUSED_ERROR) return
         val step = plan.steps.getOrNull(stepIndex) ?: return
+        if (step.op in IRREVERSIBLE_OPS && state == PlanState.STEP_WAIT) return
+        generation++
         disarm()
         env.onAuditStep(step.op.wire, currentResolvedPkg, "skipped", 0L)
         retriesForStep = 0

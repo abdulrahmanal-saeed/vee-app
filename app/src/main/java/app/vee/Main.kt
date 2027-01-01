@@ -334,7 +334,7 @@ class Main : ComponentActivity() {
             job = scope.launch {
                 yield()
                 if (!foreground) { mood = Mood.Idle; reply = ""; return@launch }
-                if (startTrip(command)) {
+                if (startTrip(command) || assistantReview(command)) {
                     understanding.clear()
                     mood=Mood.Idle;reply=""
                     return@launch

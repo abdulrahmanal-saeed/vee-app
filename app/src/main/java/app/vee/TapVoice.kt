@@ -278,7 +278,7 @@ class TapVoice:Activity() {
             }
             null -> Unit
         }
-        if(startTrip(line)){finish();return}
+        if(startTrip(line) || assistantReview(line)){finish();return}
         val asName=if(line.length<=40 && line.split(" ").size<=3 && DeviceLanguage.appName(line)==null &&
             !Spoken.safeLocked(line) && !Regex("""^(ابعت|ابعتي|اتصل|سجل|ملاحظة|منبه) """).containsMatchIn(line))
             deviceMatch(line) as? AppMatch.Exact else null

@@ -153,18 +153,22 @@ object Cloud {
             }
         }
     } catch(_:Exception){CloudReply("تعذر الاتصال. راجع الشبكة والربط")}
-    fun requestPlan(c:Context,text:String,unlocked:Boolean):StructuredPlanReply=try {
+    fun requestPlan(c:Context,text:String,unlocked:Boolean,approved:List<AppHint>):StructuredPlanReply=try {
         if(!enabled(c) || !unlocked)StructuredPlanReply(message="افتح القفل وفعّل الذكاء السحابي الأول")
         else {
             val book=c.book()
-            val ctx=PlanSchema.buildContext(text,c.directory(),book,unlocked,c.currentStyle().name)
+            val current=PlanSchema.sanitizeApps(c.directory(),book).map { it.copy(aliases=emptyList()) }
+            val ctx=PlanSchema.buildContext(text,emptyList(),book,unlocked)
+                ?.takeIf { approved.isNotEmpty() && approved.all { it in current } }
+                ?.copy(apps=approved)
             if(ctx==null)StructuredPlanReply(message="الأمر فيه بيانات حساسة ومينفعش يطلع برا الجهاز")
             else {
                 val base=CloudPlan.create(text,false,SystemClock.elapsedRealtime())
                 if(base==null)StructuredPlanReply(message="الأمر فيه بيانات حساسة ومينفعش يطلع برا الجهاز")
                 else {
-                    val quick=base.tier!=Tier.HARD && c.prefs.getBoolean("fastChat",true)
-                    val tier=if(quick)Tier.NORMAL else base.tier
+                    // Match the provider disclosed in AssistantReview.
+                    val quick=false
+                    val tier=Tier.NORMAL
                     val reqId=UUID.randomUUID().toString()
                     val r=send("/plan",token(c),PlanSchema.toJson(ctx,reqId,tier,quick,reqId))
                     when(r.optInt("failure")){
