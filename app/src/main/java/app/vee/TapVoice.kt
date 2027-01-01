@@ -269,6 +269,7 @@ class TapVoice:Activity() {
             ClockContext.live.clear()
             ScreenVisit.cancel()
             TripVisit.clear()
+            TripDraft.cancel()
             if(PlanRunner.isActive())PlanRunner.cancel()
             finish();return
         }

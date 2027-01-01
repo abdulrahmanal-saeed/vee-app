@@ -337,6 +337,7 @@ class Main : ComponentActivity() {
                 if(Spoken.stop(command)){
                     ScreenVisit.cancel()
                     TripVisit.clear()
+                    TripDraft.cancel()
                     if(PlanRunner.isActive())PlanRunner.cancel()
                 }
                 localControl(command)?.let { result ->

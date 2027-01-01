@@ -34,13 +34,16 @@ object TripVisit {
     private var entered=false
     private var last=emptyList<TravelEstimate>()
     private var matches=emptyList<TravelEstimate>()
-    fun arm(token:Any) {
+    private var request:TripPlan?=null
+    private var returning=false
+    fun arm(token:Any,plan:TripPlan) {
         clear()
         owner=token
+        request=plan
         until=SystemClock.elapsedRealtime()+60_000
         handler.postDelayed({if(owner===token) clear()},60_000)
     }
-    fun clear(){if(owner!=null)handler.removeCallbacksAndMessages(null);owner=null; entered=false; matches=emptyList(); last=emptyList()}
+    fun clear(){if(owner!=null)handler.removeCallbacksAndMessages(null);owner=null; request=null; returning=false; entered=false; matches=emptyList(); last=emptyList()}
     fun take(token:Any):List<TravelEstimate> {
         if(owner!==token)return emptyList()
         val result=if(SystemClock.elapsedRealtime()<until) matches else emptyList()
@@ -70,9 +73,16 @@ object TripVisit {
         if(root.packageName?.toString()!=pkg)return
         entered=true
         val nodes=UiDriver.collectTree(root,pkg).rawNodes
-        val found=TravelEstimate.candidates(nodes,pkg)
+        val found=listOfNotNull(MapRoute.verified(request ?: return,nodes,pkg))
         matches=if(found==last)found else emptyList()
         last=found
+        if(matches.isNotEmpty() && !returning){
+            returning=true
+            runCatching {
+                service.startActivity(Intent(service,TripActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            }
+        }
     }
 }
 
@@ -84,24 +94,28 @@ class TripActivity:ComponentActivity(){
     private var message by mutableStateOf("")
     private var selected by mutableStateOf<TravelEstimate?>(null)
     private var trip by mutableStateOf(TripPlan("","",""))
+    private var recipient by mutableStateOf("")
     private var manual by mutableStateOf("")
 
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         trip=TripPlan.parse(intent.getStringExtra("command").orEmpty()) ?: run { finish();return }
+        recipient=trip.recipient
         setIntent(Intent())
         setContent { VeeTheme(accentColor=accent,themeMode=themeMode){ if(active) Panel() } }
     }
     override fun onResume(){
         super.onResume()
+        TripDraft.cancel()
         active=TaskClock.unlocked(this)
         if(!active){finish();return}
         if(waiting){
             choices=TripVisit.take(token)
+            selected=choices.singleOrNull()
             waiting=false
             message=if(choices.isEmpty()) "مقدرتش أتأكد من بيانات الطريق. اكتب المدة والمسافة من نفس الاختيار."
-                else "راجع الطريق ووسيلة المواصلات واختار النتيجة الصح."
+                else "راجعت البداية والوجهة والوسيلة. راجع المسودة قبل ما نكمّل."
         }
     }
     override fun onPause(){active=false;super.onPause()}
@@ -122,7 +136,7 @@ class TripActivity:ComponentActivity(){
         selected=null
         choices=emptyList()
         waiting=true
-        if(read)TripVisit.arm(token)
+        if(read)TripVisit.arm(token,trip)
         try { startActivity(Intent(Intent.ACTION_VIEW,url).setPackage(AppRecipes.MAPS)) }
         catch(_:Exception){TripVisit.take(token);waiting=false;message="تعذّر فتح خرائط Google. ممكن تدخل بيانات الطريق يدويًا."}
     }
@@ -133,12 +147,23 @@ class TripActivity:ComponentActivity(){
             .verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
             Text("الطريق ورسالة واتساب",style=MaterialTheme.typography.headlineSmall,color=vc.text)
             Text("من "+trip.origin+" إلى "+trip.destination+" • "+trip.mode,color=vc.text)
+            val from=MapRoute.needsCity(trip.origin)
+            if(from || MapRoute.needsCity(trip.destination)){
+                Text("محطة مصر في أنهي مدينة؟",color=vc.text)
+                listOf("الإسكندرية","القاهرة").forEach { city ->
+                    OutlinedButton(onClick={
+                        trip=if(from)trip.copy(origin="محطة مصر $city") else trip.copy(destination="محطة مصر $city")
+                    }){Text(city)}
+                }
+                TextButton(onClick={finish()}){Text("إلغاء")}
+                return@Column
+            }
             OutlinedButton(onClick={
                 trip=trip.copy(walking=!trip.walking)
                 selected=null;manual="";choices=emptyList()
                 message="غيّرت الوسيلة. هات نتيجة جديدة للطريق."
             }){ Text(if(trip.walking)"خليها بالعربية" else "خليها مشي") }
-            Text("هشارك البداية والوجهة مع خرائط Google. لو اخترت القراءة هراجع أرقام الطريق محليًا لمدة دقيقة. ارجع هنا بعد ظهور الطريق.",color=vc.muted)
+            Text("هشارك البداية والوجهة مع خرائط Google. لو اخترت القراءة هراجع الطريق محليًا لمدة دقيقة وهرجع لو اتأكدت. لو ما رجعتش، ارجع هنا.",color=vc.muted)
             Button(onClick={showMap(true)}){Text("افتحي واقري الطريق المرة دي")}
             OutlinedButton(onClick={showMap(false)}){Text("فتح من غير قراءة")}
             if(message.isNotEmpty())Text(message,color=vc.text)
@@ -147,9 +172,21 @@ class TripActivity:ComponentActivity(){
                 label={Text("بديل يدوي • مثال ٨ كم ٢٥ دقيقة")},modifier=Modifier.fillMaxWidth())
             val value=selected ?: TravelEstimate.parse(manual)
             if(value!=null){
-                val draft=trip.draft(value)
-                Text("مسودة إلى "+trip.recipient+"\n"+draft.body,color=vc.text)
+                OutlinedTextField(recipient,{recipient=it.take(45)},singleLine=true,
+                    label={Text("اسم المستلم زي ما ظاهر في واتساب")},modifier=Modifier.fillMaxWidth())
+                val draft=trip.copy(recipient=recipient.trim()).draft(value)
+                Text("مسودة إلى "+recipient.trim()+"\n"+draft.body,color=vc.text)
+                if(!TripDraft.valid(recipient,draft.body)){
+                    Text("راجع الاسم والنص قبل المتابعة",color=vc.text)
+                    TextButton(onClick={finish()}){Text("إلغاء")}
+                    return@Column
+                }
+                Text("اختار المحادثة الصح خلال ٣٠ ثانية. هكتب بس في خانة فاضية لو الاسم مطابق. لو فيه اسم مكرر راجع المستلم الأول.",color=vc.muted)
                 Button(onClick={
+                    if(active && !TripDraft.begin(this@TripActivity,recipient.trim(),draft.body))
+                        message="مش متاح أكتب في واتساب. راجع المسودة هنا."
+                }){Text("حطّي المسودة في واتساب من غير إرسال")}
+                OutlinedButton(onClick={
                     if(active && TaskClock.unlocked(this@TripActivity) && Handoff.current==null &&
                         Domain.CHAT !in SkillClock.off(this@TripActivity)){
                         val result=handle(Decision.Prepare(draft))

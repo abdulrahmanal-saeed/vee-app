@@ -36,6 +36,7 @@ class ChatAccess : AccessibilityService() {
 
     override fun onInterrupt() {
         TripVisit.clear()
+        TripDraft.cancel()
         ScreenVisit.cancel()
         cancel()
         PlanRunner.cancel("انقطعت خدمة إمكانية الوصول")
@@ -43,6 +44,7 @@ class ChatAccess : AccessibilityService() {
 
     override fun onDestroy() {
         TripVisit.clear()
+        TripDraft.cancel()
         ScreenVisit.cancel()
         if (current === this) current = null
         cancel()
@@ -84,6 +86,8 @@ class ChatAccess : AccessibilityService() {
             ScreenVisit.observe(this,eventPkg,event.eventType)
         if (eventPkg.isEmpty()) return
         if(event?.eventType==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || event?.eventType==AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED){
+            runCatching { TripDraft.observe(this,eventPkg,event.eventType==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) }
+                .onFailure { TripDraft.cancel() }
             runCatching { TripVisit.observe(this,eventPkg,event.eventType==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) }
                 .onFailure { TripVisit.clear() }
         }

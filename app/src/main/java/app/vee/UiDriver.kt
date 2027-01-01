@@ -23,7 +23,9 @@ data class RawUiNode(
     val password: Boolean = false,
     val enabled: Boolean = true,
     val visible: Boolean = true,
-    val pkg: String = ""
+    val pkg: String = "",
+    val selected: Boolean = false,
+    val pairId: Int = 0
 )
 
 sealed interface WhatsappVerifyResult {
@@ -225,7 +227,8 @@ object UiDriver {
         var headerText = ""
         var idx = 1
 
-        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+        var group = 0
+        fun walk(node: AccessibilityNodeInfo?, depth: Int, pair: Int = 0) {
             if (node == null || depth > 24 || rawNodes.size >= 160) return
             val pkg = node.packageName?.toString().orEmpty()
             val visible = runCatching { node.isVisibleToUser }.getOrDefault(false)
@@ -258,13 +261,16 @@ object UiDriver {
                         password = false,
                         enabled = node.isEnabled,
                         visible = true,
+                        selected = node.isSelected,
+                        pairId = pair,
                         pkg = targetPkg
                     )
                 )
                 nodeMap[id] = node
             }
+            val children = if (visible && !password && pkg == targetPkg && node.childCount == 2) ++group else 0
             for (i in 0 until node.childCount) {
-                walk(runCatching { node.getChild(i) }.getOrNull(), depth + 1)
+                walk(runCatching { node.getChild(i) }.getOrNull(), depth + 1, children)
             }
         }
         walk(root, 0)

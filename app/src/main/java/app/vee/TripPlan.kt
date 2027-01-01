@@ -22,12 +22,12 @@ data class TravelEstimate(val km:Double,val minutes:Int) {
     companion object {
         private val distance=Regex("""(?<![\d.])(\d{1,4}(?:\.\d{1,2})?)\s*(?:km|كم|كلم|كيلومتر)(?!\p{L})""")
         private val duration=Regex("""(?<![\d.])(\d{1,3})\s*(?:min(?:ute)?s?|دقيق[ةه]|دقائق|دقايق|د)(?!\p{L})""")
-        private val hours=Regex("""(?<![\d.])(\d{1,2})\s*(?:h|hr|hours?|ساع[ةه]|ساعات|س)(?!\p{L})""")
+        private val hours=Regex("""(?<![\d.])(\d{1,2})\s*(?:h|hrs?|hours?|ساع[ةه]|ساعات|س)(?!\p{L})""")
         private val unsupported=Regex("""\d\s*[-–:]\s*\d|[-–]\s*\d|[+]\s*\d""")
         // Never join numbers across rows or use the first of several routes.
         fun parse(row:String):TravelEstimate? {
             if(row.length>240)return null
-            val text=Normalizer.digits(row).lowercase().replace('٫','.').replace(Regex("(?<=\\d),(?=\\d)"),".")
+            val text=Normalizer.digits(row).lowercase().replace('\u00a0',' ').replace('\u202f',' ').replace('٫','.').replace(Regex("(?<=\\d),(?=\\d)"),".")
             if(unsupported.containsMatchIn(text))return null
             val d=distance.findAll(text).singleOrNull() ?: return null
             val h=hours.findAll(text).toList()
