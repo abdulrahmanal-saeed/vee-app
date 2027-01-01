@@ -86,7 +86,7 @@ object ToolCatalog {
         planned("device_health_check", "فحص صحة الجهاز", "Device health check", ToolRisk.SAFE, ToolDomain.DEVICE),
         s("device_memory_status", "حالة الذاكرة", "Memory status", ToolRisk.SAFE, ToolDomain.DEVICE),
         s("device_network_status", "حالة الشبكة", "Network status", ToolRisk.SAFE, ToolDomain.DEVICE, "android.permission.ACCESS_NETWORK_STATE"),
-        planned("device_permission_status", "حالة الصلاحيات", "Permission status", ToolRisk.SAFE, ToolDomain.DEVICE),
+        s("device_permission_status", "حالة الصلاحيات", "Permission status", ToolRisk.SAFE, ToolDomain.DEVICE),
         s("device_app_permission_audit", "تدقيق صلاحيات التطبيقات", "App permission audit", ToolRisk.SENSITIVE, ToolDomain.DEVICE, "android.permission.QUERY_ALL_PACKAGES"),
         planned("device_app_sensitive_audit", "التطبيقات ذات الصلاحيات الحساسة", "Sensitive permission audit", ToolRisk.SENSITIVE, ToolDomain.DEVICE, "android.permission.QUERY_ALL_PACKAGES"),
         s("device_app_activity_snapshot", "التطبيقات النشطة", "Active apps snapshot", ToolRisk.SENSITIVE, ToolDomain.DEVICE, "android.permission.PACKAGE_USAGE_STATS"),
@@ -112,7 +112,7 @@ object ToolCatalog {
 
         // ── الصوت ───────────────────────────────────────────────────
         s("volume_adjust_stream", "رفع/خفض الصوت", "Adjust volume", ToolRisk.SENSITIVE, ToolDomain.AUDIO),
-        planned("volume_status", "مستوى الصوت", "Volume level", ToolRisk.SAFE, ToolDomain.AUDIO),
+        s("volume_status", "مستوى الصوت", "Volume level", ToolRisk.SAFE, ToolDomain.AUDIO),
         planned("volume_set_stream", "ضبط صوت قناة", "Set stream volume", ToolRisk.SENSITIVE, ToolDomain.AUDIO),
         planned("volume_set_stream_muted", "كتم قناة", "Mute stream", ToolRisk.SENSITIVE, ToolDomain.AUDIO),
 
@@ -150,7 +150,7 @@ object ToolCatalog {
         // ── كاميرا ولقطات ───────────────────────────────────────────
         s("camera_take_photo", "التقاط صورة", "Take photo", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.CAMERA"),
         s("camera_open_latest_photo", "فتح آخر صورة", "Open latest photo", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.READ_MEDIA_IMAGES"),
-        planned("camera_open_photo", "فتح صورة", "Open photo", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.READ_MEDIA_IMAGES"),
+        s("camera_open_photo", "فتح صورة", "Open photo", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.READ_MEDIA_IMAGES"),
         planned("screenshot_take", "التقاط لقطة شاشة", "Take screenshot", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
         planned("screenshot_open_latest", "فتح آخر لقطة", "Open latest screenshot", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.READ_MEDIA_IMAGES"),
         planned("screenshot_open", "فتح لقطة", "Open screenshot", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.READ_MEDIA_IMAGES"),
@@ -162,22 +162,22 @@ object ToolCatalog {
 
         // ── الاتصالات ───────────────────────────────────────────────
         s("sms_list", "قراءة الرسائل", "Read SMS", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.READ_SMS"),
-        planned("send_to_sms_message", "إرسال رسالة", "Send SMS", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.SEND_SMS"),
+        s("send_to_sms_message", "إرسال رسالة", "Send SMS", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.SEND_SMS"),
         s("call_log_list", "سجل المكالمات", "Call log", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.READ_CALL_LOG"),
-        planned("phone_dial", "طلب رقم", "Dial number", ToolRisk.SENSITIVE, ToolDomain.COMM),
-        planned("contacts_list", "جهات الاتصال", "Contacts list", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.READ_CONTACTS"),
+        s("phone_dial", "طلب رقم", "Dial number", ToolRisk.SENSITIVE, ToolDomain.COMM),
+        s("contacts_list", "جهات الاتصال", "Contacts list", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.READ_CONTACTS"),
         s("contacts_create", "إضافة جهة اتصال", "Create contact", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.WRITE_CONTACTS"),
 
         // ── التقويم ─────────────────────────────────────────────────
         planned("calendar_list_calendars", "قائمة التقويمات", "List calendars", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.READ_CALENDAR"),
         s("calendar_list_events", "أحداث التقويم", "Calendar events", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.READ_CALENDAR"),
         planned("calendar_search_events", "بحث في الأحداث", "Search events", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.READ_CALENDAR"),
-        planned("calendar_create_event", "إنشاء موعد", "Create event", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.WRITE_CALENDAR"),
+        s("calendar_create_event", "إنشاء موعد", "Create event", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.WRITE_CALENDAR"),
         planned("calendar_update_event", "تعديل موعد", "Update event", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.WRITE_CALENDAR"),
         planned("calendar_delete_event", "حذف موعد", "Delete event", ToolRisk.DESTRUCTIVE, ToolDomain.CALENDAR, "android.permission.WRITE_CALENDAR"),
 
         // ── البريد ──────────────────────────────────────────────────
-        planned("mail_account_list", "حسابات البريد", "Mail accounts", ToolRisk.SAFE, ToolDomain.MAIL),
+        s("mail_account_list", "حسابات البريد", "Mail accounts", ToolRisk.SAFE, ToolDomain.MAIL),
         planned("mail_account_save", "حفظ حساب بريد", "Save mail account", ToolRisk.SENSITIVE, ToolDomain.MAIL),
         planned("mail_list", "قائمة الرسائل", "Mail list", ToolRisk.SAFE, ToolDomain.MAIL),
         planned("mail_read", "قراءة رسالة", "Read mail", ToolRisk.SENSITIVE, ToolDomain.MAIL),
@@ -188,7 +188,7 @@ object ToolCatalog {
         s("memo_create", "إنشاء مذكرة", "Create memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
         s("memo_list", "عرض المذكرات", "List memos", ToolRisk.SENSITIVE, ToolDomain.NOTES),
         s("memo_search", "بحث في المذكرات", "Search memos", ToolRisk.SENSITIVE, ToolDomain.NOTES),
-        planned("memo_update", "تعديل مذكرة", "Update memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
+        s("memo_update", "تعديل مذكرة", "Update memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
         s("memo_mark_done", "إتمام مذكرة", "Complete memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
         s("memo_delete", "حذف مذكرة", "Delete memo", ToolRisk.DESTRUCTIVE, ToolDomain.NOTES),
         planned("scheduled_task_list", "المهام المجدولة", "Scheduled tasks", ToolRisk.SAFE, ToolDomain.NOTES),
@@ -202,8 +202,8 @@ object ToolCatalog {
 
         // ── الموقع والسفر ───────────────────────────────────────────
         s("get_location", "الموقع الحالي", "Current location", ToolRisk.SENSITIVE, ToolDomain.LOCATION, "android.permission.ACCESS_FINE_LOCATION"),
-        planned("location_search_nearby_place", "أماكن قريبة", "Nearby places", ToolRisk.SENSITIVE, ToolDomain.LOCATION, "android.permission.ACCESS_FINE_LOCATION"),
-        planned("get_installed_map_apps", "تطبيقات الخرائط", "Map apps", ToolRisk.SAFE, ToolDomain.LOCATION),
+        s("location_search_nearby_place", "أماكن قريبة", "Nearby places", ToolRisk.SENSITIVE, ToolDomain.LOCATION, "android.permission.ACCESS_FINE_LOCATION"),
+        s("get_installed_map_apps", "تطبيقات الخرائط", "Map apps", ToolRisk.SAFE, ToolDomain.LOCATION),
         planned("travel_plan_list", "خطط السفر", "Travel plans", ToolRisk.SENSITIVE, ToolDomain.LOCATION),
         planned("travel_plan_create", "إنشاء خطة سفر", "Create travel plan", ToolRisk.SENSITIVE, ToolDomain.LOCATION),
         planned("travel_plan_update", "تعديل خطة سفر", "Update travel plan", ToolRisk.SENSITIVE, ToolDomain.LOCATION),
