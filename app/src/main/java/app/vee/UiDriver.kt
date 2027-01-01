@@ -29,7 +29,8 @@ data class RawUiNode(
     val leftEdge:Int = 0,
     val rightEdge:Int = 0,
     val parentGroup:Int=0,
-    val toggle:Boolean=false
+    val toggle:Boolean=false,
+    val parentId:String=""
 )
 
 sealed interface WhatsappVerifyResult {
@@ -232,13 +233,15 @@ object UiDriver {
         var idx = 1
 
         var group = 0
-        fun walk(node: AccessibilityNodeInfo?, depth: Int, pair: Int = 0, parentGroup:Int=0) {
+        fun walk(node: AccessibilityNodeInfo?, depth: Int, pair: Int = 0, parentGroup:Int=0,parentId:String="") {
             if (node == null || depth > 32 || rawNodes.size >= limit) return
             val pkg = node.packageName?.toString().orEmpty()
             val visible = runCatching { node.isVisibleToUser }.getOrDefault(false)
             val password = runCatching { node.isPassword }.getOrDefault(false)
+            var ownId=""
             if (visible && !password && (pkg.isEmpty() || pkg == targetPkg)) {
                 val id = "n${idx++}"
+                ownId=id
                 val viewId = node.viewIdResourceName.orEmpty()
                 val text = node.text?.toString().orEmpty()
                 val desc = node.contentDescription?.toString().orEmpty()
@@ -268,7 +271,7 @@ object UiDriver {
                         enabled = node.isEnabled,
                         visible = true,
                         selected = node.isSelected,
-                        pairId = pair, parentGroup=parentGroup, toggle=node.isCheckable,
+                        pairId = pair, parentGroup=parentGroup, toggle=node.isCheckable,parentId=parentId,
                         leftEdge = bounds.left, rightEdge = bounds.right,
                         pkg = targetPkg
                     )
@@ -289,7 +292,7 @@ object UiDriver {
                     child.getBoundsInScreen(rect)
                     if (rect.isEmpty) 0 else rows.getOrPut(rect.top to rect.bottom) { ++group }
                 } else pairGroup
-                walk(child, depth + 1, row, siblings)
+                walk(child, depth + 1, row, siblings,ownId)
             }
         }
         walk(root, 0)

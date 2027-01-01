@@ -106,11 +106,7 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
         val renderer=loop ?: return true
         loop=null
         // EGL still owns this surface. Release it once the render thread exits, off the UI thread.
-        renderer.stopRendering()
-        Thread({
-            renderer.join()
-            s.release()
-        },"VeeSurfaceRelease").start()
+        renderer.detach(s)
         return false
     }
     override fun onSurfaceTextureUpdated(s:SurfaceTexture){}
@@ -178,7 +174,14 @@ internal class VeeLoop(private val context:Context,private val window:Any,@Volat
     fun request(){ synchronized(lock){ dirty=true; lock.notifyAll() } }
     private fun wake(){ synchronized(lock){ lock.notifyAll() } }
     /** Stops the thread and waits for it, so the surface can be released safely. */
-    fun stopRendering(){ synchronized(lock){ running=false; lock.notifyAll() } }
+    fun detach(surface:SurfaceTexture) {
+        stopRendering()
+        Thread({
+            join()
+            surface.release()
+        },"VeeSurfaceRelease").start()
+    }
+    private fun stopRendering(){ synchronized(lock){ running=false; lock.notifyAll() } }
     fun finish(){ stopRendering(); runCatching { join(1500) } }
 
     override fun run(){
@@ -186,7 +189,7 @@ internal class VeeLoop(private val context:Context,private val window:Any,@Volat
         var scene:VeeScene?=null
         try {
             if(!egl.ok) return
-            scene=VeeScene(context)
+            scene=VeeScene(context,when { onDemand -> 160; min(w,h)<=640 -> 320; else -> 640 })
             while(running){
                 var draw=false
                 synchronized(lock){
@@ -201,9 +204,15 @@ internal class VeeLoop(private val context:Context,private val window:Any,@Volat
                 val start=SystemClock.uptimeMillis()
                 frame(scene,w,h,start)
                 egl.swap()
-                val spent=SystemClock.uptimeMillis()-start
-                val remaining=minimumFrameMs-spent
-                if(remaining>0)synchronized(lock){ if(running && visible && !dirty)lock.wait(remaining) }
+                // A new pose can wake an idle loop, but must not bypass the frame budget.
+                val deadline=start+minimumFrameMs
+                synchronized(lock){
+                    while(running && visible){
+                        val remaining=deadline-SystemClock.uptimeMillis()
+                        if(remaining<=0)break
+                        lock.wait(remaining)
+                    }
+                }
             }
         } catch(e:InterruptedException){
         } catch(e:Throwable){
@@ -292,7 +301,7 @@ private fun srgb(c:Int,a:Float=1f)=floatArrayOf(((c shr 16) and 255)/255f,((c sh
 private fun linear(c:Int,a:Float=1f)=srgb(c,a).let { v -> floatArrayOf(lin(v[0]),lin(v[1]),lin(v[2]),a) }
 private fun lin(v:Float)=if(v<=.04045f) v/12.92f else ((v+.055f)/1.055f).pow(2.4f)
 
-internal class VeeScene(val context:Context){
+internal class VeeScene(val context:Context,private val faceW:Int=640){
     private val program=Shader()
     private val meshes=ArrayList<GpuMesh>()
     private val textures=ArrayList<Int>()
@@ -309,7 +318,7 @@ internal class VeeScene(val context:Context){
     private val accentMats=ArrayList<Pair<Mat,(Int)->Int>>()
     private var balloon:Node?=null
     // live face
-    private val faceW=640; private val faceH=472
+    private val faceH=faceW*472/640
     private val faceBitmap=Bitmap.createBitmap(faceW,faceH,Bitmap.Config.ARGB_8888)
     private val faceCanvas=Canvas(faceBitmap)
     private var faceTex=0

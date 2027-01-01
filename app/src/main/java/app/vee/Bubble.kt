@@ -352,6 +352,7 @@ class Bubble:Service(){
     private var lastShift=Float.NaN
     private var lastShiftY=Float.NaN
     private var lastVisualSig=0
+    private var lastPoseAt=0L
     private fun place(windowX:Float=x,windowY:Float=y){
         val left=windowX.roundToInt().coerceIn(0,maxX)
         val top=windowY.roundToInt().coerceIn(0,maxY)
@@ -377,8 +378,11 @@ class Bubble:Service(){
         )
         val shifted=!lastShift.isFinite() || abs(nextShift-lastShift)>0.25f || abs(nextShiftY-lastShiftY)>0.25f
         if(moved || shifted || sig!=lastVisualSig){
+            val time=now()
+            val redraw=sig!=lastVisualSig || moved || WakeService.phase!=Turn.IDLE ||
+                time-lastPoseAt>=180L || stage==Stage.WAKE || stage==Stage.DRAG
             lastShift=nextShift;lastShiftY=nextShiftY;lastVisualSig=sig
-            view.invalidate()
+            if(redraw){lastPoseAt=time;view.invalidate()}else view.translateOnly()
         }
     }
     private var startX=0f

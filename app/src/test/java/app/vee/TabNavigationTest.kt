@@ -27,6 +27,16 @@ class TabNavigationTest {
         assertNull(ScreenFind.parse("open Clock and select Delete"))
         assertEquals(a,TabNavigation.target("clock","المؤقت",listOf(a,b)))
     }
+    @Test fun nestedLabelAndChangedChild(){
+        val selected=a.copy(desc="",nodeId="a")
+        val target=b.copy(desc="",nodeId="b")
+        val title=RawUiNode(pkg="clock",text="Apps",parentId="b")
+        val group=listOf(selected,target,title.copy(parentId="a",text="Games"))
+        assertEquals(target,TabNavigation.target("clock","التطبيقات",group+title))
+        assertNull(TabNavigation.target("clock","Apps",group+title.copy(text="Install")))
+        assertNull(TabNavigation.target("clock","Apps",group+title+title.copy(text="Buy")))
+        assertNull(TabNavigation.target("clock","Apps",group+title.copy(clickable=true)))
+    }
     @Test fun stopOnAmbiguityOrUnsafeChange(){
         for(node in listOf(b.copy(toggle=true),b.copy(editable=true),b.copy(password=true),b.copy(pkg="other"),
             b.copy(text="Send"),b.copy(visible=false),b.copy(enabled=false),b.copy(parentGroup=3),

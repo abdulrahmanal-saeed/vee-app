@@ -92,7 +92,9 @@ object ScreenVisit {
                     return@Runnable
                 }
                 if(target!=null && !target.selected && !v.attempted){
-                    val node=tree.nodeMap[target.nodeId]
+                    val fresh=UiDriver.collectTree(c.rootInActiveWindow,v.pkg)
+                    val checked=TabNavigation.target(v.pkg,v.term,fresh.rawNodes)
+                    val node=checked?.takeIf { it==target }?.let { fresh.nodeMap[it.nodeId] }
                     if(node!=null && node.refresh() && node.windowId==v.window && node.packageName==v.pkg &&
                         node.isClickable && !node.isSelected && !node.isCheckable && !node.isEditable &&
                         !node.isPassword && node.isVisibleToUser && node.isEnabled &&

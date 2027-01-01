@@ -58,6 +58,10 @@ class Orb(context:Context,val side:Int):FrameLayout(context),TextureView.Surface
     }
 
     /** Bubble calls this after every change: redraw the 3D Vee and the glow layer. */
+    fun translateOnly(){
+        // TextureView moves its existing buffer. Refresh only the 2D overlay.
+        overlay.invalidate()
+    }
     override fun invalidate(){
         super.invalidate()
         if(!ready) return // called by View's own constructor, before these fields exist
@@ -90,7 +94,12 @@ class Orb(context:Context,val side:Int):FrameLayout(context),TextureView.Surface
         }.also { it.visible=windowVisibility==VISIBLE && (tab<1f || director.animating); it.start() }
     }
     override fun onSurfaceTextureSizeChanged(s:SurfaceTexture,w:Int,h:Int){ loop?.resize(w,h) }
-    override fun onSurfaceTextureDestroyed(s:SurfaceTexture):Boolean { loop?.finish(); loop=null; return true }
+    override fun onSurfaceTextureDestroyed(s:SurfaceTexture):Boolean {
+        val renderer=loop ?: return true
+        loop=null
+        renderer.detach(s)
+        return false
+    }
     override fun onSurfaceTextureUpdated(s:SurfaceTexture){}
 
     /** The orb's properties as a rig pose. Bubble owns the blink, so there is no idle blink here. */
