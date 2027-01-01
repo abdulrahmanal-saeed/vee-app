@@ -79,8 +79,11 @@ class AssistantReview:ComponentActivity(){
                 else {
                     Text(if(find.direction.isNotEmpty())target.label+tr(" • هحرّك قائمة واحدة بس، من غير ضغط على أي عنصر"," • I'll scroll one list once without tapping an item")
                         else if(find.navigate)tr("هفتح ", "I'll open ")+target.label+tr(" وأختار تبويب ", " and pick the tab ")+find.term+tr(" مرة واحدة لو لقيته بوضوح. هراجع الاختيار محليًا خلال ١٢ ثانية.", " once if I find it clearly. I'll check the choice on the phone within 12 seconds.") else tr("هفتح ", "I'll open ")+target.label+tr(" وأدوّر على النص الظاهر محليًا لمدة ١٢ ثانية، بحد أقصى تمريرتين. مش هضغط على أي نتيجة.", " and look for the visible text on the phone for 12 seconds, at most two scrolls. I won't tap any result."),color=vc.text)
+                    if(find.followUp.isNotBlank())Text(
+                        tr("بعد التأكد هدور على «"+find.followUp+"» محليًا بتمريرتين بالكتير من غير الضغط على النتائج.",
+                            "After verification, I’ll look for “"+find.followUp+"” locally with up to two scrolls and no result taps."),color=vc.muted)
                     Button(onClick={
-                        if(ready() && ScreenVisit.begin(this@AssistantReview,target.pkg,find.term,find.navigate,find.direction))searching=true
+                        if(ready() && ScreenVisit.begin(this@AssistantReview,target.pkg,find.term,find.navigate,find.direction,find.followUp))searching=true
                         else message=tr("اتأكد من تفعيل تسهيل الاستخدام والرؤية وإن مفيش طلب تاني شغّال", "Check that accessibility and vision are on and no other request is running")
                     }){Text(if(find.direction.isNotEmpty())tr("مرّري مرة واحدة","Scroll once") else if(find.navigate)tr("اختاري التبويب مرة واحدة", "Pick the tab once") else tr("السماح بالبحث مرة واحدة", "Allow the search once"))}
                     if(outcome.isNotBlank())Text(outcome,color=vc.text)

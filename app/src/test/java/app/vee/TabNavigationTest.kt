@@ -19,6 +19,16 @@ class TabNavigationTest {
         assertEquals(b,b.verifiedTab("com.wallet","Timer","HOME",7))
         assertEquals(b,b.verifiedTab("clock","private name","HOME",7))
     }
+    @Test fun tabThenSearch(){
+        val time=ScreenFind.parse("افتحي الساعة واختاري تبويب المؤقت وبعدين دوري على ابدأ")
+        assertEquals("المؤقت",time?.term)
+        assertEquals("ابدأ",time?.followUp)
+        assertTrue(time?.navigate==true)
+        assertEquals("Start",ScreenFind.parse("open Clock and select Timer then find Start")?.followUp)
+        assertNull(ScreenFind.parse("open Clock and select Delete then find Start"))
+        assertNull(ScreenFind.parse("open Clock and select Timer then find 01234567890"))
+        assertFalse(ScreenFind.parse("open Clock and find Timer")!!.navigate)
+    }
     @Test fun oneScrollableBranchOnly(){
         val outer=RawUiNode(pkg="app",nodeId="1",scrollable=true,forward=true)
         val inner=outer.copy(nodeId="2",parentId="1",backward=true)

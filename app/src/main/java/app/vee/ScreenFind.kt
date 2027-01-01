@@ -7,12 +7,13 @@ import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 
 /** Search visible labels, never type into a field or click an inferred target. */
-data class ScreenFind(val app:String,val term:String,val navigate:Boolean=false,val direction:String="") {
+data class ScreenFind(val app:String,val term:String,val navigate:Boolean=false,val direction:String="",val followUp:String="") {
     companion object {
         private val command=Regex("""^افتحي? (.{1,44}?) و(?:دوري|دور|ابحثي|ابحث) (?:على|علي|عن) (.{2,60})$""")
         private val english=Regex("""^open (.{1,44}?) and find (.{2,60})$""",RegexOption.IGNORE_CASE)
         private val tab=Regex("""^(?:افتحي? (.{1,44}?) و(?:اختاري|اختار|افتحي|افتح) (?:تبويب|قسم) |open (.{1,44}?) and select )(.{2,40})$""",RegexOption.IGNORE_CASE)
         private val scroll=Regex("""^(?:افتحي? (.{1,44}?) و(?:انزلي|انزل|اطلعي|اطلع|مرري) (لتحت|لفوق)|open (.{1,44}?) and scroll (up|down))$""",RegexOption.IGNORE_CASE)
+        private val follow=Regex("""^(.{1,108}?) (?:وبعدين دوري على|ودوري على|وابحثي عن|then find|and find) (.{2,60})$""",RegexOption.IGNORE_CASE)
         fun parse(input:String):ScreenFind? {
             val line=Spoken.commandText(input).trim()
             scroll.matchEntire(line)?.let {
@@ -23,14 +24,18 @@ data class ScreenFind(val app:String,val term:String,val navigate:Boolean=false,
                 if((line.contains("وانزل") && up) || (line.contains("واطلع") && !up))return null
                 return ScreenFind(name,"",direction=if(up)"up" else "down")
             }
-            val nav=tab.matchEntire(line)
+            val chain=follow.matchEntire(line)
+            val nav=tab.matchEntire(chain?.groupValues?.get(1) ?: line)
+            val after=if(nav!=null)chain?.groupValues?.get(2)?.trim().orEmpty() else ""
+            if(after.isNotEmpty() && (Spoken.normalized(after).length<2 || UiLookup.hasSensitiveOrBidi(after) ||
+                PlanSchema.hasBlockedContent(after) || follow.matches(after)))return null
             val match=nav ?: command.matchEntire(line) ?: english.matchEntire(line) ?: return null
             val app=match.groupValues[1].ifBlank { match.groupValues[2] }
             val term=match.groupValues.last()
             if(nav!=null && TabNavigation.key(term)==null)return null
             if(UiLookup.hasSensitiveOrBidi(app) || PlanSchema.hasBlockedContent(app))return null
             if(UiLookup.hasSensitiveOrBidi(term) || PlanSchema.hasBlockedContent(term) || Spoken.normalized(term).length<2)return null
-            return ScreenFind(app.trim(),term,nav!=null)
+            return ScreenFind(app.trim(),term,nav!=null,followUp=after)
         }
         fun listFor(pkg:String,rows:List<RawUiNode>,direction:String):RawUiNode? {
             val all=rows.filter { it.pkg==pkg && it.visible && !it.password && it.nodeId.isNotEmpty() }
@@ -61,7 +66,8 @@ object ScreenVisit {
     private var outcome:String?=null
     fun takeResult():String?=outcome.also { outcome=null }
     private val handler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
-    private class Visit(val pkg:String,val term:String,val until:Long,val navigate:Boolean,val scope:String,val direction:String){
+    private class Visit(val pkg:String,val term:String,val until:Long,val navigate:Boolean,val scope:String,val direction:String,val followUp:String){
+        var tabConfirmed=false
         var window:Int?=null
         var scrolled=false
         var scrollTarget:android.view.accessibility.AccessibilityNodeInfo?=null
@@ -73,13 +79,13 @@ object ScreenVisit {
         var lastScroll=0L
     }
     fun cancel(){session=null;handler.removeCallbacksAndMessages(null)}
-    fun begin(c:Activity,pkg:String,term:String,navigate:Boolean=false,direction:String=""):Boolean {
+    fun begin(c:Activity,pkg:String,term:String,navigate:Boolean=false,direction:String="",followUp:String=""):Boolean {
         if(!TaskClock.unlocked(c) || ChatAccess.current==null || PlanRunner.isActive() ||
             Domain.VISION in SkillClock.off(c) || pkg in c.book().excluded || PlanSchema.isBlockedPackage(pkg))return false
         val intent=c.packageManager.getLaunchIntentForPackage(pkg) ?: return false
         cancel()
         outcome=null
-        val visit=Visit(pkg,term,SystemClock.elapsedRealtime()+12_000,navigate,c.currentStyle().name,direction)
+        val visit=Visit(pkg,term,SystemClock.elapsedRealtime()+12_000,navigate,c.currentStyle().name,direction,followUp)
         session=visit
         handler.postDelayed({if(session===visit)cancel()},12_000)
         return runCatching {c.startActivity(intent);true}.getOrElse {cancel();false}
@@ -134,7 +140,13 @@ object ScreenVisit {
                 Toast.makeText(c,outcome,Toast.LENGTH_LONG).show()
                 return@Runnable
             }
-            if(v.navigate){
+            if(v.tabConfirmed && TabNavigation.target(v.pkg,v.term,rows)?.selected!=true){
+                cancel()
+                outcome=tr("التبويب اتغيّر، وقفت البحث","The tab changed. Search stopped.")
+                Toast.makeText(c,outcome,Toast.LENGTH_LONG).show()
+                return@Runnable
+            }
+            if(v.navigate && !v.tabConfirmed){
                 val target=TabNavigation.target(v.pkg,v.term,rows)
                 if(target==null && !v.rescanned){
                     v.rescanned=true
@@ -157,21 +169,26 @@ object ScreenVisit {
                     }
                 }
                 val verified=target?.selected==true
-                cancel()
                 if(verified && v.attempted && v.scope==c.currentStyle().name && TaskClock.unlocked(c)){
                     val day=java.time.LocalDate.now().toEpochDay()
                     c.changeBook { it.verifiedTab(v.pkg,v.term,v.scope,day) }
                 }
+                if(verified && v.followUp.isNotBlank()){
+                    v.tabConfirmed=true
+                    scheduleRescan()
+                    return@Runnable
+                }
+                cancel()
                 outcome=when {
-                    verified && v.attempted -> "اتأكدت إن التبويب المطلوب اتفتح"
-                    verified -> "التبويب ده مفتوح بالفعل"
-                    v.attempted -> "مقدرتش أتأكد من الاختيار، مش هكرره"
-                    else -> "ملقتش تبويب واحد مطابق. ما ضغطتش على حاجة"
+                    verified && v.attempted -> tr("اتأكدت إن التبويب المطلوب اتفتح","Tab selection confirmed")
+                    verified -> tr("التبويب ده مفتوح بالفعل","Tab already open")
+                    v.attempted -> tr("مقدرتش أتأكد من الاختيار، مش هكرره","Unconfirmed selection. I won’t repeat it.")
+                    else -> tr("ملقتش تبويب واحد مطابق. ما ضغطتش على حاجة","No unique matching tab. Nothing tapped.")
                 }
                 Toast.makeText(c,outcome,Toast.LENGTH_LONG).show()
                 return@Runnable
             }
-            val count=ScreenFind.find(v.pkg,v.term,rows)
+            val count=ScreenFind.find(v.pkg,v.followUp.ifBlank { v.term },rows)
             val page=rows.map { it.text to it.desc }.hashCode().toString()
             if(count==0 && v.pages<2 && page!=v.lastPage && now-v.lastScroll>=400){
                 val list=ScreenFind.listFor(v.pkg,rows,"down")
@@ -184,10 +201,10 @@ object ScreenVisit {
                 }
             }
             cancel()
-            outcome=when(count){
-                0 -> "ملقتش المطلوب في الجزء اللي قدرت أقراه"
-                1 -> "لقيت المطلوب على الشاشة"
-                else -> "فيه أكتر من نتيجة على الشاشة"
+            outcome=(if(v.tabConfirmed)tr("اتأكدت من التبويب • ","Tab confirmed • ") else "")+when(count){
+                0 -> tr("ملقتش المطلوب في الجزء اللي قدرت أقراه","No match in the area I could read")
+                1 -> tr("لقيت المطلوب على الشاشة","Found a match on screen")
+                else -> tr("فيه أكتر من نتيجة على الشاشة","Multiple matches on screen")
             }
             val review=c.getSystemService(android.app.ActivityManager::class.java).appTasks.singleOrNull {
                 it.taskInfo.topActivity?.className==AssistantReview::class.java.name
