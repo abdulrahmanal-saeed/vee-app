@@ -1,5 +1,7 @@
 # خطة تنفيذ Vee
 
+[متابعة تنفيذ الصلاحيات والأدوات من 0.43 إلى 0.50](docs/permissions-roadmap.md)
+
 اعتمد بيبو [خطة المساعد المصري على طريقة FoneClaw](docs/vee-agent-plan.md) في ١ يناير ٢٠٢٧. مراحل التطوير الثمانية الجديدة تبني على المراحل الأصلية أدناه. اتبع PROGRESS لمعرفة آخر نسخة ونتيجة الاختبار.
 
 المرجع الكامل: [الخطة المعتمدة](docs/approved-brief.md). التصور الأصلي: [original-vision.txt](docs/original-vision.txt). الحالة الفعلية لكل مرحلة في [PROGRESS.md](PROGRESS.md) وملفات المراحل في [docs/phases](docs/phases).
