@@ -36,6 +36,7 @@
             </intent-filter>
         </activity>
         <service android:name=".ScreenGrab" android:exported="false" android:foregroundServiceType="mediaProjection"/>
+        <activity android:name=".TripActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
         <activity android:name=".SkillActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
         <activity android:name=".Vision" android:exported="true" android:label="Vee • فهم المحتوى" android:windowSoftInputMode="adjustResize">
             <intent-filter>

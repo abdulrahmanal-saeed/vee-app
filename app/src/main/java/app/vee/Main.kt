@@ -334,6 +334,11 @@ class Main : ComponentActivity() {
             job = scope.launch {
                 yield()
                 if (!foreground) { mood = Mood.Idle; reply = ""; return@launch }
+                if (startTrip(command)) {
+                    understanding.clear()
+                    mood=Mood.Idle;reply=""
+                    return@launch
+                }
                 if (Skills.requested(command)) {
                     mood = Mood.Idle; reply = ""; understanding.clear()
                     startActivity(Intent(this@Main, SkillActivity::class.java).putExtra("command", command))

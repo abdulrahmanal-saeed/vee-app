@@ -1,0 +1,42 @@
+package app.vee
+
+data class TripPlan(val origin:String, val destination:String, val recipient:String, val walking:Boolean=false) {
+    val mode get()=if(walking)"مشي" else "بالعربية"
+    fun draft(route:TravelEstimate)=ActionSpec(Operation.CHAT,target=recipient,
+        body="الطريق من $origin لـ $destination $mode حوالي "+route.label+".",authored=true)
+
+    companion object {
+        private val command=Regex("""^(?:(?:شوفي|شوف|احسبي|هاتي)(?:لي)? )?(?:الطريق )?من (.{1,80}?) (?:الى |إلى |لـ? ?)(.{1,80}?) (بالعربية|بالعربيه|بالسيارة|مشي|مشيا)(?: .{0,65}?)? ?و?جهز[ي]? (?:لي )?(?:رسالة|رساله|مسج)(?: واتساب)? ل[ـ ]?(.{1,45}?)(?: (?:على واتساب|علي واتساب|بالتفاصيل|بالوقت والمسافة)){0,2}$""")
+        fun parse(raw:String):TripPlan? {
+            if(raw.length>330)return null
+            val line=Spoken.commandText(raw).replace(Regex("[ًٌٍَُِّْ]+"),"").replace(Regex("[،؟!.,]+")," ").trim().replace(Regex(" +")," ")
+            val (from,to,mode,who)=command.matchEntire(line)?.destructured ?: return null
+            if(listOf(from,to,who).any { it.isBlank() || UiLookup.hasSensitiveOrBidi(it) || PlanSchema.hasBlockedContent(it) }) return null
+            return TripPlan(from,to,who,mode.startsWith("مش"))
+        }
+    }
+}
+
+data class TravelEstimate(val km:Double,val minutes:Int) {
+    val label get()=(if(km%1.0==0.0) km.toInt().toString() else km.toString())+" كم • $minutes دقيقة"
+    companion object {
+        private val distance=Regex("""(?<![\d.])(\d{1,4}(?:\.\d{1,2})?)\s*(?:km|كم|كلم|كيلومتر)(?!\p{L})""")
+        private val duration=Regex("""(?<![\d.])(\d{1,3})\s*(?:min(?:ute)?s?|دقيق[ةه]|دقائق|دقايق|د)(?!\p{L})""")
+        private val unsupported=Regex("""\b(?:h|hr|hours?|ساع[ةه]|ساعات|س)\b|\d\s*[-–:]\s*\d""")
+        // Never join numbers across rows or use the first of several routes.
+        fun parse(row:String):TravelEstimate? {
+            if(row.length>240)return null
+            val text=Normalizer.digits(row).lowercase().replace('٫','.').replace(Regex("(?<=\\d),(?=\\d)"),".")
+            if(unsupported.containsMatchIn(text))return null
+            val d=distance.findAll(text).singleOrNull() ?: return null
+            val t=duration.findAll(text).singleOrNull() ?: return null
+            if(distance.replace(duration.replace(text,""),"").any(Char::isDigit))return null
+            val km=d.groupValues[1].toDoubleOrNull() ?: return null
+            val minutes=t.groupValues[1].toIntOrNull() ?: return null
+            return if(km>0 && minutes>0) TravelEstimate(km,minutes) else null
+        }
+        fun candidates(nodes:List<RawUiNode>,pkg:String):List<TravelEstimate> =
+            nodes.asSequence().filter { it.pkg==pkg && it.visible && !it.password && !it.editable }
+                .flatMap { sequenceOf(it.text,it.desc) }.mapNotNull(::parse).distinct().take(5).toList()
+    }
+}

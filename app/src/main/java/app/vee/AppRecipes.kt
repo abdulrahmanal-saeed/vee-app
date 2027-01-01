@@ -261,10 +261,10 @@ object AppRecipes {
                     RecipeOutcome.Completed("فتحت الاتصال بالرقم المطلوب")
                 }
                 is RecipeSpec.NoteSave -> {
-                    val existing = context.prefs.getString("notes", "").orEmpty()
                     val entry = "${LocalDate.now()} • ${spec.text}"
-                    val updated = if (existing.isBlank()) entry else "$entry\n$existing"
-                    context.prefs.edit().putString("notes", updated.take(20_000)).apply()
+                    val updated = org.json.JSONArray(listOf(entry) + context.notes()).toString()
+                    if (!context.prefs.edit().putString("notes", updated).commit())
+                        return RecipeOutcome.Failed("note_write_unknown")
                     RecipeOutcome.Completed("حفظت الملاحظة على الجهاز")
                 }
                 is RecipeSpec.TimeRead -> {
