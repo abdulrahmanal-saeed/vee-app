@@ -86,30 +86,30 @@ fun Context.complexTool(command: String): Reply? {
 
     // فحص تطبيقات مخفية
     if (line.contains("تطبيقات مخفيه") || line.contains("تطبيقات مخفية") || line.contains("تطبيقات من غير ايقونه") || line.contains("تطبيقات من غير أيقونة")) {
-        return hiddenAppCheck()
+        return guarded("device_hidden_app_check", command) { hiddenAppCheck() }
     }
 
     // شبكات واي فاي محفوظة
     if (line.contains("شبكات محفوظه") || line.contains("شبكات محفوظة") || line.contains("الواي فاي المحفوظ") || line.contains("شبكات الواي فاي المحفوظه")) {
-        return configuredWifi()
+        return guarded("wifi_configured_networks", command) { configuredWifi() }
     }
 
     // عمليات الإشعارات
     if (line.contains("امسح الاشعارات") || line.contains("امسح الإشعارات") || line.contains("مسح الاشعارات") || line.contains("امسح سجل الاشعارات")) {
-        return clearNotifications()
+        return guarded("sysinfo_delete", command) { clearNotifications() }
     }
     if (line.contains("علم الاشعارات") || line.contains("علّم الإشعارات") || line.contains("الاشعارات كمُراجعه") || line.contains("راجع الاشعارات")) {
-        return clearNotifications()
+        return guarded("sysinfo_mark_reviewed", command) { Reply("اتعلمت "+NotificationLog.review()+" إشعارات كمراجعة",Mood.Wink) }
     }
 
     // تعديل/حذف موعد — تسليم للتقويم
     if (line.contains("عدل الموعد") || line.contains("عدلي الموعد") || line.contains("امسح الموعد") || line.contains("احذف الموعد") || line.contains("عدل الحدث") || line.contains("امسح الحدث")) {
-        return calendarEditHandoff()
+        return guarded(if(line.contains("احذف") || line.contains("امسح")) "calendar_delete_event" else "calendar_update_event", command) { calendarEditHandoff() }
     }
 
     // البريد — تسليم للتطبيق
     if (line.contains("اقرا البريد") || line.contains("اقرأ البريد") || line.contains("قائمة البريد") || line.contains("رسايل البريد") || line.contains("احذف رسالة البريد") || line.contains("افتح البريد")) {
-        return mailHandoff()
+        return guarded(if(line.contains("احذف")) "mail_delete" else if(line.contains("اقرا")) "mail_read" else "mail_list", command) { mailHandoff() }
     }
 
     return null

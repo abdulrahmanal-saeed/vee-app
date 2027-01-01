@@ -123,22 +123,22 @@ fun Context.personalTool(command: String): Reply? {
 
     // التقويم
     if (line.contains("المواعيد") || line.contains("احداث التقويم") || line.contains("أحداث التقويم") || line.contains("الاجتماعات") || line.contains("اقرا المواعيد")) {
-        return calendarEvents()
+        return guarded("calendar_list_events", command) { calendarEvents() }
     }
 
     // الرسائل
     if (line.contains("الرسايل") || line.contains("الرسائل") || line.contains("اخر الرسايل") || line.contains("آخر الرسائل") || line.contains("اقرا الرسايل")) {
-        return smsList()
+        return guarded("sms_list", command) { smsList() }
     }
 
     // سجل المكالمات
     if (line.contains("سجل المكالمات") || line.contains("اخر المكالمات") || line.contains("آخر المكالمات") || line.contains("المكالمات الاخيره")) {
-        return callLogList()
+        return guarded("call_log_list", command) { callLogList() }
     }
 
     // جهة اتصال جديدة
     if (line.contains("جهة اتصال جديدة") || line.contains("جهه اتصال") || line.contains("ضيف جهة") || line.contains("احفظ رقم") || line.contains("ضيفي رقم")) {
-        return contactDraft()
+        return guarded("contacts_create", command) { contactDraft() }
     }
 
     return null

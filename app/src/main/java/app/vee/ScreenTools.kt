@@ -35,7 +35,10 @@ private fun Context.tapScreen(query: String): Reply {
     if (query.isBlank()) return fail(tr("قولي أدوس على إيه", "Tell me what to tap"))
     val svc = ChatAccess.current ?: return fail(tr("فعّل «إمكانية الوصول» عشان أدوس", "Enable Accessibility so I can tap"))
     val (pkg, tree) = svc.captureForeground() ?: return fail(tr("مش قادرة أشوف الشاشة", "I can't see the screen"))
-    val node = UiLookup.findBest(tree.rawNodes, query)
+    val node = tree.rawNodes.singleOrNull { n ->
+        n.visible && n.enabled && n.clickable && !n.editable && !n.toggle && !n.password &&
+        listOf(n.text,n.desc).any { it.isNotBlank() && Spoken.normalized(it)==Spoken.normalized(query) }
+    }
         ?: return fail(tr("مش لاقية عنصر «$query» على الشاشة", "I can't find \"$query\" on the screen"))
     return if (UiDriver.tap(tree.nodeMap[node.nodeId])) {
         Reply(tr("دست على «$query»", "Tapped \"$query\""), Mood.Wink)
@@ -49,10 +52,10 @@ private fun Context.typeScreen(text: String): Reply {
     if (UiLookup.hasSensitiveOrBidi(text)) return fail(tr("النص ده حساس ومش هكتبه", "That text is sensitive and I won't type it"))
     val svc = ChatAccess.current ?: return fail(tr("فعّل «إمكانية الوصول» عشان أكتب", "Enable Accessibility so I can type"))
     val (pkg, tree) = svc.captureForeground() ?: return fail(tr("مش قادرة أشوف الشاشة", "I can't see the screen"))
-    val editable = tree.rawNodes.firstOrNull { it.editable && it.enabled && it.visible }
+    val editable = tree.rawNodes.singleOrNull { it.editable && it.enabled && it.visible }
     val info = editable?.let { tree.nodeMap[it.nodeId] }
         ?: return fail(tr("مفيش خانة كتابة في الشاشة دي", "There's no text field on this screen"))
-    return if (UiDriver.typeText(this, info, text)) {
+    return if (info.refresh() && info.text.isNullOrBlank() && UiDriver.typeText(this, info, text)) {
         Reply(tr("كتبت النص", "Typed the text"), Mood.Wink)
     } else {
         fail(tr("مش قادرة أكتب النص", "I can't type the text"))
@@ -62,7 +65,7 @@ private fun Context.typeScreen(text: String): Reply {
 private fun Context.scrollScreen(direction: String): Reply {
     val svc = ChatAccess.current ?: return fail(tr("فعّل «إمكانية الوصول» عشان أمرر", "Enable Accessibility so I can scroll"))
     val (pkg, tree) = svc.captureForeground() ?: return fail(tr("مش قادرة أشوف الشاشة", "I can't see the screen"))
-    val scrollable = tree.rawNodes.firstOrNull { it.scrollable && it.visible }
+    val scrollable = ScreenFind.listFor(pkg,tree.rawNodes,direction)
     val info = scrollable?.let { tree.nodeMap[it.nodeId] }
     return if (UiDriver.scroll(info, direction)) {
         Reply(tr("مرّرت الشاشة", "Scrolled the screen"), Mood.Wink)
@@ -75,11 +78,11 @@ private fun Context.imeEnter(): Reply {
     val svc = ChatAccess.current ?: return fail(tr("فعّل «إمكانية الوصول» عشان أبعث", "Enable Accessibility so I can submit"))
     val (pkg, tree) = svc.captureForeground() ?: return fail(tr("مش قادرة أشوف الشاشة", "I can't see the screen"))
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return fail(tr("مش مدعوم على الإصدار ده", "Not supported on this OS"))
-    val editable = tree.rawNodes.firstOrNull { it.editable && it.enabled && it.visible }
+    val editable = tree.rawNodes.singleOrNull { it.editable && it.enabled && it.visible }
     val info = editable?.let { tree.nodeMap[it.nodeId] }
         ?: return fail(tr("مفيش خانة كتابة عشان أبعث", "No text field to submit"))
     return if (runCatching { info.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) }.getOrDefault(false)) {
-        Reply(tr("بعثت الإدخال", "Submitted"), Mood.Wink)
+        Reply(tr("طلبت تنفيذ زر الإدخال، راجع النتيجة", "Requested Enter. Check the result."), Mood.Wink)
     } else {
         fail(tr("مش قادرة أبعث الإدخال", "I can't submit"))
     }
@@ -96,28 +99,28 @@ fun Context.screenTool(command: String): Reply? {
         line.contains("ايه على الشاشه") || line.contains("ايه على الشاشة") ||
         line.contains("شوف ايه على الشاشه") || line.contains("شوف ايه على الشاشة")
     ) {
-        return readScreen()
+        return guarded("get_screen_info", command) { readScreen() }
     }
 
     // الإدخال (IME enter)
-    if (line in setOf("ابعت", "ابعتي", "ادخل", "ادخلي", "دوس انتر", "اضغط انتر", "اعمل انتر", "دوس enter", "اضغط enter")) {
-        return imeEnter()
+    if (line in setOf("دوس انتر", "اضغط انتر", "اعمل انتر", "دوس enter", "اضغط enter")) {
+        return guarded("screen_ime_enter", command) { imeEnter() }
     }
 
     // التمرير
     val scrollDown = line in setOf("مرر لتحت", "مرر للتحت", "انزلي", "انزل", "مرر تحت", "اسكرول لتحت") || line.contains("مرر لتحت") || line.contains("انزل")
     val scrollUp = line in setOf("مرر لفوق", "مرر للفوق", "اطلعي", "اطلع", "مرر فوق", "اسكرول لفوق") || line.contains("مرر لفوق") || line.contains("اطلع")
     if (scrollDown || scrollUp) {
-        return scrollScreen(if (scrollUp) "up" else "down")
+        return guarded("scroll", command) { scrollScreen(if (scrollUp) "up" else "down") }
     }
 
     // النقر
     val tap = Regex("""^(?:دوس|اضغط|ادوس|اعملي كليك|اعمل كليك|كليك)(?: +علي | +على | +ع | +)(.+)$""").find(line)
-    if (tap != null) return tapScreen(tap.groupValues[1].trim())
+    if (tap != null) return guarded("tap_node", command) { tapScreen(tap.groupValues[1].trim()) }
 
     // الكتابة
     val type = Regex("""^(?:اكتب|اكتبي|اكتبيلي)(?: +)(.+)$""").find(line)
-    if (type != null) return typeScreen(type.groupValues[1].trim())
+    if (type != null) return guarded("input_text", command) { typeScreen(Spoken.commandText(command).substringAfter(" ").trim()) }
 
     return null
 }

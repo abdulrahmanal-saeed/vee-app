@@ -104,7 +104,7 @@ private fun ToolRow(tool: Tool, onChanged: () -> Unit) {
                     color = if (planned) vc.muted else vc.accent
                 )
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    ToolPolicy.entries.forEach { p ->
+                    ToolPolicy.entries.filter { tool.risk!=ToolRisk.DESTRUCTIVE || it==ToolPolicy.DENY || it==ToolPolicy.ASK_EVERY }.forEach { p ->
                         DropdownMenuItem(
                             text = { Text(tr(p.ar, p.en)) },
                             onClick = {
@@ -130,7 +130,7 @@ fun ToolSettings() {
 
     val tools = remember(query, tick) { ToolCatalog.search(query) }
     val grouped = remember(tools) { tools.groupBy { it.domain } }
-    val enabledCount = remember(tick) { ToolCatalog.all.count { ToolCatalog.isEnabled(ctx, it.id) } }
+    val enabledCount = remember(tick) { ToolCatalog.live().count { ToolCatalog.isEnabled(ctx,it.id) && ToolCatalog.policyFor(ctx,it)!=ToolPolicy.DENY } }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -141,8 +141,8 @@ fun ToolSettings() {
             VeeCard {
                 Text(
                     text = tr(
-                        "الأدوات المفعّلة: $enabledCount / ${ToolCatalog.all.size}",
-                        "Allowed tools: $enabledCount / ${ToolCatalog.all.size}"
+                        "الأدوات المفعّلة: $enabledCount / ${ToolCatalog.live().size}",
+                        "Allowed tools: $enabledCount / ${ToolCatalog.live().size}"
                     ),
                     style = MaterialTheme.typography.titleMedium,
                     color = vc.text

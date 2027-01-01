@@ -262,65 +262,65 @@ fun Context.quickTool(command: String): Reply? {
     if (line.isBlank()) return null
 
     // الصوت
-    if (line in setOf("الصوت كام", "مستوي الصوت", "مستوى الصوت", "حالة الصوت")) return volumeStatus()
+    if (line in setOf("الصوت كام", "مستوي الصوت", "مستوى الصوت", "حالة الصوت")) return guarded("volume_status", command) { volumeStatus() }
 
     // المعرض/الصور
-    if (line.contains("المعرض") || line.contains("افتح الصور") || line.contains("اعرض الصور") || line.contains("صور الموبايل")) return openPhotoGallery()
+    if (line.contains("المعرض") || line.contains("افتح الصور") || line.contains("اعرض الصور") || line.contains("صور الموبايل")) return guarded("camera_open_photo", command) { openPhotoGallery() }
 
     // رسالة نصية
-    if (line.contains("رسالة نصية") || line.contains("رساله نصيه") || line.contains("sms") || line.contains("ابعت رسالة قصيره")) return smsDraft()
+    if (line.contains("رسالة نصية") || line.contains("رساله نصيه") || line.contains("sms") || line.contains("ابعت رسالة قصيره")) return guarded("send_to_sms_message", command) { smsDraft() }
 
     // اتصال
     val dial = Regex("""^(?:اتصل ب|اتصلي ب|كلم|كلمي)(?: +|)(.+)$""").find(line)
-    if (dial != null) return dialNumber(dial.groupValues[1].trim())
+    if (dial != null) return guarded("phone_dial", command) { dialNumber(dial.groupValues[1].trim()) }
 
     // جهات الاتصال
-    if (line in setOf("جهات الاتصال", "جهات الاتصال عندي", "عرض جهات الاتصال", "اقرا جهات الاتصال")) return contactsList()
+    if (line in setOf("جهات الاتصال", "جهات الاتصال عندي", "عرض جهات الاتصال", "اقرا جهات الاتصال")) return guarded("contacts_list", command) { contactsList() }
 
     // تقويم جديد
-    if (line.contains("ضيف موعد") || line.contains("اضيفي موعد") || line.contains("موعد جديد") || line.contains("حدث جديد")) return calendarInsert()
+    if (line.contains("ضيف موعد") || line.contains("اضيفي موعد") || line.contains("موعد جديد") || line.contains("حدث جديد")) return guarded("calendar_create_event", command) { calendarInsert() }
 
     // خرائط
-    if (line.contains("تطبيقات الخرائط") || line.contains("خرايط مثبته") || line.contains("خرائط مثبتة")) return mapApps()
+    if (line.contains("تطبيقات الخرائط") || line.contains("خرايط مثبته") || line.contains("خرائط مثبتة")) return guarded("get_installed_map_apps", command) { mapApps() }
     val nearby = Regex("""^(?:اماكن قريبه|أماكن قريبة|امكنه قريبه|قريبه مني|قريب مني)(?: +|)(.*)$""").find(line)
-    if (nearby != null) return nearbyPlaces(nearby.groupValues[1].trim().ifBlank { "مطاعم" })
+    if (nearby != null) return guarded("location_search_nearby_place", command) { nearbyPlaces(nearby.groupValues[1].trim().ifBlank { "مطاعم" }) }
 
     // تعديل مذكرة
     val memoEdit = Regex("""^(?:عدل المذكره|عدل المذكرة|عدلي المذكره|عدلي المذكرة)(?: +|)(.+?) +الي +(.+)$""").find(line)
-    if (memoEdit != null) return memoUpdate(memoEdit.groupValues[1].trim(), memoEdit.groupValues[2].trim())
+    if (memoEdit != null) return guarded("memo_update", command) { memoUpdate(memoEdit.groupValues[1].trim(), memoEdit.groupValues[2].trim()) }
 
     // فحص الجهاز
-    if (line in setOf("افحص الجهاز", "فحص الجهاز", "حالة الجهاز", "افحصي الجهاز", "صحة الجهاز") || line.contains("فحص صحة الجهاز")) return deviceHealth()
+    if (line in setOf("افحص الجهاز", "فحص الجهاز", "حالة الجهاز", "افحصي الجهاز", "صحة الجهاز") || line.contains("فحص صحة الجهاز")) return guarded("device_health_check", command) { deviceHealth() }
 
     // حالة الصلاحيات
-    if (line in setOf("حالة الصلاحيات", "الصلاحيات كام", "ايه الصلاحيات المفعلة", "الاذونات كام") || line.contains("حالة الاذونات")) return permissionStatus()
+    if (line in setOf("حالة الصلاحيات", "الصلاحيات كام", "ايه الصلاحيات المفعلة", "الاذونات كام") || line.contains("حالة الاذونات")) return guarded("device_permission_status", command) { permissionStatus() }
 
     // حسابات البريد
-    if (line.contains("حسابات البريد") || line.contains("حساب البريد") || line.contains("ايميلاتي")) return mailAccounts()
+    if (line.contains("حسابات البريد") || line.contains("حساب البريد") || line.contains("ايميلاتي")) return guarded("mail_account_list", command) { mailAccounts() }
 
     // حجم الخط
-    if (line.contains("كبر الخط") || line.contains("خط اكبر") || line.contains("زود الخط")) return setFontScale(true)
-    if (line.contains("صغر الخط") || line.contains("خط اصغر") || line.contains("قلل الخط")) return setFontScale(false)
+    if (line.contains("كبر الخط") || line.contains("خط اكبر") || line.contains("زود الخط")) return guarded("system_settings_set_font_scale", command) { setFontScale(true) }
+    if (line.contains("صغر الخط") || line.contains("خط اصغر") || line.contains("قلل الخط")) return guarded("system_settings_set_font_scale", command) { setFontScale(false) }
 
     // التطبيقات الأخيرة
-    if (line.contains("التطبيقات الاخيرة") || line.contains("التطبيقات الأخيرة") || line.contains("الريسينتس") || line.contains("recent")) return openRecents()
+    if (line.contains("التطبيقات الاخيرة") || line.contains("التطبيقات الأخيرة") || line.contains("الريسينتس") || line.contains("recent")) return guarded("system_panel_open", command) { openRecents() }
 
     // إذن عدم الإزعاج
-    if (line.contains("اذن عدم الازعاج") || line.contains("إذن عدم الإزعاج")) return dndPolicy()
+    if (line.contains("اذن عدم الازعاج") || line.contains("إذن عدم الإزعاج")) return guarded("dnd_open_policy_access_settings", command) { dndPolicy() }
 
     // كتم الرنين
-    if (line.contains("اكتم الرنين") || line.contains("كتم الرنين") || line.contains("اكتم صوت الرنين")) return muteRing()
+    if (line.contains("اكتم الرنين") || line.contains("كتم الرنين") || line.contains("اكتم صوت الرنين")) return guarded("volume_set_stream_muted", command) { muteRing() }
 
     // صوت الرنين
     val ring = Regex("""(?:صوت الرنين|الرنين)(?: +|)(\d{1,3})""").find(line)
-    if (ring != null) return setRingVolume(ring.groupValues[1].toIntOrNull() ?: return null)
+    if (ring != null) return guarded("volume_set_stream", command) { setRingVolume(ring.groupValues[1].toIntOrNull() ?: return@guarded fail("راجع الرقم")) }
 
     // التقويمات
-    if (line.contains("التقويمات") || line.contains("قايمة التقويمات") || line.contains("قائمة التقويمات")) return listCalendars()
+    if (line.contains("التقويمات") || line.contains("قايمة التقويمات") || line.contains("قائمة التقويمات")) return guarded("calendar_list_calendars", command) { listCalendars() }
 
     // بحث في التقويم
     val calSearch = Regex("""^(?:دور على|دوري على|ابحث عن)(?: +|)(.+) +في +التقويم$""").find(line)
-    if (calSearch != null) return searchEvents(calSearch.groupValues[1].trim())
+    if (calSearch != null) return guarded("calendar_search_events", command) { searchEvents(calSearch.groupValues[1].trim()) }
 
     return null
 }

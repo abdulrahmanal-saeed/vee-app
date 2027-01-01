@@ -119,6 +119,7 @@ class Main : ComponentActivity() {
     }
 
     override fun onStop() {
+        ToolGate.end(this)
         understanding.clear()
         Handoff.current?.takeIf { it.spec.op==Operation.CHAT }?.let { Handoff.cancel(this,it) }
         voice.stop()
@@ -354,7 +355,7 @@ class Main : ComponentActivity() {
                 localControl(command)?.let { result ->
                     ClockContext.live.clear()
                     understanding.clear()
-                    react(result.mood,result.text)
+                    react(if(result.mood==Mood.Thinking)Mood.Idle else result.mood,result.text)
                     if(style!=Style.FOCUS && result.mood==Mood.Speaking)voice.say(result.text)
                     return@launch
                 }

@@ -20,6 +20,10 @@ class Alerts:NotificationListenerService(){
         val rank=Ranking()
         if(sbn.notification.visibility==Notification.VISIBILITY_SECRET)return
         val extras=sbn.notification.extras
+        if(TaskClock.unlocked(this) && ToolCatalog.isEnabled(this,"sysinfo_query") &&
+            ToolCatalog.policyFor(this,requireNotNull(ToolCatalog.byId("sysinfo_query")))!=ToolPolicy.DENY &&
+            !PlanSchema.isBlockedPackage(sbn.packageName) && sbn.packageName !in book().excluded &&
+            !UiLookup.hasSensitiveOrBidi(listOf(Notification.EXTRA_TITLE,Notification.EXTRA_TEXT).joinToString(" "){extras.getCharSequence(it).toString()}))
         NotificationLog.add(
             extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
             extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
@@ -31,6 +35,7 @@ class Alerts:NotificationListenerService(){
         }
     }
     override fun onListenerDisconnected(){
+        NotificationLog.clear()
         TaskClock.disconnected(this)
         super.onListenerDisconnected()
     }

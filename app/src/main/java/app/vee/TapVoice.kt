@@ -308,6 +308,7 @@ class TapVoice:Activity() {
             null -> Unit
         }
         localControl(line)?.let { result ->
+            if(result.mood==Mood.Thinking)return
             ClockContext.live.clear()
             if(result.mood==Mood.Wink)finish() else showReply(result,raw)
             return
@@ -378,6 +379,7 @@ class TapVoice:Activity() {
     }
 
     override fun onStop(){
+        ToolGate.end(this)
         super.onStop()
         cancel()
         finish()

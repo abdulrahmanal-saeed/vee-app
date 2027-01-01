@@ -115,7 +115,11 @@ class AccessHub:ComponentActivity(){
                 if(notice.isNotEmpty())Text(notice,color=vc.accent)
                 LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){
                     items(Source.entries,key={it.name}) { s ->
-                        val active=BuildConfig.VERSION_CODE>=s.release+5
+                        val active=remember(tick){
+                            val declared=packageManager.getPackageInfo(packageName,android.content.pm.PackageManager.GET_PERMISSIONS)
+                                .requestedPermissions.orEmpty()
+                            s.runtime(Build.VERSION.SDK_INT).all { it in declared }
+                        }
                         val ok=remember(tick){allowedSource(s)}
                         val legacy=s==Source.LAN && Build.VERSION.SDK_INT<37
                         val partial=s==Source.GALLERY && Build.VERSION.SDK_INT>=34 &&
@@ -123,7 +127,7 @@ class AccessHub:ComponentActivity(){
                         VeeCard {
                             Text(tr(s.ar,s.en),color=vc.text)
                             Text(when {
-                                !active -> "0."+s.release
+                                !active -> tr("غير مدعوم في البناء ده","Not declared in this build")
                                 legacy -> tr("مفيش إذن منفصل على الإصدار ده","No separate permission on this OS")
                                 ok -> tr("مسموح من النظام","Allowed by Android")
                                 partial -> tr("صور مختارة بس","Selected photos only")

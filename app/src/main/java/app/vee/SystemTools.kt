@@ -14,7 +14,7 @@ private fun Context.fail(msg: String) = Reply(msg, Mood.Confused)
 private fun Context.canWriteSettings(): Boolean = Settings.System.canWrite(this)
 
 private fun Context.putSystemInt(key: String, value: Int): Boolean =
-    runCatching { Settings.System.putInt(contentResolver, key, value) }.getOrDefault(false)
+    runCatching { Settings.System.putInt(contentResolver, key, value) && Settings.System.getInt(contentResolver,key)==value }.getOrDefault(false)
 
 private fun Context.getSystemInt(key: String, def: Int): Int =
     runCatching { Settings.System.getInt(contentResolver, key, def) }.getOrDefault(def)
@@ -59,6 +59,8 @@ private fun Context.setSoundEffects(on: Boolean): Reply {
 }
 
 private fun Context.setHaptic(on: Boolean): Reply {
+    if(android.os.Build.VERSION.SDK_INT>=33)return openSystemSetting(Settings.ACTION_SOUND_SETTINGS,
+        tr("راجع الاهتزاز من إعدادات الصوت","Review vibration in Sound settings"))
     if (!canWriteSettings()) return fail(tr("محتاجة إذن «تعديل إعدادات النظام»", "I need Modify system settings"))
     return if (putSystemInt(Settings.System.HAPTIC_FEEDBACK_ENABLED, if (on) 1 else 0)) {
         Reply(if (on) tr("شغّلت الاهتزاز", "Haptic feedback on") else tr("طفيته الاهتزاز", "Haptic feedback off"), Mood.Wink)
@@ -92,36 +94,36 @@ fun Context.systemTool(command: String): Reply? {
 
     // السطوع بالنسبة
     val brightPercent = Regex("""(?:سطوع|خلي السطوع|ظبط السطوع)(?: +|)(\d{1,3})""").find(line)
-    if (brightPercent != null) return setBrightness(brightPercent.groupValues[1].toIntOrNull() ?: return null)
+    if (brightPercent != null) return guarded("system_settings_set_brightness", command) { setBrightness(brightPercent.groupValues[1].toIntOrNull() ?: return@guarded fail("راجع الرقم")) }
 
     // سطوع لأعلى/أسفل
-    if (line.contains("نور الشاشة") || line.contains("نوري الشاشه") || line.contains("زود السطوع") || line.contains("علّي السطوع")) return adjustBrightness(true)
-    if (line.contains("غمق الشاشة") || line.contains("غمقي الشاشه") || line.contains("قلل السطوع") || line.contains("وطّي السطوع")) return adjustBrightness(false)
+    if (line.contains("نور الشاشة") || line.contains("نوري الشاشه") || line.contains("زود السطوع") || line.contains("علّي السطوع")) return guarded("system_settings_set_brightness", command) { adjustBrightness(true) }
+    if (line.contains("غمق الشاشة") || line.contains("غمقي الشاشه") || line.contains("قلل السطوع") || line.contains("وطّي السطوع")) return guarded("system_settings_set_brightness", command) { adjustBrightness(false) }
 
     // مهلة الشاشة
     val timeout = Regex("""(?:مهلة الشاشه|مهلة الشاشة|مهله الشاشه)(?: +|)(\d{1,3})""").find(line)
-    if (timeout != null) return setScreenTimeout(timeout.groupValues[1].toIntOrNull() ?: return null)
+    if (timeout != null) return guarded("system_settings_set_screen_timeout", command) { setScreenTimeout(timeout.groupValues[1].toIntOrNull() ?: return@guarded fail("راجع الرقم")) }
 
     // التدوير
-    if (line.contains("فعلي التدوير") || line.contains("شغلي التدوير") || line.contains("التدوير التلقائي")) return setAutoRotate(true)
-    if (line.contains("قفلي التدوير") || line.contains("اقفلي التدوير") || line.contains("ثبتي الشاشه") || line.contains("ثبتي الشاشة")) return setAutoRotate(false)
+    if (line.contains("فعلي التدوير") || line.contains("شغلي التدوير") || line.contains("التدوير التلقائي")) return guarded("system_settings_set_auto_rotate", command) { setAutoRotate(true) }
+    if (line.contains("قفلي التدوير") || line.contains("اقفلي التدوير") || line.contains("ثبتي الشاشه") || line.contains("ثبتي الشاشة")) return guarded("system_settings_set_auto_rotate", command) { setAutoRotate(false) }
 
     // أصوات اللمس
-    if (line.contains("شغلي اصوات اللمس") || line.contains("شغلي صوت اللمس")) return setSoundEffects(true)
-    if (line.contains("طفي اصوات اللمس") || line.contains("طفي صوت اللمس") || line.contains("اقفلي اصوات اللمس")) return setSoundEffects(false)
+    if (line.contains("شغلي اصوات اللمس") || line.contains("شغلي صوت اللمس")) return guarded("system_settings_set_touch_sounds", command) { setSoundEffects(true) }
+    if (line.contains("طفي اصوات اللمس") || line.contains("طفي صوت اللمس") || line.contains("اقفلي اصوات اللمس")) return guarded("system_settings_set_touch_sounds", command) { setSoundEffects(false) }
 
     // الاهتزاز
-    if (line.contains("شغلي الاهتزاز")) return setHaptic(true)
-    if (line.contains("طفي الاهتزاز") || line.contains("اقفلي الاهتزاز")) return setHaptic(false)
+    if (line.contains("شغلي الاهتزاز")) return guarded("system_settings_set_haptic_feedback", command) { setHaptic(true) }
+    if (line.contains("طفي الاهتزاز") || line.contains("اقفلي الاهتزاز")) return guarded("system_settings_set_haptic_feedback", command) { setHaptic(false) }
 
     // حالة الإعدادات
-    if (line in setOf("حالة الاعدادات", "حالة الإعدادات", "الاعدادات كام", "الإعدادات كام")) return systemSettingsStatus()
+    if (line in setOf("حالة الاعدادات", "حالة الإعدادات", "الاعدادات كام", "الإعدادات كام")) return guarded("system_settings_status", command) { systemSettingsStatus() }
 
     // فتح صفحات إعدادات
-    if (line.contains("راحة العين") || line.contains("وضع القراءة") || line.contains("الفلتر الازرق")) return openSystemSetting(Settings.ACTION_DISPLAY_SETTINGS, tr("فتحت إعدادات الشاشة لراحة العين", "Opened display settings for eye comfort"))
-    if (line.contains("نقطة الاتصال") || line.contains("هوت سبوت") || line.contains("هوتسبوت")) return openSystemSetting("android.settings.TETHER_SETTINGS", tr("فتحت إعدادات نقطة الاتصال", "Opened hotspot settings"))
-    if (line.contains("اعدادات الوقت") || line.contains("اعدادات التاريخ")) return openSystemSetting(Settings.ACTION_DATE_SETTINGS, tr("فتحت إعدادات الوقت", "Opened date & time settings"))
-    if (line.contains("تحسين البطاريه") || line.contains("تحسين البطارية") || line.contains("استثناء البطاريه")) return openSystemSetting(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS, tr("فتحت إعدادات تحسين البطارية", "Opened battery optimization settings"))
+    if (line.contains("راحة العين") || line.contains("وضع القراءة") || line.contains("الفلتر الازرق")) return guarded("system_settings_set_eye_comfort", command) { openSystemSetting(Settings.ACTION_DISPLAY_SETTINGS, tr("فتحت إعدادات الشاشة لراحة العين", "Opened display settings for eye comfort")) }
+    if (line.contains("نقطة الاتصال") || line.contains("هوت سبوت") || line.contains("هوتسبوت")) return guarded("system_panel_open", command) { openSystemSetting("android.settings.TETHER_SETTINGS", tr("فتحت إعدادات نقطة الاتصال", "Opened hotspot settings")) }
+    if (line.contains("اعدادات الوقت") || line.contains("اعدادات التاريخ")) return guarded("system_panel_open", command) { openSystemSetting(Settings.ACTION_DATE_SETTINGS, tr("فتحت إعدادات الوقت", "Opened date & time settings")) }
+    if (line.contains("تحسين البطاريه") || line.contains("تحسين البطارية") || line.contains("استثناء البطاريه")) return guarded("system_panel_open", command) { openSystemSetting(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS, tr("فتحت إعدادات تحسين البطارية", "Opened battery optimization settings")) }
 
     return null
 }

@@ -42,6 +42,13 @@ enum class LocalControl(val panel:String?=null) {
 }
 
 fun Context.localControl(command:String):Reply? {
+    if(Spoken.normalized(Spoken.commandText(command)) in setOf("خدي لقطه شاشه","خدي لقطة شاشة","صوري الشاشه","صوري الشاشة","take screenshot"))
+        return guarded("screenshot_take",command){
+            startActivity(Intent(this,Vision::class.java))
+            Reply(tr("اختار التقاط الشاشة ووافق على لقطة واحدة","Select screen capture and approve one frame"),Mood.Wink)
+        }
+    if(ScreenFind.parse(command)!=null || command.startsWith("خططي "))return null
+    complexTool(command)?.let { return it }
     deviceTool(command)?.let { return it }
     screenTool(command)?.let { return it }
     systemTool(command)?.let { return it }
@@ -52,8 +59,18 @@ fun Context.localControl(command:String):Reply? {
     webTool(command)?.let { return it }
     automationTool(command)?.let { return it }
     quickTool(command)?.let { return it }
-    complexTool(command)?.let { return it }
     val op=LocalControl.parse(command) ?: return null
+    val id=when(op){
+        LocalControl.POWER -> "device_battery_status"
+        LocalControl.STORAGE -> "device_storage_status"
+        LocalControl.VOLUME -> "volume_status"
+        LocalControl.LOUDER,LocalControl.QUIETER -> "volume_adjust_stream"
+        else -> "system_panel_open"
+    }
+    return guarded(id,command){ performControl(op) }
+}
+
+private fun Context.performControl(op:LocalControl):Reply {
     fun failed(text:String)=Reply(text,Mood.Confused)
     if(!TaskClock.unlocked(this) || PlanRunner.isActive() || Handoff.current!=null)
         return failed(tr("افتح القفل وخلّص الطلب الحالي الأول", "Unlock the phone and finish the current request first"))

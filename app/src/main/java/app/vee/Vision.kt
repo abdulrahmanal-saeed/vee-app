@@ -158,7 +158,7 @@ class Vision : ComponentActivity() {
         }
         val capture = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
             val grant = res.data
-            if (res.resultCode != RESULT_OK || grant == null || !unlocked()) {
+            if (res.resultCode != RESULT_OK || grant == null || !unlocked() || !ToolCatalog.available(c,"screenshot_take")) {
                 status = tr("اتلغى التصريح. مفيش التقاط", "Permission cancelled. No screenshot"); return@rememberLauncherForActivityResult
             }
             reset()
@@ -242,7 +242,11 @@ class Vision : ComponentActivity() {
                     FilledTonalButton(
                         enabled = !busy && !active,
                         shape = CircleShape,
-                        onClick = { capture.launch(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent()) }
+                        onClick = {
+                            if(ToolCatalog.available(c,"screenshot_take") && unlocked())
+                                capture.launch(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
+                            else status=tr("التقاط الشاشة متوقّف","Screen capture disabled")
+                        }
                     ) { Text(tr("لقطة واحدة", "One screenshot")) }
                     OutlinedButton(
                         enabled = !busy && !active,

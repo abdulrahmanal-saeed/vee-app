@@ -87,6 +87,8 @@ class ChatAccess : AccessibilityService() {
         if (pkg.isEmpty() || PlanSchema.isBlockedPackage(pkg)) return null
         if (pkg in book().excluded) return null
         val tree = runCatching { UiDriver.collectTree(root, pkg) }.getOrNull() ?: return null
+        if(tree.hasPassword || pkg==packageName || pkg=="android" || pkg=="com.android.systemui" ||
+            pkg=="com.android.settings" || pkg.contains("permissioncontroller") || pkg.contains("packageinstaller"))return null
         return pkg to tree
     }
 

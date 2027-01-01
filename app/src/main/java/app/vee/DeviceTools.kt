@@ -65,6 +65,8 @@ private fun Context.setDnd(on: Boolean): Reply {
             if (on) android.app.NotificationManager.INTERRUPTION_FILTER_NONE
             else android.app.NotificationManager.INTERRUPTION_FILTER_ALL
         )
+        if(nm.currentInterruptionFilter!=(if(on) android.app.NotificationManager.INTERRUPTION_FILTER_NONE else android.app.NotificationManager.INTERRUPTION_FILTER_ALL))
+            return fail("طلبت التغيير بس مقدرتش أتأكد من وضع عدم الإزعاج")
         Reply(if (on) tr("فعّلت عدم الإزعاج", "Do Not Disturb on") else tr("ألغيت عدم الإزعاج", "Do Not Disturb off"), Mood.Wink)
     } catch (_: Exception) {
         fail(tr("مش قادرة أظبط عدم الإزعاج", "I can't set Do Not Disturb"))
@@ -118,7 +120,8 @@ private fun Context.muteAll(): Reply {
             AudioManager.STREAM_MUSIC, AudioManager.STREAM_RING, AudioManager.STREAM_NOTIFICATION,
             AudioManager.STREAM_ALARM, AudioManager.STREAM_SYSTEM
         )
-        streams.forEach { audio.setStreamMute(it, true) }
+        streams.forEach { audio.adjustStreamVolume(it,AudioManager.ADJUST_MUTE,0) }
+        if(streams.any { !audio.isStreamMute(it) })return fail("مقدرتش أتأكد من كتم كل القنوات")
         Reply(tr("كتمت كل الأصوات", "Muted all sounds"), Mood.Wink)
     } catch (_: Exception) {
         fail(tr("مش قادرة أكتم الصوت", "I can't mute the sound"))
@@ -153,54 +156,57 @@ fun Context.deviceTool(command: String): Reply? {
     if (line.contains("كشاف") || line.contains("فلاش") || line == "نوري" || line == "نور") {
         val off = line.contains("طفي") || line.contains("اطفي") || line.contains("اقفل") || line.contains("اغلق") || line.contains("قفل")
         val on = line.contains("شغل") || line.contains("افتح") || line.contains("نور") || line.contains("ولع") || line.contains("فتح")
+        if(!off && !on && !line.contains("بدل"))return guarded("flashlight_status",command){
+            Reply(tr("آخر حالة طلبتها Vee للكشاف","Last torch state requested by Vee")+" • "+DeviceTools.torchOn,Mood.Speaking)
+        }
         return when {
-            off -> torch(false)
-            on -> torch(true)
-            else -> torch(null)
+            off -> guarded("flashlight_set_enabled", command) { torch(false) }
+            on -> guarded("flashlight_set_enabled", command) { torch(true) }
+            else -> guarded("flashlight_toggle", command) { torch(null) }
         }
     }
 
     // ── عدم الإزعاج ──
     if (line.contains("عدم الازعاج") || line.contains("عدم الإزعاج")) {
         return when {
-            line.contains("الغ") || line.contains("اقفل") || line.contains("طفي") || line.contains("شيل") -> setDnd(false)
-            line.contains("شغل") || line.contains("فعل") || line.contains("افتح") -> setDnd(true)
-            else -> dnd()
+            line.contains("الغ") || line.contains("اقفل") || line.contains("طفي") || line.contains("شيل") -> guarded("dnd_set_mode", command) { setDnd(false) }
+            line.contains("شغل") || line.contains("فعل") || line.contains("افتح") -> guarded("dnd_set_mode", command) { setDnd(true) }
+            else -> guarded("dnd_status", command) { dnd() }
         }
     }
 
     // ── وضع صامت / رنين ──
     if (line.contains("وضع صامت") || line.contains("خليها صامت") || line.contains("اعملي صامت")) {
-        return ringer(AudioManager.RINGER_MODE_SILENT, tr("خليت الصوت صامت", "Set to silent"))
+        return guarded("volume_set_ringer_mode", command) { ringer(AudioManager.RINGER_MODE_SILENT, tr("خليت الصوت صامت", "Set to silent")) }
     }
     if (line.contains("وضع رنين") || line.contains("شغلي الرنين") || line.contains("الغي الصامت") || line.contains("رجعي الصوت")) {
-        return ringer(AudioManager.RINGER_MODE_NORMAL, tr("رجّعت الرنين", "Set to normal"))
+        return guarded("volume_set_ringer_mode", command) { ringer(AudioManager.RINGER_MODE_NORMAL, tr("رجّعت الرنين", "Set to normal")) }
     }
     if (line.contains("اكتمي") && (line.contains("صوت") || line.contains("اصوات") || line.contains("كل"))) {
-        return muteAll()
+        return guarded("volume_set_all_streams_muted", command) { muteAll() }
     }
 
     // ── الشبكة ──
     if (line.contains("حالة الشبكة") || line.contains("الشبكه شغاله") || line.contains("النت شغال") || line.contains("حالة النت") || line.contains("وصلتي بالنت")) {
-        return networkStatus()
+        return guarded("device_network_status", command) { networkStatus() }
     }
 
     // ── الذاكرة ──
     if (line.contains("الذاكرة") || line.contains("الرام") || line.contains("ذاكرة الجهاز")) {
-        return memoryStatus()
+        return guarded("device_memory_status", command) { memoryStatus() }
     }
 
     // ── المنبهات ──
     if (line.contains("عدلي المنبه") || line.contains("افتحي المنبهات") || line.contains("المنبهات")) {
-        return openAlarms()
+        return guarded("alarm_modify_alarm", command) { openAlarms() }
     }
 
     // ── لوحات النظام ──
     if (line.contains("افتحي الاشعارات") || line.contains("الاشعارات")) {
-        return panel(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS, tr("فتحت الإشعارات", "Opened notifications"))
+        return guarded("system_panel_open_notifications", command) { panel(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS, tr("فتحت الإشعارات", "Opened notifications")) }
     }
     if (line.contains("اعدادات سريعة") || line.contains("الاعدادات السريعة") || line.contains("لوحة سريعة")) {
-        return panel(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS, tr("فتحت الإعدادات السريعة", "Opened quick settings"))
+        return guarded("system_panel_open_quick_settings", command) { panel(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS, tr("فتحت الإعدادات السريعة", "Opened quick settings")) }
     }
 
     return null

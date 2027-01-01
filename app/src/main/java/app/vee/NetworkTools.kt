@@ -65,6 +65,7 @@ private fun Context.wifiToggle(): Reply {
 }
 
 private fun Context.wifiDisconnect(): Reply {
+    if(android.os.Build.VERSION.SDK_INT>=29)return wifiToggle()
     val w = wifi() ?: return fail(tr("مفيش واي فاي", "No Wi-Fi"))
     return if (runCatching { w.disconnect() }.getOrDefault(false)) {
         Reply(tr("قطعت اتصال الواي فاي", "Disconnected Wi-Fi"), Mood.Wink)
@@ -112,11 +113,13 @@ private fun Context.btConnected(): Reply {
 }
 
 private fun Context.btToggle(on: Boolean): Reply {
+    if(android.os.Build.VERSION.SDK_INT>=33)return openSystemSetting(Settings.ACTION_BLUETOOTH_SETTINGS,tr("غيّر حالة البلوتوث من الإعدادات","Change Bluetooth in Settings"))
     val a = btAdapter() ?: return fail(tr("مفيش بلوتوث", "No Bluetooth"))
     if (!hasPerm("android.permission.BLUETOOTH_CONNECT")) return fail(tr("محتاجة إذن اتصال البلوتوث", "I need Bluetooth connect permission"))
     return try {
         @Suppress("MissingPermission")
         val ok = if (on) a.enable() else a.disable()
+        if(!ok)return fail("النظام رفض تغيير البلوتوث")
         Reply(if (on) tr("طلبت فتح البلوتوث", "Requested Bluetooth on") else tr("طلبت قفل البلوتوث", "Requested Bluetooth off"), Mood.Wink)
     } catch (_: Exception) {
         // على Android 13+ التبديل الصامت ممنوع، نفتح الإعدادات
@@ -153,29 +156,29 @@ fun Context.networkTool(command: String): Reply? {
     // واي فاي
     if (line.contains("واي فاي") || line.contains("وايفاي") || line.contains("wifi") || line.contains("النت اللاسلكي")) {
         return when {
-            line.contains("مسح") || line.contains("الشبكات القريبه") || line.contains("الشبكات القريبة") || line.contains("شبكات قريبه") -> wifiScan()
-            line.contains("اقطع") || line.contains("افصل") || line.contains("قطع") -> wifiDisconnect()
-            line.contains("شغل") || line.contains("افتح") || line.contains("فعل") -> wifiToggle()
-            line.contains("قفل") || line.contains("طفي") || line.contains("اقفل") -> wifiToggle()
-            else -> wifiStatus()
+            line.contains("مسح") || line.contains("الشبكات القريبه") || line.contains("الشبكات القريبة") || line.contains("شبكات قريبه") -> guarded("wifi_scan_networks", command) { wifiScan() }
+            line.contains("اقطع") || line.contains("افصل") || line.contains("قطع") -> guarded("wifi_disconnect", command) { wifiDisconnect() }
+            line.contains("شغل") || line.contains("افتح") || line.contains("فعل") -> guarded("wifi_set_enabled", command) { wifiToggle() }
+            line.contains("قفل") || line.contains("طفي") || line.contains("اقفل") -> guarded("wifi_set_enabled", command) { wifiToggle() }
+            else -> guarded("wifi_status", command) { wifiStatus() }
         }
     }
 
     // بلوتوث
     if (line.contains("بلوتوث") || line.contains("bluetooth")) {
         return when {
-            line.contains("مقترن") || line.contains("الاجهزه المقترنه") -> btPaired()
-            line.contains("متصل") -> btConnected()
-            line.contains("قريب") || line.contains("مسح") -> openSystemSetting(Settings.ACTION_BLUETOOTH_SETTINGS, tr("فتحت إعدادات البلوتوث للمسح", "Opened Bluetooth settings to scan"))
-            line.contains("شغل") || line.contains("افتح") || line.contains("فعل") -> btToggle(true)
-            line.contains("قفل") || line.contains("طفي") || line.contains("اقفل") -> btToggle(false)
-            else -> btStatus()
+            line.contains("مقترن") || line.contains("الاجهزه المقترنه") -> guarded("bluetooth_paired_devices", command) { btPaired() }
+            line.contains("متصل") -> guarded("bluetooth_connected_devices", command) { btConnected() }
+            line.contains("قريب") || line.contains("مسح") -> guarded("bluetooth_nearby_devices", command) { openSystemSetting(Settings.ACTION_BLUETOOTH_SETTINGS, tr("فتحت إعدادات البلوتوث للمسح", "Opened Bluetooth settings to scan")) }
+            line.contains("شغل") || line.contains("افتح") || line.contains("فعل") -> guarded("open_bluetooth", command) { btToggle(true) }
+            line.contains("قفل") || line.contains("طفي") || line.contains("اقفل") -> guarded("close_bluetooth", command) { btToggle(false) }
+            else -> guarded("bluetooth_state", command) { btStatus() }
         }
     }
 
     // الموقع
     if (line in setOf("فين انا", "فين أنا", "موقعي", "موقعك", "الموقع الحالي", "انا فين", "أنا فين") || line.contains("الموقع الحالي") || line.contains("موقعي الحالي")) {
-        return currentLocation()
+        return guarded("get_location", command) { currentLocation() }
     }
 
     return null

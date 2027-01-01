@@ -74,16 +74,16 @@ fun Context.automationTool(command: String): Reply? {
 
     // حفظ أتمتة/اختصار: "احفظ أتمتة: <body>" أو "اختصار <name>: <body>"
     val save = Regex("""^(?:احفظ اتمته|احفظ أتمتة|حفظ اتمته|حفظ أتمتة|احفظ اختصار|حفظ اختصار)(?: +|: +|)(.+)$""").find(line)
-    if (save != null) return automationSave("", save.groupValues[1].trim(), "workflow")
+    if (save != null) return guarded("workflow_save", command) { automationSave("", save.groupValues[1].trim(), "workflow") }
 
     // عرض
     if (line in setOf("الاتمته", "الأتمتة", "عرض الاتمته", "عرض الأتمتة", "اعرض الاتمته", "الاختصارات", "عرض الاختصارات")) {
-        return automationList(null)
+        return guarded("workflow_list", command) { automationList(null) }
     }
 
     // حذف
     val del = Regex("""^(?:امسح الاتمته|امسح الأتمتة|احذف الاتمته|احذف الأتمتة|امسح اختصار|احذف اختصار)(?: +|)(.+)$""").find(line)
-    if (del != null) return automationDelete(del.groupValues[1].trim())
+    if (del != null) return guarded("workflow_delete", command) { automationDelete(del.groupValues[1].trim()) }
 
     return null
 }

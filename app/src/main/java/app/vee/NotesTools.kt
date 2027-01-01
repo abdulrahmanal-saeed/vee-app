@@ -23,13 +23,17 @@ object NotificationLog {
         if (t.isBlank() && b.isBlank()) return
         if (recent.size >= MAX) recent.removeFirst()
         recent.addLast(t to b)
+        unread=(unread+1).coerceAtMost(MAX)
     }
 
     @Synchronized
     fun snapshot(): List<Pair<String, String>> = recent.toList()
 
     @Synchronized
-    fun clear() { recent.clear() }
+    fun clear() { recent.clear(); unread=0 }
+    private var unread=0
+    @Synchronized fun review():Int=unread.also { unread=0 }
+    @Synchronized fun pending()=recent.takeLast(unread)
 }
 
 object MemoStore {
@@ -102,7 +106,8 @@ private fun Context.memoDelete(query: String): Reply {
 }
 
 private fun Context.sysInfo(): Reply {
-    val items = NotificationLog.snapshot()
+    if(!TaskClock.access(this))return fail("راجع إذن قراءة الإشعارات")
+    val items = NotificationLog.pending()
     if (items.isEmpty()) return Reply(tr("مفيش إشعارات حديثة مسجلة", "No recent notifications logged"), Mood.Speaking)
     val rows = items.takeLast(8).reversed().mapIndexed { i, (t, b) ->
         val label = if (t.isNotBlank() && b.isNotBlank()) "$t: $b" else t.ifBlank { b }
@@ -118,21 +123,21 @@ fun Context.notesTool(command: String): Reply? {
 
     // المذكرات
     val memoAdd = Regex("""^(?:اكتب مذكره|اكتب مذكرة|احفظ مذكره|احفظ مذكرة|سجلي مذكره|سجلي مذكرة|مذكره جديده|مذكرة جديدة)(?: +|: +|)(.+)$""").find(line)
-    if (memoAdd != null) return memoCreate(memoAdd.groupValues[1].trim())
+    if (memoAdd != null) return guarded("memo_create", command) { memoCreate(memoAdd.groupValues[1].trim()) }
 
     val memoDone = Regex("""^(?:خلص المذكره|خلص المذكرة|علم المذكره كامله|علم المذكرة كاملة|اكتملي المذكره)(?: +|)(.+)$""").find(line)
-    if (memoDone != null) return memoDone(memoDone.groupValues[1].trim())
+    if (memoDone != null) return guarded("memo_mark_done", command) { memoDone(memoDone.groupValues[1].trim()) }
 
     val memoDel = Regex("""^(?:امسح المذكره|امسح المذكرة|احذف المذكره|احذف المذكرة)(?: +|)(.+)$""").find(line)
-    if (memoDel != null) return memoDelete(memoDel.groupValues[1].trim())
+    if (memoDel != null) return guarded("memo_delete", command) { memoDelete(memoDel.groupValues[1].trim()) }
 
     if (line in setOf("المذكرات", "المذكرات المفتوحه", "المذكرات المفتوحة", "عرض المذكرات", "اقرا المذكرات", "اعرض المذكرات")) {
-        return memoList()
+        return guarded("memo_list", command) { memoList() }
     }
 
     // الإشعارات
     if (line.contains("اخر الاشعارات") || line.contains("آخر الإشعارات") || line.contains("ملخص الاشعارات") || line.contains("ملخص الإشعارات") || line.contains("الاشعارات المهمه") || line.contains("الاشعارات المهمة") || line.contains("ايه الاشعارات")) {
-        return sysInfo()
+        return guarded("sysinfo_query", command) { sysInfo() }
     }
 
     return null

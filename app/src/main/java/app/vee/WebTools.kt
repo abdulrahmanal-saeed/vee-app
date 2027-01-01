@@ -55,20 +55,20 @@ fun Context.webTool(command: String): Reply? {
 
     // بريد
     if (line.contains("ابعت ايميل") || line.contains("ابعت بريد") || line.contains("اكتب ايميل") || line.contains("ايميل جديد") || line.contains("بريد جديد")) {
-        return emailDraft()
+        return guarded("mail_send", command) { emailDraft() }
     }
 
     // مقارنة أسعار
     val compare = Regex("""^(?:قارن اسعار|قارن أسعار|قارني اسعار)(?: +|)(.+)$""").find(line)
-    if (compare != null) return shoppingCompare(compare.groupValues[1].trim())
+    if (compare != null) return guarded("shopping_compare", command) { shoppingCompare(compare.groupValues[1].trim()) }
 
     // بحث ويب
     val search = Regex("""^(?:دوّر على|دور على|ابحث عن|ابحثي عن|دورلي على|دوّرلي على)(?: +|)(.+)$""").find(line)
-    if (search != null) return webSearch(search.groupValues[1].trim())
+    if (search != null) return guarded("web_search", command) { webSearch(search.groupValues[1].trim()) }
 
     // جلب صفحة
     val fetch = Regex("""^(?:افتح صفحة|افتح الصفحة|افتح الموقع|افتحي الموقع|افتح لينك)(?: +|)(.+)$""").find(line)
-    if (fetch != null) return webFetch(fetch.groupValues[1].trim())
+    if (fetch != null) return guarded("web_fetch", command) { webFetch(fetch.groupValues[1].trim()) }
 
     return null
 }

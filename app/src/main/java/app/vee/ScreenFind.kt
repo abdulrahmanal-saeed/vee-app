@@ -97,7 +97,15 @@ object ScreenVisit {
 
     }
     fun cancel(){session=null;handler.removeCallbacksAndMessages(null)}
+    private fun enabled(c:android.content.Context,navigate:Boolean,direction:String,followUp:String):Boolean {
+        val ids=mutableListOf("launch_app","get_screen_info")
+        if(navigate)ids.add("tap_node")
+        if(!navigate || direction.isNotBlank() || followUp.isNotBlank())ids.add("scroll")
+        if(navigate && (direction.isNotBlank() || followUp.isNotBlank()))ids.add("screen_run_segment")
+        return ids.all { ToolCatalog.available(c,it) }
+    }
     fun begin(c:Activity,pkg:String,term:String,navigate:Boolean=false,direction:String="",followUp:String="",alternative:String?=null):Boolean {
+        if(!enabled(c,navigate,direction,followUp))return false
         if(alternative!=null && (alternative==pkg || navigate || direction.isNotEmpty() || followUp.isNotEmpty() ||
             alternative in c.book().excluded || PlanSchema.isBlockedPackage(alternative) ||
             c.packageManager.getLaunchIntentForPackage(alternative)?.component?.packageName!=alternative))return false
@@ -134,6 +142,7 @@ object ScreenVisit {
         val c=ChatAccess.current ?: return@Runnable cancel()
         runCatching {
             val now=SystemClock.elapsedRealtime()
+            if(!enabled(c,v.navigate,v.direction,v.followUp))return@Runnable cancel()
             if(now>=v.until || v.scope!=c.currentStyle().name || !TaskClock.unlocked(c) || c.busy() || PlanRunner.isActive() ||
                 v.pkg in c.book().excluded || Domain.VISION in SkillClock.off(c))return@Runnable cancel()
             val root=c.rootInActiveWindow ?: return@Runnable cancel()

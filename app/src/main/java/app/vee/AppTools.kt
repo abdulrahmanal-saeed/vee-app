@@ -116,27 +116,27 @@ fun Context.appTool(command: String): Reply? {
 
     // كاميرا وصور
     if (line.contains("صوريني") || line.contains("خد صورة") || line.contains("خدي صورة") || line.contains("افتحي الكاميرا") || line.contains("صورة بالسيلفي")) {
-        return cameraTakePhoto()
+        return guarded("camera_take_photo", command) { cameraTakePhoto() }
     }
     if (line.contains("اخر صورة") || line.contains("آخر صورة") || line.contains("اخر صوره") || line.contains("اعرض اخر صورة")) {
-        return openLatestImage()
+        return guarded("camera_open_latest_photo", command) { openLatestImage() }
     }
 
     // تدقيق التطبيقات
     if (line.contains("تطبيقات بصلاحيات") || line.contains("التطبيقات الحساسه") || line.contains("التطبيقات الحساسة") || line.contains("صلاحيات التطبيقات") || line.contains("دقق الصلاحيات")) {
-        return appPermissionAudit()
+        return guarded("device_app_permission_audit", command) { appPermissionAudit() }
     }
     if (line.contains("اخر التطبيقات") || line.contains("آخر التطبيقات") || line.contains("التطبيقات المستخدمة") || line.contains("التطبيقات النشطه") || line.contains("التطبيقات النشطة") || line.contains("ايه التطبيقات اللي شغاله")) {
-        return appActivitySnapshot()
+        return guarded("device_app_activity_snapshot", command) { appActivitySnapshot() }
     }
 
     // متجر التطبيقات
     val play = Regex("""^(?:افتحي|افتح|دوّر على|دور على|نزلي|نزل)(?: +في +المتجر| +المتجر|)(?: +|)(.+)$""").find(line)
     if (play != null && (line.contains("متجر") || line.contains("بلاي") || line.contains("play") || line.contains("جوجل بلاي") || line.contains("نزلي") || line.contains("نزل"))) {
-        return playStoreOpen(play.groupValues[1].trim())
+        return guarded("play_store_open_app_page", command) { playStoreOpen(play.groupValues[1].trim()) }
     }
     if (line.contains("افتحي المتجر") || line.contains("افتح المتجر") || line.contains("متجر التطبيقات")) {
-        return playStoreOpen("")
+        return guarded("play_store_open_app_page", command) { playStoreOpen("") }
     }
 
     return null

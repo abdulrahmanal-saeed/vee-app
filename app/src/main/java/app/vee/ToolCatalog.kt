@@ -78,9 +78,9 @@ object ToolCatalog {
         s("map_navigate", "بدء ملاحة", "Start navigation", ToolRisk.SENSITIVE, ToolDomain.LOCATION),
         s("launch_app", "فتح تطبيق", "Open app", ToolRisk.SENSITIVE, ToolDomain.APPS),
         s("input_text", "كتابة نص", "Type text", ToolRisk.SENSITIVE, ToolDomain.SCREEN, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
-        s("scroll", "تمرير الشاشة", "Scroll screen", ToolRisk.SAFE, ToolDomain.SCREEN, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
-        s("tap_node", "نقر عنصر", "Tap element", ToolRisk.SAFE, ToolDomain.SCREEN, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
-        s("get_screen_info", "قراءة الشاشة", "Read screen", ToolRisk.SAFE, ToolDomain.SCREEN, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
+        s("scroll", "تمرير الشاشة", "Scroll screen", ToolRisk.SENSITIVE, ToolDomain.SCREEN, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
+        s("tap_node", "نقر عنصر", "Tap element", ToolRisk.SENSITIVE, ToolDomain.SCREEN, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
+        s("get_screen_info", "قراءة الشاشة", "Read screen", ToolRisk.SENSITIVE, ToolDomain.SCREEN, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
 
         // ── حالة الجهاز (جديد) ──────────────────────────────────────
         s("device_health_check", "فحص صحة الجهاز", "Device health check", ToolRisk.SAFE, ToolDomain.DEVICE),
@@ -144,14 +144,14 @@ object ToolCatalog {
 
         // ── الشاشة ──────────────────────────────────────────────────
         s("cross_app_read_screen", "قراءة شاشة تطبيق", "Cross-app read screen", ToolRisk.SAFE, ToolDomain.SCREEN, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
-        planned("screen_run_segment", "تنفيذ سلسلة عمليات", "Run screen segment", ToolRisk.SENSITIVE, ToolDomain.SCREEN, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
+        s("screen_run_segment", "تنفيذ سلسلة عمليات", "Run screen segment", ToolRisk.SENSITIVE, ToolDomain.SCREEN, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
         s("screen_ime_enter", "زر إدخال لوحة المفاتيح", "IME enter", ToolRisk.SENSITIVE, ToolDomain.SCREEN, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
 
         // ── كاميرا ولقطات ───────────────────────────────────────────
         s("camera_take_photo", "التقاط صورة", "Take photo", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.CAMERA"),
         s("camera_open_latest_photo", "فتح آخر صورة", "Open latest photo", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.READ_MEDIA_IMAGES"),
         s("camera_open_photo", "فتح صورة", "Open photo", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.READ_MEDIA_IMAGES"),
-        planned("screenshot_take", "التقاط لقطة شاشة", "Take screenshot", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
+        s("screenshot_take", "التقاط لقطة شاشة", "Take screenshot", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "MediaProjection"),
         s("screenshot_open_latest", "فتح آخر لقطة", "Open latest screenshot", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.READ_MEDIA_IMAGES"),
         s("screenshot_open", "فتح لقطة", "Open screenshot", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.READ_MEDIA_IMAGES"),
 
@@ -177,9 +177,9 @@ object ToolCatalog {
         s("calendar_delete_event", "حذف موعد", "Delete event", ToolRisk.DESTRUCTIVE, ToolDomain.CALENDAR, "android.permission.WRITE_CALENDAR"),
 
         // ── البريد ──────────────────────────────────────────────────
-        s("mail_account_list", "حسابات البريد", "Mail accounts", ToolRisk.SAFE, ToolDomain.MAIL),
+        s("mail_account_list", "حسابات البريد", "Mail accounts", ToolRisk.SENSITIVE, ToolDomain.MAIL),
         planned("mail_account_save", "حفظ حساب بريد", "Save mail account", ToolRisk.SENSITIVE, ToolDomain.MAIL),
-        s("mail_list", "قائمة الرسائل", "Mail list", ToolRisk.SAFE, ToolDomain.MAIL),
+        s("mail_list", "قائمة الرسائل", "Mail list", ToolRisk.SENSITIVE, ToolDomain.MAIL),
         s("mail_read", "قراءة رسالة", "Read mail", ToolRisk.SENSITIVE, ToolDomain.MAIL),
         s("mail_send", "إرسال بريد", "Send mail", ToolRisk.SENSITIVE, ToolDomain.MAIL),
         s("mail_delete", "حذف رسالة", "Delete mail", ToolRisk.DESTRUCTIVE, ToolDomain.MAIL),
@@ -215,9 +215,9 @@ object ToolCatalog {
         s("sysinfo_delete", "حذف إشعار", "Delete notification", ToolRisk.DESTRUCTIVE, ToolDomain.NOTIFY),
 
         // ── الويب ───────────────────────────────────────────────────
-        s("web_search", "بحث ويب", "Web search", ToolRisk.SAFE, ToolDomain.WEB, "android.permission.INTERNET"),
-        s("web_fetch", "جلب صفحة", "Fetch page", ToolRisk.SAFE, ToolDomain.WEB, "android.permission.INTERNET"),
-        s("shopping_compare", "مقارنة أسعار", "Compare prices", ToolRisk.SAFE, ToolDomain.WEB, "android.permission.INTERNET"),
+        s("web_search", "بحث ويب", "Web search", ToolRisk.SENSITIVE, ToolDomain.WEB, "android.permission.INTERNET"),
+        s("web_fetch", "جلب صفحة", "Fetch page", ToolRisk.SENSITIVE, ToolDomain.WEB, "android.permission.INTERNET"),
+        s("shopping_compare", "مقارنة أسعار", "Compare prices", ToolRisk.SENSITIVE, ToolDomain.WEB, "android.permission.INTERNET"),
 
         // ── المهارات ────────────────────────────────────────────────
         s("list_skills", "قائمة المهارات", "List skills", ToolRisk.SAFE, ToolDomain.SKILLS),
@@ -230,6 +230,10 @@ object ToolCatalog {
         s("shortcut_save_direct_tool", "اختصار أداة مباشرة", "Save tool shortcut", ToolRisk.SENSITIVE, ToolDomain.SKILLS)
     )
 
+    fun available(ctx:Context,id:String):Boolean {
+        val tool=byId(id) ?: return false
+        return tool.status==ToolStatus.LIVE && isEnabled(ctx,id) && policyFor(ctx,tool)!=ToolPolicy.DENY
+    }
     fun byId(id: String): Tool? = all.firstOrNull { it.id == id }
     fun byDomain(domain: ToolDomain): List<Tool> = all.filter { it.domain == domain }
     fun domains(): List<ToolDomain> = ToolDomain.entries.filter { d -> all.any { it.domain == d } }
@@ -244,6 +248,8 @@ object ToolCatalog {
     fun isEnabled(ctx: Context, id: String): Boolean = ctx.prefs.getBoolean("tool_en_$id", true)
 
     fun setEnabled(ctx: Context, id: String, on: Boolean) {
+        ToolGate.reset()
+        if(id=="sysinfo_query")NotificationLog.clear()
         ctx.prefs.edit().putBoolean("tool_en_$id", on).apply()
     }
 
@@ -255,6 +261,8 @@ object ToolCatalog {
     }
 
     fun setPolicy(ctx: Context, id: String, policy: ToolPolicy) {
+        ToolGate.reset()
+        if(id=="sysinfo_query")NotificationLog.clear()
         ctx.prefs.edit().putString("tool_pol_$id", policy.name).apply()
     }
 }
