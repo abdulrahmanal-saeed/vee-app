@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TripPlanTest {
+    @Test fun clarifyInsteadOfSharingLocation(){
+        val short=requireNotNull(TripPlan.parse("شوفي الطريق لمكتبة إسكندرية مشي وجهزي رسالة لأحمد"))
+        assertTrue(short.needsStart)
+        assertNull(short.withStart("موقعي"))
+        assertNull(short.withStart("مكتبة إسكندرية"))
+        assertNull(short.withStart(" "))
+        assertEquals("محطة مصر",short.withStart("محطة مصر")?.origin)
+        assertTrue(short.withStart("محطة مصر")!!.walking)
+    }
     @Test fun routeToDraftOnly(){
         val p=requireNotNull(TripPlan.parse("يا Vee، شوفي من محطة مصر لمكتبة إسكندرية بالعربية كام كيلو وهناخد وقت قد إيه، وجهّزي رسالة لأحمد بالتفاصيل"))
         assertEquals("محطة مصر",p.origin)

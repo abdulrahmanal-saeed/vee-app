@@ -83,7 +83,8 @@ object TripVisit {
         val found=listOfNotNull(MapRoute.verified(request ?: return,nodes,pkg))
         matches=if(found==last)found else emptyList()
         last=found
-        if(matches.isNotEmpty() && !returning){
+        // Hand back control if the same provider is still loading after 20s.
+        if((matches.isNotEmpty() || SystemClock.elapsedRealtime()>=until-40_000) && !returning){
             returning=true
             runCatching {
                 val tasks=service.getSystemService(android.app.ActivityManager::class.java).appTasks
@@ -98,6 +99,8 @@ object TripVisit {
 class TripActivity:ComponentActivity(){
     private val token=Any()
     private var waiting=false
+    private var reading=false
+    private var place by mutableStateOf("")
     private var drafting=false
     private var active by mutableStateOf(false)
     private var choices by mutableStateOf(emptyList<TravelEstimate>())
@@ -125,7 +128,8 @@ class TripActivity:ComponentActivity(){
             choices=TripVisit.take(token)
             selected=choices.singleOrNull()
             waiting=false
-            message=if(choices.isEmpty()) "مقدرتش أتأكد من بيانات الطريق. اكتب المدة والمسافة من نفس الاختيار."
+            message=if(!reading)"اكتب المدة والمسافة من نفس الطريق."
+                else if(choices.isEmpty()) "مقدرتش أتأكد من الطريق. جرّب تاني أو اكتب المدة والمسافة من نفس الاختيار."
                 else "راجعت البداية والوجهة والوسيلة. راجع المسودة قبل ما نكمّل."
         }
     }
@@ -133,7 +137,10 @@ class TripActivity:ComponentActivity(){
     override fun onDestroy(){TripVisit.take(token);super.onDestroy()}
 
     private fun showMap(read:Boolean){
-        if(!active || !TaskClock.unlocked(this))return
+        if(!active || waiting || trip.needsStart || !TaskClock.unlocked(this))return
+        manual=""
+        selected=null
+        choices=emptyList()
         val off=SkillClock.off(this)
         if(Domain.MAP in off || AppRecipes.MAPS in book().excluded){message="الخرائط مستبعدة";return}
         if(read && (Domain.VISION in off || ChatAccess.current==null || PlanRunner.isActive())){
@@ -143,9 +150,7 @@ class TripActivity:ComponentActivity(){
             .appendQueryParameter("api","1").appendQueryParameter("origin",trip.origin)
             .appendQueryParameter("destination",trip.destination)
             .appendQueryParameter("travelmode",if(trip.walking)"walking" else "driving").build()
-        manual=""
-        selected=null
-        choices=emptyList()
+        reading=read
         waiting=true
         if(read)TripVisit.arm(token,trip)
         try { startActivity(Intent(Intent.ACTION_VIEW,url).setPackage(AppRecipes.MAPS)) }
@@ -158,6 +163,14 @@ class TripActivity:ComponentActivity(){
             .verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
             Text("الطريق ورسالة واتساب",style=MaterialTheme.typography.headlineSmall,color=vc.text)
             Text("من "+trip.origin+" إلى "+trip.destination+" • "+trip.mode,color=vc.text)
+            if(trip.needsStart){
+                Text("هتبدأ منين؟ اكتب مكان واضح من غير استخدام موقعك.",color=vc.text)
+                OutlinedTextField(place,{place=it.take(80)},singleLine=true,label={Text("نقطة البداية")})
+                val updated=trip.withStart(place)
+                Button(enabled=updated!=null,onClick={updated?.let { trip=it };place=""}){Text("كمّلي")}
+                TextButton(onClick={finish()}){Text("إلغاء")}
+                return@Column
+            }
             val from=MapRoute.needsCity(trip.origin)
             if(from || MapRoute.needsCity(trip.destination)){
                 Text("محطة مصر في أنهي مدينة؟",color=vc.text)
@@ -174,7 +187,7 @@ class TripActivity:ComponentActivity(){
                 selected=null;manual="";choices=emptyList()
                 message="غيّرت الوسيلة. هات نتيجة جديدة للطريق."
             }){ Text(if(trip.walking)"خليها بالعربية" else "خليها مشي") }
-            Text("هشارك البداية والوجهة مع خرائط Google. لو اخترت القراءة هراجع الطريق محليًا لمدة دقيقة وهرجع لو اتأكدت. لو ما رجعتش، ارجع هنا.",color=vc.muted)
+            Text("هشارك البداية والوجهة مع خرائط Google. لو اخترت القراءة هراجع الطريق محليًا لمدة ٢٠ ثانية بعد فتح الخريطة وهرجع بالنتيجة. لو ما رجعتش، ارجع هنا.",color=vc.muted)
             Button(onClick={showMap(true)}){Text("افتحي واقري الطريق المرة دي")}
             OutlinedButton(onClick={showMap(false)}){Text("فتح من غير قراءة")}
             if(message.isNotEmpty())Text(message,color=vc.text)

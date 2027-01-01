@@ -1,6 +1,13 @@
 package app.vee
 
 data class TripPlan(val origin:String, val destination:String, val recipient:String, val walking:Boolean=false) {
+    val needsStart get()=Spoken.normalized(origin) in setOf("هنا","موقعي","مكاني","الموقع الحالي","موقعي الحالي")
+    fun withStart(place:String):TripPlan? {
+        val value=place.trim()
+        if(value.length !in 2..80 || UiLookup.hasSensitiveOrBidi(value) || PlanSchema.hasBlockedContent(value) ||
+            Spoken.normalized(value)==Spoken.normalized(destination))return null
+        return copy(origin=value).takeUnless { it.needsStart }
+    }
     val mode get()=if(walking)"مشي" else "بالعربية"
     fun draft(route:TravelEstimate)=ActionSpec(Operation.CHAT,target=recipient,
         body="الطريق من $origin لـ $destination $mode حوالي "+route.label+".",authored=true)
@@ -11,7 +18,10 @@ data class TripPlan(val origin:String, val destination:String, val recipient:Str
         fun parse(raw:String):TripPlan? {
             if(raw.length>330)return null
             val line=Spoken.commandText(raw).replace(Regex("[ًٌٍَُِّْ]+"),"").replace(Regex("[،؟!.,]+")," ").trim().replace(Regex(" +")," ")
-            val (from,to,mode,who)=command.matchEntire(line)?.destructured ?: return null
+            val explicit=command.matchEntire(line)
+            val short=if(explicit==null && line.startsWith("شوفي الطريق ل"))
+                command.matchEntire(line.replaceFirst("شوفي الطريق ل","شوفي من هنا ل")) else null
+            val (from,to,mode,who)=(explicit ?: short)?.destructured ?: return null
             if(listOf(from,to,who).any { it.isBlank() || UiLookup.hasSensitiveOrBidi(it) || PlanSchema.hasBlockedContent(it) }) return null
             return TripPlan(from,to,who,mode.startsWith("مش"))
         }
