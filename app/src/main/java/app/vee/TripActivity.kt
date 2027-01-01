@@ -22,7 +22,7 @@ fun Activity.startTrip(command:String):Boolean {
     if (TripPlan.parse(command)==null) return false
     if (TaskClock.unlocked(this) && Handoff.current==null && !PlanRunner.isActive())
         startActivity(Intent(this,TripActivity::class.java).putExtra("command",command))
-    else Toast.makeText(this,"خلّص الطلب الحالي الأول",Toast.LENGTH_SHORT).show()
+    else Toast.makeText(this,tr("خلّص الطلب الحالي الأول", "Finish the current request first"),Toast.LENGTH_SHORT).show()
     return true
 }
 
@@ -128,9 +128,9 @@ class TripActivity:ComponentActivity(){
             choices=TripVisit.take(token)
             selected=choices.singleOrNull()
             waiting=false
-            message=if(!reading)"اكتب المدة والمسافة من نفس الطريق."
-                else if(choices.isEmpty()) "مقدرتش أتأكد من الطريق. جرّب تاني أو اكتب المدة والمسافة من نفس الاختيار."
-                else "راجعت البداية والوجهة والوسيلة. راجع المسودة قبل ما نكمّل."
+            message=if(!reading)tr("اكتب المدة والمسافة من نفس الطريق.", "Type the time and distance from the same route.")
+                else if(choices.isEmpty()) tr("مقدرتش أتأكد من الطريق. جرّب تاني أو اكتب المدة والمسافة من نفس الاختيار.", "I couldn't confirm the route. Try again or type the time and distance from the same choice.")
+                else tr("راجعت البداية والوجهة والوسيلة. راجع المسودة قبل ما نكمّل.", "I checked the start, destination and way of travel. Check the draft before we go on.")
         }
     }
     override fun onPause(){active=false;super.onPause()}
@@ -142,9 +142,9 @@ class TripActivity:ComponentActivity(){
         selected=null
         choices=emptyList()
         val off=SkillClock.off(this)
-        if(Domain.MAP in off || AppRecipes.MAPS in book().excluded){message="الخرائط مستبعدة";return}
+        if(Domain.MAP in off || AppRecipes.MAPS in book().excluded){message=tr("الخرائط مستبعدة", "Maps is excluded");return}
         if(read && (Domain.VISION in off || ChatAccess.current==null || PlanRunner.isActive())){
-            message="قراءة الشاشة مش متاحة. افتح الخريطة من غير قراءة.";return
+            message=tr("قراءة الشاشة مش متاحة. افتح الخريطة من غير قراءة.", "Screen reading isn't available. Open the map without reading.");return
         }
         val url=Uri.parse("https://www.google.com/maps/dir/").buildUpon()
             .appendQueryParameter("api","1").appendQueryParameter("origin",trip.origin)
@@ -154,63 +154,63 @@ class TripActivity:ComponentActivity(){
         waiting=true
         if(read)TripVisit.arm(token,trip)
         try { startActivity(Intent(Intent.ACTION_VIEW,url).setPackage(AppRecipes.MAPS)) }
-        catch(_:Exception){TripVisit.take(token);waiting=false;message="تعذّر فتح خرائط Google. ممكن تدخل بيانات الطريق يدويًا."}
+        catch(_:Exception){TripVisit.take(token);waiting=false;message=tr("تعذّر فتح خرائط Google. ممكن تدخل بيانات الطريق يدويًا.", "Couldn't open Google Maps. You can enter the route details yourself.")}
     }
 
     @Composable private fun Panel(){
         val vc=LocalVeeColors.current
         Column(Modifier.fillMaxSize().background(vc.backgroundBrush).safeDrawingPadding().imePadding()
             .verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-            Text("الطريق ورسالة واتساب",style=MaterialTheme.typography.headlineSmall,color=vc.text)
-            Text("من "+trip.origin+" إلى "+trip.destination+" • "+trip.mode,color=vc.text)
+            Text(tr("الطريق ورسالة واتساب", "Route and WhatsApp message"),style=MaterialTheme.typography.headlineSmall,color=vc.text)
+            Text(tr("من ", "From ")+trip.origin+tr(" إلى ", " to ")+trip.destination+" • "+trip.mode,color=vc.text)
             if(trip.needsStart){
-                Text("هتبدأ منين؟ اكتب مكان واضح من غير استخدام موقعك.",color=vc.text)
-                OutlinedTextField(place,{place=it.take(80)},singleLine=true,label={Text("نقطة البداية")})
+                Text(tr("هتبدأ منين؟ اكتب مكان واضح من غير استخدام موقعك.", "Where do you start? Write a clear place. I don't use your location."),color=vc.text)
+                OutlinedTextField(place,{place=it.take(80)},singleLine=true,label={Text(tr("نقطة البداية", "Starting point"))})
                 val updated=trip.withStart(place)
-                Button(enabled=updated!=null,onClick={updated?.let { trip=it };place=""}){Text("كمّلي")}
-                TextButton(onClick={finish()}){Text("إلغاء")}
+                Button(enabled=updated!=null,onClick={updated?.let { trip=it };place=""}){Text(tr("كمّلي", "Continue"))}
+                TextButton(onClick={finish()}){Text(tr("إلغاء", "Cancel"))}
                 return@Column
             }
             val from=MapRoute.needsCity(trip.origin)
             if(from || MapRoute.needsCity(trip.destination)){
-                Text("محطة مصر في أنهي مدينة؟",color=vc.text)
+                Text(tr("محطة مصر في أنهي مدينة؟", "Which city's Misr station?"),color=vc.text)
                 listOf("الإسكندرية","القاهرة").forEach { city ->
                     OutlinedButton(modifier=Modifier.fillMaxWidth(),onClick={
                         trip=if(from)trip.copy(origin="محطة مصر $city") else trip.copy(destination="محطة مصر $city")
                     }){Text(city)}
                 }
-                TextButton(onClick={finish()}){Text("إلغاء")}
+                TextButton(onClick={finish()}){Text(tr("إلغاء", "Cancel"))}
                 return@Column
             }
             OutlinedButton(onClick={
                 trip=trip.copy(walking=!trip.walking)
                 selected=null;manual="";choices=emptyList()
-                message="غيّرت الوسيلة. هات نتيجة جديدة للطريق."
-            }){ Text(if(trip.walking)"خليها بالعربية" else "خليها مشي") }
-            Text("هشارك البداية والوجهة مع خرائط Google. لو اخترت القراءة هراجع الطريق محليًا لمدة ٢٠ ثانية بعد فتح الخريطة وهرجع بالنتيجة. لو ما رجعتش، ارجع هنا.",color=vc.muted)
-            Button(onClick={showMap(true)}){Text("افتحي واقري الطريق المرة دي")}
-            OutlinedButton(onClick={showMap(false)}){Text("فتح من غير قراءة")}
+                message=tr("غيّرت الوسيلة. هات نتيجة جديدة للطريق.", "You changed the way of travel. Get a new route result.")
+            }){ Text(if(trip.walking)tr("خليها بالعربية", "By car") else tr("خليها مشي", "Walking")) }
+            Text(tr("هشارك البداية والوجهة مع خرائط Google. لو اخترت القراءة هراجع الطريق محليًا لمدة ٢٠ ثانية بعد فتح الخريطة وهرجع بالنتيجة. لو ما رجعتش، ارجع هنا.", "I'll share the start and destination with Google Maps. If you choose reading, I'll check the route on the phone for 20 seconds after the map opens and come back with the result. If I don't, come back here."),color=vc.muted)
+            Button(onClick={showMap(true)}){Text(tr("افتحي واقري الطريق المرة دي", "Open and read the route this time"))}
+            OutlinedButton(onClick={showMap(false)}){Text(tr("فتح من غير قراءة", "Open without reading"))}
             if(message.isNotEmpty())Text(message,color=vc.text)
             choices.forEach { option -> OutlinedButton(onClick={manual="";selected=option}){ Text(option.label) } }
             OutlinedTextField(manual,{manual=it.take(60);selected=null},singleLine=true,
-                label={Text("بديل يدوي • مثال ٨ كم ٢٥ دقيقة")},modifier=Modifier.fillMaxWidth())
+                label={Text(tr("بديل يدوي • مثال ٨ كم ٢٥ دقيقة", "Manual entry • e.g. 8 km 25 min"))},modifier=Modifier.fillMaxWidth())
             val value=selected ?: TravelEstimate.parse(manual)
             if(value!=null){
                 OutlinedTextField(recipient,{recipient=it.take(45)},singleLine=true,
-                    label={Text("اسم المستلم زي ما ظاهر في واتساب")},modifier=Modifier.fillMaxWidth())
+                    label={Text(tr("اسم المستلم زي ما ظاهر في واتساب", "Recipient name as it shows in WhatsApp"))},modifier=Modifier.fillMaxWidth())
                 val draft=trip.copy(recipient=recipient.trim()).draft(value)
-                Text("مسودة إلى "+recipient.trim()+"\n"+draft.body,color=vc.text)
+                Text(tr("مسودة إلى ", "Draft to ")+recipient.trim()+"\n"+draft.body,color=vc.text)
                 if(!TripDraft.valid(recipient,draft.body)){
-                    Text("راجع الاسم والنص قبل المتابعة",color=vc.text)
-                    TextButton(onClick={finish()}){Text("إلغاء")}
+                    Text(tr("راجع الاسم والنص قبل المتابعة", "Check the name and text before going on"),color=vc.text)
+                    TextButton(onClick={finish()}){Text(tr("إلغاء", "Cancel"))}
                     return@Column
                 }
-                Text("اختار المحادثة الصح وأكّد الاسم خلال دقيقة. مش هغيّر أي نص موجود.",color=vc.muted)
+                Text(tr("اختار المحادثة الصح وأكّد الاسم خلال دقيقة. مش هغيّر أي نص موجود.", "Pick the right chat and confirm the name within a minute. I won't change any existing text."),color=vc.muted)
                 Button(onClick={
                     drafting=active && TripDraft.begin(this@TripActivity,recipient.trim(),draft.body)
                     if(!drafting)
-                        message="مش متاح أكتب في واتساب. راجع المسودة هنا."
-                }){Text("حطّي المسودة في واتساب من غير إرسال")}
+                        message=tr("مش متاح أكتب في واتساب. راجع المسودة هنا.", "I can't write in WhatsApp. Check the draft here.")
+                }){Text(tr("حطّي المسودة في واتساب من غير إرسال", "Put the draft in WhatsApp without sending"))}
                 OutlinedButton(onClick={
                     if(active && TaskClock.unlocked(this@TripActivity) && Handoff.current==null &&
                         Domain.CHAT !in SkillClock.off(this@TripActivity)){
@@ -219,10 +219,10 @@ class TripActivity:ComponentActivity(){
                             startActivity(Intent(this@TripActivity,Main::class.java))
                             finish()
                         }else message=result.text
-                    }else message="راجع تفعيل التواصل والطلب الحالي"
-                }){ Text("مراجعة المستلم والمسودة • من غير إرسال") }
+                    }else message=tr("راجع تفعيل التواصل والطلب الحالي", "Check that messaging is on and the current request")
+                }){ Text(tr("مراجعة المستلم والمسودة • من غير إرسال", "Review recipient and draft • no sending")) }
             }
-            TextButton(onClick={finish()}){Text("إلغاء")}
+            TextButton(onClick={finish()}){Text(tr("إلغاء", "Cancel"))}
         }
     }
 }

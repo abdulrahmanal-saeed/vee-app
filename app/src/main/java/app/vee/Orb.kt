@@ -27,12 +27,60 @@ class Orb(context:Context,val side:Int):FrameLayout(context),TextureView.Surface
     /** Play one of the rig's gestures on the orb (Bubble uses Dizzy after a long fling). */
     fun play(id:String){ director.play(id,SystemClock.uptimeMillis()); loop?.request() }
 
+    /** True while Vee is called and fills the middle of the screen (no background, only her). */
+    var summoned=false
+        private set
+    private var summonSide=0
+    private var summonRes=0
+
+    /**
+     * Switch to the big, summoned Vee. The GL buffer is a bit smaller than the screen square and the
+     * compositor scales it up, so growing and shrinking are only view transforms: no extra GL frames.
+     * Until [summonFrame] is called she keeps the dot's size at the window's corner.
+     */
+    fun grow(big:Int){
+        summonSide=big
+        summonRes=Summon.render(big,side)
+        summoned=true
+        texture.layoutParams=LayoutParams(summonRes,summonRes)
+        texture.pivotX=0f; texture.pivotY=0f
+        texture.translationX=0f; texture.translationY=0f
+        val k=side.toFloat()/summonRes
+        texture.scaleX=k; texture.scaleY=k
+        texture.alpha=1f
+        loop?.minimumFrameMs=50L // 20 fps at most while big: cooler and lighter on the battery
+        lookChanged=true
+        overlay.invalidate()
+        loop?.request()
+    }
+
+    /** [scale] 1 = the full summoned square. [tx] and [ty] place her top-left corner inside the window. */
+    fun summonFrame(scale:Float,tx:Float,ty:Float){
+        if(!summoned) return
+        val k=summonSide.toFloat()/summonRes*scale
+        texture.scaleX=k; texture.scaleY=k
+        texture.translationX=tx; texture.translationY=ty
+    }
+
+    /** Back to the dot. Call after the window is the dot's size again. */
+    fun shrinkBack(){
+        if(!summoned) return
+        summoned=false
+        texture.layoutParams=LayoutParams(side,side)
+        texture.pivotX=side/2f; texture.pivotY=side/2f
+        texture.scaleX=1f; texture.scaleY=1f
+        texture.translationX=shift; texture.translationY=shiftY
+        loop?.minimumFrameMs=33L
+        overlay.invalidate()
+        invalidate()
+    }
+
     var tint=context.accent
         set(value){ field=value; lookChanged=true; invalidate() }
     var shift=0f
-        set(value){ field=value; texture.translationX=value }
+        set(value){ field=value; if(!summoned) texture.translationX=value }
     var shiftY=0f
-        set(value){field=value;texture.translationY=value}
+        set(value){field=value;if(!summoned) texture.translationY=value}
     var closed=0f
     var tilt=0f
     var tab=0f
@@ -67,7 +115,7 @@ class Orb(context:Context,val side:Int):FrameLayout(context),TextureView.Surface
         if(!ready) return // called by View's own constructor, before these fields exist
         overlay.invalidate()
         val hidden=tab>=1f && !director.animating
-        texture.alpha=if(tab>=1f) 0f else 1f-.32f*closed
+        texture.alpha=if(summoned) 1f else if(tab>=1f) 0f else 1f-.32f*closed
         loop?.let {
             val shouldShow=windowVisibility==VISIBLE && !hidden
             if(it.visible!=shouldShow) it.visible=shouldShow
@@ -125,6 +173,7 @@ class Orb(context:Context,val side:Int):FrameLayout(context),TextureView.Surface
 
     /** The edge tab, the listening pulse and the charging badge, as before. */
     private fun drawOverlay(canvas:Canvas){
+        if(summoned) return // the summoned Vee stays clean: no tab, pulse or badge around her
         val r=side*.5f
         val d=resources.displayMetrics.density
         if(tab>0){

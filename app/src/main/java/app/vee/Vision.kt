@@ -84,7 +84,7 @@ class Vision : ComponentActivity() {
                 else if (intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
                     uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.takeIf { it.scheme == "content" }
             }
-            status = "محتوى مشترك • راجعه قبل أي استخدام"
+            status = tr("محتوى مشترك • راجعه قبل أي استخدام", "Shared content • check it before using it")
         }
         setIntent(Intent())
         setContent {
@@ -116,12 +116,12 @@ class Vision : ComponentActivity() {
             if (!unlocked()) { reset(); return@LaunchedEffect }
             if (owner != 0L && owner != SingleFrame.token) {
                 owner = 0
-                status = "انتهت مهلة اللقطة"
+                status = tr("انتهت مهلة اللقطة", "The screenshot timed out")
             }
             if (owner != 0L && owner == SingleFrame.token && !active) {
                 val expired = SystemClock.elapsedRealtime() >= SingleFrame.until
                 photo = if (expired) null else captured
-                status = if (expired) "انتهت مهلة اللقطة" else SingleFrame.status
+                status = if (expired) tr("انتهت مهلة اللقطة", "The screenshot timed out") else SingleFrame.status
                 SingleFrame.clear()
                 owner = 0
             }
@@ -130,16 +130,16 @@ class Vision : ComponentActivity() {
         fun load(source: Uri, number: Int) {
             generation++
             val id = generation
-            busy = true; photo = null; draft = ""; response = ""; status = "بجهّز المعاينة…"
+            busy = true; photo = null; draft = ""; response = ""; status = tr("بجهّز المعاينة…", "Preparing the preview…")
             scope.launch {
                 val result = withContext(Dispatchers.IO) { runCatching { VisionOcr.load(c, source, number) } }
                 if (generation != id) return@launch
                 busy = false
                 if (!unlocked()) { reset(); return@launch }
                 val image = result.getOrNull()
-                if (image == null) { status = "الملف محمي أو مش قابل للقراءة"; return@launch }
+                if (image == null) { status = tr("الملف محمي أو مش قابل للقراءة", "The file is protected or can't be read"); return@launch }
                 photo = image.first; count = image.second; page = number
-                status = "اتأكد إن الصورة واضحة، وبعدها اضغط استخراج النص"
+                status = tr("اتأكد إن الصورة واضحة، وبعدها اضغط استخراج النص", "Make sure the picture is clear, then tap Extract text")
             }
         }
 
@@ -152,14 +152,14 @@ class Vision : ComponentActivity() {
             if (dest != null && csv != null && unlocked()) {
                 status = runCatching {
                     requireNotNull(contentResolver.openOutputStream(dest, "wt")).bufferedWriter().use { it.write("\uFEFF" + csv) }
-                    "حفظت الجدول"
-                }.getOrDefault("تعذّر حفظ الملف")
+                    tr("حفظت الجدول", "Table saved")
+                }.getOrDefault(tr("تعذّر حفظ الملف", "Couldn't save the file"))
             }
         }
         val capture = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
             val grant = res.data
             if (res.resultCode != RESULT_OK || grant == null || !unlocked()) {
-                status = "اتلغى التصريح. مفيش التقاط"; return@rememberLauncherForActivityResult
+                status = tr("اتلغى التصريح. مفيش التقاط", "Permission cancelled. No screenshot"); return@rememberLauncherForActivityResult
             }
             reset()
             SingleFrame.clear()
@@ -168,42 +168,42 @@ class Vision : ComponentActivity() {
             try {
                 startForegroundService(Intent(c, ScreenGrab::class.java).putExtra("token", owner).putExtra("grant", grant))
                 moveTaskToBack(true)
-            } catch (_: Exception) { reset(); status = "تعذّر تشغيل خدمة اللقطة" }
+            } catch (_: Exception) { reset(); status = tr("تعذّر تشغيل خدمة اللقطة", "Couldn't start the screenshot service") }
         }
 
         val req = review
         if (req != null) {
             LaunchedEffect(req) {
                 delay((req.until - SystemClock.elapsedRealtime()).coerceAtLeast(0))
-                if (review === req) { review = null; status = "انتهت المهلة" }
+                if (review === req) { review = null; status = tr("انتهت المهلة", "Timed out") }
             }
             AlertDialog(
                 onDismissRequest = { review = null },
                 containerColor = vc.card,
                 properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-                title = { Text("موافقة لمرة واحدة", color = vc.text) },
+                title = { Text(tr("موافقة لمرة واحدة", "One-time approval"), color = vc.text) },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("النص فقط عبر Cloudflare إلى ${req.destination}", style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                        Text(tr("النص فقط عبر Cloudflare إلى ${req.destination}", "Only the text, through Cloudflare to ${req.destination}"), style = MaterialTheme.typography.bodySmall, color = vc.muted)
                         Text(req.text, color = vc.text)
                     }
                 },
-                dismissButton = { TextButton(onClick = { review = null; status = "اتلغى الطلب" }) { Text("رفض") } },
+                dismissButton = { TextButton(onClick = { review = null; status = tr("اتلغى الطلب", "Request cancelled") }) { Text(tr("رفض", "Decline")) } },
                 confirmButton = {
                     TextButton(onClick = {
                         if (!live || review !== req || !unlocked()) return@TextButton
                         review = null
                         val id = ++generation
-                        busy = true; status = "مستنية الرد…"
+                        busy = true; status = tr("مستنية الرد…", "Waiting for the reply…")
                         scope.launch {
                             val result = withContext(Dispatchers.IO) { Cloud.ask(c, req) }
                             if (id != generation) return@launch
                             busy = false
                             if (!live || !Cloud.enabled(c)) { reset(); return@launch }
                             response = if (result.generated) result.text else ""
-                            status = if (result.generated) "رد للمراجعة فقط" else result.text
+                            status = if (result.generated) tr("رد للمراجعة فقط", "Reply for review only") else result.text
                         }
-                    }) { Text("إرسال النص") }
+                    }) { Text(tr("إرسال النص", "Send text")) }
                 }
             )
         }
@@ -221,15 +221,15 @@ class Vision : ComponentActivity() {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 IconButton(onClick = { finish() }) {
-                    Icon(painterResource(R.drawable.ic_back), contentDescription = "رجوع", tint = vc.text)
+                    Icon(painterResource(R.drawable.ic_back), contentDescription = tr("رجوع", "Back"), tint = vc.text)
                 }
-                Text("فهم المحتوى والشاشة", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = vc.text)
-                TextButton(onClick = { reset() }) { Text("مسح") }
+                Text(tr("فهم المحتوى والشاشة", "Read the screen and content"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = vc.text)
+                TextButton(onClick = { reset() }) { Text(tr("مسح", "Clear")) }
             }
 
             VeeCard {
                 Text(
-                    "اختار صورة أو PDF، أو شارك نص من تطبيق تاني. القراءة محلية ومفيش تنفيذ تلقائي.",
+                    tr("اختار صورة أو PDF، أو شارك نص من تطبيق تاني. القراءة محلية ومفيش تنفيذ تلقائي.", "Pick a picture or PDF, or share text from another app. Reading happens on the phone and nothing runs by itself."),
                     style = MaterialTheme.typography.bodySmall,
                     color = vc.muted
                 )
@@ -238,28 +238,28 @@ class Vision : ComponentActivity() {
                         enabled = !busy && !active,
                         shape = CircleShape,
                         onClick = { pick.launch(arrayOf("image/*", "application/pdf")) }
-                    ) { Text("صورة أو PDF") }
+                    ) { Text(tr("صورة أو PDF", "Picture or PDF")) }
                     FilledTonalButton(
                         enabled = !busy && !active,
                         shape = CircleShape,
                         onClick = { capture.launch(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent()) }
-                    ) { Text("لقطة واحدة") }
+                    ) { Text(tr("لقطة واحدة", "One screenshot")) }
                     OutlinedButton(
                         enabled = !busy && !active,
                         shape = CircleShape,
                         onClick = {
                             reset()
                             photo = VisionOcr.sample()
-                            status = "دي صورة تجريبية. جرّب استخراج النص وراجع الموعد."
+                            status = tr("دي صورة تجريبية. جرّب استخراج النص وراجع الموعد.", "This is a sample picture. Try extracting the text and check the appointment.")
                         }
-                    ) { Text("صورة تجريبية") }
+                    ) { Text(tr("صورة تجريبية", "Sample picture")) }
                 }
                 Text(
-                    "ارجع لـ Vee خلال دقيقة بعد اللقطة. الشاشات المحمية ممكن تظهر فاضية.",
+                    tr("ارجع لـ Vee خلال دقيقة بعد اللقطة. الشاشات المحمية ممكن تظهر فاضية.", "Come back to Vee within a minute after the screenshot. Protected screens may show empty."),
                     style = MaterialTheme.typography.bodySmall,
                     color = vc.muted
                 )
-                if (active) TextButton(onClick = { reset() }) { Text("إلغاء الالتقاط", color = vc.danger) }
+                if (active) TextButton(onClick = { reset() }) { Text(tr("إلغاء الالتقاط", "Cancel screenshot"), color = vc.danger) }
             }
 
             if (status.isNotEmpty()) {
@@ -269,7 +269,7 @@ class Vision : ComponentActivity() {
             val source = uri
             if (source != null && !busy && photo == null) {
                 Button(onClick = { load(source, 1) }, shape = CircleShape, modifier = Modifier.fillMaxWidth()) {
-                    Text("معاينة الملف المشترك")
+                    Text(tr("معاينة الملف المشترك", "Shared file preview"))
                 }
             }
 
@@ -278,7 +278,7 @@ class Vision : ComponentActivity() {
                 VeeCard {
                     Image(
                         image.asImageBitmap(),
-                        "معاينة المصدر",
+                        tr("معاينة المصدر", "Source preview"),
                         Modifier.fillMaxWidth().heightIn(max = 280.dp).clip(RoundedCornerShape(14.dp))
                     )
                     if (count > 1 && source != null) {
@@ -287,9 +287,9 @@ class Vision : ComponentActivity() {
                             horizontalArrangement = Arrangement.Center,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            TextButton(enabled = !busy && page > 1, onClick = { load(source, page - 1) }) { Text("السابق") }
+                            TextButton(enabled = !busy && page > 1, onClick = { load(source, page - 1) }) { Text(tr("السابق", "Previous")) }
                             LtrText("$page / $count", style = MaterialTheme.typography.labelLarge, color = vc.muted)
-                            TextButton(enabled = !busy && page < count, onClick = { load(source, page + 1) }) { Text("التالي") }
+                            TextButton(enabled = !busy && page < count, onClick = { load(source, page + 1) }) { Text(tr("التالي", "Next")) }
                         }
                     }
                     Button(
@@ -298,7 +298,7 @@ class Vision : ComponentActivity() {
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             val id = ++generation
-                            busy = true; status = "بقرأ عربي وإنجليزي…"; response = ""
+                            busy = true; status = tr("بقرأ عربي وإنجليزي…", "Reading Arabic and English…"); response = ""
                             scope.launch {
                                 val result = withContext(Dispatchers.Default) { runCatching { VisionOcr.scan(c, image) } }
                                 if (id != generation) return@launch
@@ -307,14 +307,14 @@ class Vision : ComponentActivity() {
                                 val text = result.getOrNull().orEmpty()
                                 draft = text.take(VisionText.LIMIT)
                                 status = when {
-                                    result.isFailure -> "تعذّر تشغيل القراءة المحلية"
-                                    text.isBlank() -> "مفيش نص واضح أو الشاشة محمية"
-                                    text.length > VisionText.LIMIT -> "معروض أول ٨٠٠٠ حرف"
-                                    else -> "راجع النص والأرقام قبل الاستخدام"
+                                    result.isFailure -> tr("تعذّر تشغيل القراءة المحلية", "Couldn't start on-phone reading")
+                                    text.isBlank() -> tr("مفيش نص واضح أو الشاشة محمية", "No clear text, or the screen is protected")
+                                    text.length > VisionText.LIMIT -> tr("معروض أول ٨٠٠٠ حرف", "Showing the first 8,000 characters")
+                                    else -> tr("راجع النص والأرقام قبل الاستخدام", "Check the text and numbers before using them")
                                 }
                             }
                         }
-                    ) { Text("استخراج النص محليًا") }
+                    ) { Text(tr("استخراج النص محليًا", "Extract text on the phone")) }
                 }
             }
 
@@ -329,21 +329,21 @@ class Vision : ComponentActivity() {
                     minLines = 3,
                     maxLines = 10,
                     shape = RoundedCornerShape(14.dp),
-                    label = { Text("النص القابل للتصحيح") }
+                    label = { Text(tr("النص القابل للتصحيح", "Editable text")) }
                 )
             }
 
             if (draft.isNotBlank() && !busy) {
                 if (VisionText.sensitive(draft)) {
                     VeeCard(containerColor = vc.dangerSoft, borderColor = vc.danger.copy(alpha = 0.35f)) {
-                        Text("فيه احتمال بيانات حساسة. احذفها قبل المشاركة أو التحويل.", style = MaterialTheme.typography.bodySmall, color = vc.danger)
+                        Text(tr("فيه احتمال بيانات حساسة. احذفها قبل المشاركة أو التحويل.", "It may contain sensitive data. Remove it before sharing or converting."), style = MaterialTheme.typography.bodySmall, color = vc.danger)
                     }
                 } else {
                     VeeCard {
-                        Text("اقتراحات محلية", style = MaterialTheme.typography.titleSmall)
+                        Text(tr("اقتراحات محلية", "On-phone suggestions"), style = MaterialTheme.typography.titleSmall)
                         findings.phones.forEach { phone ->
                             FilledTonalButton(onClick = { handoff(ActionSpec(Operation.DIAL, phone)) }, shape = CircleShape) {
-                                Text("مراجعة رقم ")
+                                Text(tr("مراجعة رقم ", "Review number "))
                                 LtrText(phone, style = MaterialTheme.typography.labelLarge)
                             }
                         }
@@ -352,7 +352,7 @@ class Vision : ComponentActivity() {
                                 onClick = { handoff(ActionSpec(Operation.EVENT, "", day = findings.day, time = findings.time)) },
                                 shape = CircleShape
                             ) {
-                                Text("مراجعة موعد ")
+                                Text(tr("مراجعة موعد ", "Review appointment "))
                                 LtrText("${findings.day} ${findings.time}".trim(), style = MaterialTheme.typography.labelLarge)
                             }
                         }
@@ -360,45 +360,45 @@ class Vision : ComponentActivity() {
                             FilledTonalButton(
                                 onClick = {
                                     try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(findings.address)))) }
-                                    catch (_: Exception) { status = "مفيش تطبيق خرائط متاح" }
+                                    catch (_: Exception) { status = tr("مفيش تطبيق خرائط متاح", "No maps app available") }
                                 },
                                 shape = CircleShape
-                            ) { Text("فتح الخريطة • ${findings.address}") }
+                            ) { Text(tr("فتح الخريطة • ${findings.address}", "Open map • ${findings.address}")) }
                         }
                         if (findings.rows.size >= 2) {
-                            Text("جدول مقترح (أول ٢٠٠ صف)", style = MaterialTheme.typography.labelMedium, color = vc.muted)
+                            Text(tr("جدول مقترح (أول ٢٠٠ صف)", "Suggested table (first 200 rows)"), style = MaterialTheme.typography.labelMedium, color = vc.muted)
                             Text(findings.rows.take(5).joinToString("\n") { it.joinToString("  |  ") }, style = MaterialTheme.typography.bodySmall)
                             TextButton(onClick = { export = VisionText.csv(findings.rows); save.launch("Vee-table.csv") }) {
-                                Text("تصدير CSV")
+                                Text(tr("تصدير CSV", "Export CSV"))
                             }
                         }
                         if (findings.phones.isEmpty() && findings.day.isEmpty() && findings.time.isEmpty() && findings.address.isEmpty() && findings.rows.size < 2) {
-                            Text("جرّب كتابة العنوان بعد «العنوان:» أو الوقت بشكل 17:30.", style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                            Text(tr("جرّب كتابة العنوان بعد «العنوان:» أو الوقت بشكل 17:30.", "Try writing the address after Address: or the time as 17:30."), style = MaterialTheme.typography.bodySmall, color = vc.muted)
                         }
                         TextButton(onClick = {
                             val lines = draft.split(Regex("""[\n.!؟]+""")).map { it.trim() }.filter { it.isNotEmpty() }
                             response = lines.take(3).joinToString("\n").take(600)
-                            status = "مقتطف محلي من بداية النص"
-                        }) { Text("مقتطف محلي") }
+                            status = tr("مقتطف محلي من بداية النص", "On-phone excerpt from the start of the text")
+                        }) { Text(tr("مقتطف محلي", "On-phone excerpt")) }
                     }
 
                     VeeCard {
                         if (Cloud.enabled(c)) {
-                            Text("مراجعة قبل المشاركة السحابية", style = MaterialTheme.typography.titleSmall)
+                            Text(tr("مراجعة قبل المشاركة السحابية", "Review before cloud sharing"), style = MaterialTheme.typography.titleSmall)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Reading.entries.forEach { kind ->
                                     OutlinedButton(
                                         shape = CircleShape,
                                         onClick = {
                                             review = VisionText.offer(draft, kind, SystemClock.elapsedRealtime())
-                                            if (review == null) status = "راجع البيانات الحساسة أو اختصر النص"
+                                            if (review == null) status = tr("راجع البيانات الحساسة أو اختصر النص", "Check the sensitive data or shorten the text")
                                         }
                                     ) { Text(kind.label) }
                                 }
                             }
                         } else {
                             Text(
-                                "الترجمة والشرح والصياغة الموسّعة تحتاج تفعيل السحابة من إعدادات الذكاء.",
+                                tr("الترجمة والشرح والصياغة الموسّعة تحتاج تفعيل السحابة من إعدادات الذكاء.", "Translating, explaining and rewriting need cloud AI turned on in AI settings."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = vc.muted
                             )
@@ -407,7 +407,7 @@ class Vision : ComponentActivity() {
                             HorizontalDivider(color = vc.cardBorder)
                             Text(response, style = MaterialTheme.typography.bodyMedium, color = vc.text)
                             TextButton(onClick = { handoff(ActionSpec(Operation.CHAT, body = response, authored = true)) }) {
-                                Text("مراجعة كمسودة واتساب")
+                                Text(tr("مراجعة كمسودة واتساب", "Review as a WhatsApp draft"))
                             }
                         }
                     }

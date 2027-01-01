@@ -113,58 +113,58 @@ object PlanHud {
 
         when (status.state) {
             PlanState.AWAITING_APPROVAL -> {
-                badge.text = if (status.sensitiveCount > 0) "SENSITIVE • موافقة" else "بانتظار الموافقة"
+                badge.text = if (status.sensitiveCount > 0) tr("SENSITIVE • موافقة", "Sensitive • approval") else tr("بانتظار الموافقة", "Waiting for approval")
                 lbl.maxLines = 10
                 val numbered = if (status.sensitiveSummaryLines.isNotEmpty()) {
                     buildString {
-                        append("موافقة واحدة لتنفيذ $total خطوات (الحسّاسة: ${status.sensitiveSummaryLines.size}):")
+                        append(tr("موافقة واحدة لتنفيذ $total خطوات (الحسّاسة: ${status.sensitiveSummaryLines.size}):", "One approval to run $total steps (sensitive: ${status.sensitiveSummaryLines.size}):"))
                         for (line in status.sensitiveSummaryLines) {
                             append('\n').append(line)
                         }
                     }
                 } else {
-                    status.messageAr.ifBlank { "موافقة لتنفيذ $total خطوات" }
+                    status.messageAr.ifBlank { tr("موافقة لتنفيذ $total خطوات", "Approve running $total steps") }
                 }
                 lbl.text = numbered
                 lbl.setOnClickListener(null)
                 pill.setOnClickListener(null)
-                approve.text = "موافق"
+                approve.text = tr("موافق", "Approve")
                 approve.visibility = View.VISIBLE
                 approve.setOnClickListener { PlanRunner.approve() }
                 skip.visibility = View.GONE
-                stop.text = "إيقاف"
-                stop.setOnClickListener { PlanRunner.cancel("اتلغت الخطة") }
+                stop.text = tr("إيقاف", "Stop")
+                stop.setOnClickListener { PlanRunner.cancel(tr("اتلغت الخطة", "Plan cancelled")) }
             }
             PlanState.PAUSED_ERROR, PlanState.OUTCOME_UNKNOWN -> {
-                badge.text = if(status.state==PlanState.OUTCOME_UNKNOWN)"غير مؤكدة" else "متوقفة"
+                badge.text = if(status.state==PlanState.OUTCOME_UNKNOWN)tr("غير مؤكدة", "Not confirmed") else tr("متوقفة", "Stopped")
                 lbl.maxLines = 3
-                lbl.text = status.messageAr.ifBlank { "وقفت الخطة" }
-                val tapCancel = View.OnClickListener { PlanRunner.cancel("اتلغت الخطة") }
+                lbl.text = status.messageAr.ifBlank { tr("وقفت الخطة", "Plan stopped") }
+                val tapCancel = View.OnClickListener { PlanRunner.cancel(tr("اتلغت الخطة", "Plan cancelled")) }
                 lbl.setOnClickListener(tapCancel)
                 pill.setOnClickListener(tapCancel)
                 approve.visibility = View.GONE
-                skip.text = "تخطّي"
+                skip.text = tr("تخطّي", "Skip")
                 skip.visibility = if (status.state == PlanState.PAUSED_ERROR && status.stepIndex + 1 < status.totalSteps) View.VISIBLE else View.GONE
                 skip.setOnClickListener { PlanRunner.skipCurrentStep() }
-                stop.text = "إيقاف"
-                stop.setOnClickListener { PlanRunner.cancel("اتلغت الخطة") }
+                stop.text = tr("إيقاف", "Stop")
+                stop.setOnClickListener { PlanRunner.cancel(tr("اتلغت الخطة", "Plan cancelled")) }
             }
             else -> {
                 badge.text = when (status.state) {
-                    PlanState.VERIFYING -> "تحقق"
-                    PlanState.RECOVERING -> "إعادة محاولة"
-                    else -> "قيد التنفيذ"
+                    PlanState.VERIFYING -> tr("تحقق", "Check")
+                    PlanState.RECOVERING -> tr("إعادة محاولة", "Retry")
+                    else -> tr("قيد التنفيذ", "Running")
                 }
                 lbl.maxLines = 2
-                lbl.text = status.messageAr.ifBlank { "جاري تنفيذ الخطوة" } + "…"
+                lbl.text = status.messageAr.ifBlank { tr("جاري تنفيذ الخطوة", "Running the step") } + "…"
                 val tapCancel = View.OnClickListener { PlanRunner.cancel("المستخدم وقف الخطة من الـ HUD") }
                 lbl.setOnClickListener(tapCancel)
                 pill.setOnClickListener(tapCancel)
                 approve.visibility = View.GONE
-                skip.text = "تخطّي"
+                skip.text = tr("تخطّي", "Skip")
                 skip.visibility = if (status.currentOp in PlanStateMachine.IRREVERSIBLE_OPS) View.GONE else View.VISIBLE
                 skip.setOnClickListener { PlanRunner.skipCurrentStep() }
-                stop.text = "إيقاف"
+                stop.text = tr("إيقاف", "Stop")
                 stop.setOnClickListener { PlanRunner.cancel("المستخدم وقف الخطة") }
             }
         }
@@ -199,7 +199,7 @@ object PlanHud {
             nm.createNotificationChannel(
                 NotificationChannel(
                     PlanRunner.PLAN_NOTIFICATION_CHANNEL,
-                    "Vee • تنفيذ الخطط",
+                    tr("Vee • تنفيذ الخطط", "Vee • running plans"),
                     NotificationManager.IMPORTANCE_LOW
                 )
             )
@@ -213,18 +213,18 @@ object PlanHud {
             val total = status.totalSteps.coerceAtLeast(1)
             val stepNum = (status.stepIndex + 1).coerceIn(1, total)
             val body = if (status.state == PlanState.OUTCOME_UNKNOWN) {
-                "النتيجة مش مؤكدة • راجع الخطوة قبل تكرارها"
+                tr("النتيجة مش مؤكدة • راجع الخطوة قبل تكرارها", "Result not confirmed • check the step before repeating it")
             } else if (status.state == PlanState.AWAITING_APPROVAL) {
-                "بانتظار موافقتك لتنفيذ $total خطوات"
+                tr("بانتظار موافقتك لتنفيذ $total خطوات", "Waiting for your approval to run $total steps")
             } else {
-                "خطوة $stepNum/$total • المس إيقاف للإلغاء الفوري"
+                tr("خطوة $stepNum/$total • المس إيقاف للإلغاء الفوري", "Step $stepNum/$total • tap Stop to cancel at once")
             }
             val notification = Notification.Builder(context, PlanRunner.PLAN_NOTIFICATION_CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_media_pause)
-                .setContentTitle("Vee • تنفيذ خطة")
+                .setContentTitle(tr("Vee • تنفيذ خطة", "Vee • running a plan"))
                 .setContentText(body)
                 .setOngoing(true)
-                .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "إيقاف", stopPi).build())
+                .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, tr("إيقاف", "Stop"), stopPi).build())
                 .build()
             nm.notify(PlanRunner.PLAN_NOTIFICATION_ID, notification)
         }
@@ -243,7 +243,7 @@ object PlanHud {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
             elevation = dp(8).toFloat()
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            layoutDirection = if (Lang.english) View.LAYOUT_DIRECTION_LTR else View.LAYOUT_DIRECTION_RTL
         }
 
         val badge = TextView(context).apply {
@@ -269,7 +269,7 @@ object PlanHud {
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            layoutDirection = if (Lang.english) View.LAYOUT_DIRECTION_LTR else View.LAYOUT_DIRECTION_RTL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -318,7 +318,7 @@ object PlanHud {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            layoutDirection = if (Lang.english) View.LAYOUT_DIRECTION_LTR else View.LAYOUT_DIRECTION_RTL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT

@@ -43,7 +43,7 @@ fun IntelligenceSettings() {
         val offers = Provider.entries.mapIndexed { index, p -> Offer(p, "demo", index + 1, Purpose.entries.toSet()) }
         Router(offers, { Policy(local, limit.toIntOrNull() ?: 0, allowed) }, meter, Transport {
             if (outage && it.provider == Provider.OpenAI) throw java.io.IOException()
-            val summary = "تمت المحاكاة مع ${it.provider} من غير اتصال"
+            val summary = tr("تمت المحاكاة مع ${it.provider} من غير اتصال", "Simulated with ${it.provider} offline")
             when (it.provider) {
                 Provider.OpenAI -> """{"choices":[{"message":{"content":"$summary"}}]}"""
                 Provider.Claude -> """{"content":[{"text":"$summary"}]}"""
@@ -57,7 +57,7 @@ fun IntelligenceSettings() {
     LaunchedEffect(review?.id) {
         if (review != null) {
             delay((review.expires - SystemClock.elapsedRealtime()).coerceAtLeast(0))
-            if (result == review) { reset(); result = Route.Closed("انتهت المهلة واتلغى الطلب") }
+            if (result == review) { reset(); result = Route.Closed(tr("انتهت المهلة واتلغى الطلب", "Timed out and the request was cancelled")) }
         }
     }
 
@@ -68,9 +68,9 @@ fun IntelligenceSettings() {
         CloudSettings()
 
         VeeCard {
-            Text("فهم الأوامر", style = MaterialTheme.typography.titleMedium)
+            Text(tr("فهم الأوامر", "Understanding commands"), style = MaterialTheme.typography.titleMedium)
             Text(
-                "جرّب «فكريني الساعة خمسة» وبعدها «لا خليها ستة». أكّد الوقت خلال ٣٠ ثانية أو قول إلغاء.",
+                tr("جرّب «فكريني الساعة خمسة» وبعدها «لا خليها ستة». أكّد الوقت خلال ٣٠ ثانية أو قول إلغاء.", "Try remind me at five, then no make it six. Confirm the time within 30 seconds or say cancel."),
                 style = MaterialTheme.typography.bodySmall,
                 color = vc.muted
             )
@@ -86,7 +86,7 @@ fun IntelligenceSettings() {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "محاكاة الخصوصية والتكلفة (أوفلاين)",
+                    text = tr("محاكاة الخصوصية والتكلفة (أوفلاين)", "Privacy and cost simulation (offline)"),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f)
                 )
@@ -100,15 +100,15 @@ fun IntelligenceSettings() {
             AnimatedVisibility(visible = demo) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                     Text(
-                        "محاكاة فقط منفصلة عن الحساب الحقيقي بدون أي خصم.",
+                        tr("محاكاة فقط منفصلة عن الحساب الحقيقي بدون أي خصم.", "Simulation only, separate from the real account, with no charge."),
                         style = MaterialTheme.typography.bodySmall,
                         color = vc.muted
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("محلي فقط في التجربة", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("محلي فقط في التجربة", "On the phone only in the test"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         Switch(local, { reset(); local = it })
                     }
-                    Text("استهلاك الشهر في المحاكاة: $used وحدة", style = MaterialTheme.typography.labelLarge, color = vc.accent)
+                    Text(tr("استهلاك الشهر في المحاكاة: $used وحدة", "This month in the simulation: $used units"), style = MaterialTheme.typography.labelLarge, color = vc.accent)
                     LtrOutlinedTextField(
                         value = limit,
                         onValueChange = { value ->
@@ -118,36 +118,36 @@ fun IntelligenceSettings() {
                                 prefs.edit().putInt("demoCap", value.toIntOrNull() ?: 0).apply()
                             }
                         },
-                        label = "سقف شهري بوحدات تجريبية"
+                        label = tr("سقف شهري بوحدات تجريبية", "Monthly cap in test units")
                     )
                     if (!local) {
                         Provider.entries.forEachIndexed { i, p ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(p in allowed, { on -> reset(); allowed = if (on) allowed + p else allowed - p })
-                                Text("${p.name} • ${i + 1} وحدة", style = MaterialTheme.typography.bodyMedium)
+                                Text(tr("${p.name} • ${i + 1} وحدة", "${p.name} • ${i + 1} units"), style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(outage, { reset(); outage = it })
-                            Text("جرّب انقطاع OpenAI", style = MaterialTheme.typography.bodyMedium)
+                            Text(tr("جرّب انقطاع OpenAI", "Try an OpenAI outage"), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                     Button(
-                        onClick = { result = router.start(Payload(Purpose.SUMMARY, "اتفقنا على الاجتماع يوم الخميس الساعة ١٠.", Privacy.PERSONAL)) },
+                        onClick = { result = router.start(Payload(Purpose.SUMMARY, tr("اتفقنا على الاجتماع يوم الخميس الساعة ١٠.", "We agreed to meet on Thursday at 10."), Privacy.PERSONAL)) },
                         enabled = review == null,
                         shape = CircleShape,
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("جرّب تلخيص رسالة وهمية") }
+                    ) { Text(tr("جرّب تلخيص رسالة وهمية", "Try summarising a sample message")) }
                     when (val r = result) {
                         is Route.Review -> {
                             VeeCard(containerColor = vc.warningSoft, borderColor = vc.warning.copy(alpha = 0.3f)) {
-                                Text("محاكاة مع ${r.offer.provider} مقابل ${r.offer.units} وحدة (٣٠ ثانية)", style = MaterialTheme.typography.labelLarge)
+                                Text(tr("محاكاة مع ${r.offer.provider} مقابل ${r.offer.units} وحدة (٣٠ ثانية)", "Simulate with ${r.offer.provider} for ${r.offer.units} units (30 seconds)"), style = MaterialTheme.typography.labelLarge)
                                 Text(r.payload.text, style = MaterialTheme.typography.bodySmall)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(onClick = { result = router.decide(r.id, true); used = meter.used() }, shape = CircleShape) {
-                                        Text("موافق")
+                                        Text(tr("موافق", "OK"))
                                     }
-                                    TextButton(onClick = { result = router.decide(r.id, false) }) { Text("رفض") }
+                                    TextButton(onClick = { result = router.decide(r.id, false) }) { Text(tr("رفض", "Decline")) }
                                 }
                             }
                         }

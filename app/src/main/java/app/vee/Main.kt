@@ -53,17 +53,21 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.*
 import java.util.Calendar
 
-private data class NavTab(val route: String, val label: String, val iconRes: Int)
+private data class NavTab(val route: String, val ar: String, val en: String, val iconRes: Int) {
+    fun label() = tr(ar, en)
+}
 
+// Design 2027-01: Home, Tasks (with notes), Skills, Vee (studio, memory, activity, screen reading,
+// wallpaper and bubble, settings).
 private val primaryTabs = listOf(
-    NavTab("home", "الرئيسية", R.drawable.ic_home),
-    NavTab("tasks", "المهام", R.drawable.ic_tasks),
-    NavTab("actions", "السجل", R.drawable.ic_log),
-    NavTab("settings", "الإعدادات", R.drawable.ic_settings)
+    NavTab("home", "الرئيسية", "Home", R.drawable.ic_home),
+    NavTab("tasks", "المهام", "Tasks", R.drawable.ic_tasks),
+    NavTab("skills", "المهارات", "Skills", R.drawable.ic_star),
+    NavTab("vee", "Vee", "Vee", R.drawable.ic_spark)
 )
 
-private val settingsSubPages = setOf("faces", "personality", "designer", "intelligence", "memory")
-private val homeSubPages = setOf("notes")
+private val veeSubPages = setOf("studio", "memory", "actions", "designer", "settings")
+private val settingsSubPages = setOf("personality", "intelligence")
 
 class Main : ComponentActivity() {
     companion object {
@@ -76,15 +80,15 @@ class Main : ComponentActivity() {
     val pickDocument = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data
         val status = when {
-            result.resultCode != RESULT_OK || uri == null -> "اتلغى الاختيار"
-            uri.scheme != "content" -> "ملف غير مدعوم"
+            result.resultCode != RESULT_OK || uri == null -> tr("اتلغى الاختيار", "Choice cancelled")
+            uri.scheme != "content" -> tr("ملف غير مدعوم", "File not supported")
             else -> try {
                 startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                "طلبت عرض الملف"
+                tr("طلبت عرض الملف", "Asked to show the file")
             } catch (_: ActivityNotFoundException) {
-                "مفيش قارئ PDF"
+                tr("مفيش قارئ PDF", "No PDF reader")
             } catch (_: SecurityException) {
-                "النظام رفض عرض الملف"
+                tr("النظام رفض عرض الملف", "The system refused to show the file")
             }
         }
         recordAction("PDF", status)
@@ -169,6 +173,7 @@ class Main : ComponentActivity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        Lang.load(this)
         DeviceIndex.start(this)
         voice.start()
         if (intent.action == "app.vee.ask") ask++
@@ -222,6 +227,7 @@ class Main : ComponentActivity() {
         val vc = LocalVeeColors.current
         val haptic = LocalHapticFeedback.current
         var page by rememberSaveable { mutableStateOf("home") }
+        var tasksSection by rememberSaveable { mutableIntStateOf(0) }
         var name by remember { mutableStateOf(prefs.getString("displayName", "Vee") ?: "Vee") }
         var jitConfirm by remember { mutableStateOf(prefs.getBoolean("jitPlanConfirm", false)) }
         var directSend by remember { mutableStateOf(prefs.getBoolean("directSend", false)) }
@@ -230,16 +236,17 @@ class Main : ComponentActivity() {
         if(speechOptions){
             AlertDialog(
                 onDismissRequest={speechOptions=false},
-                title={Text("سماع الدوت")},
-                text={Text("بعد لمس الدوت، محرّك النظام بالمصري ممكن يبعت صوت الأمر لـ Google أو مزوّد السماع على جهازك. من غير نت هنستخدم السماع المحلي. النداء في الخلفية منفصل، وصوت الردود من إعدادات الصوت.")},
+                title={Text(tr("السماع","Listening"))},
+                text={Text(tr("بعد لمس الدوت، محرّك النظام بالمصري ممكن يبعت صوت الأمر لـ Google أو مزوّد السماع على جهازك. من غير نت هنستخدم السماع المحلي. النداء في الخلفية منفصل، وصوت الردود من إعدادات الصوت.",
+                    "After you tap the dot, the system speech engine may send your command audio to Google or the speech provider on your phone. Without internet I use on-phone listening. The wake word is separate, and spoken replies are in Voice settings."))},
                 confirmButton={ TextButton(onClick={
                     prefs.edit().putBoolean("dotSystemSpeech",true).apply()
                     systemSpeech=true; speechOptions=false
-                }){Text("تفعيل سماع النظام")} },
+                }){Text(tr("تفعيل سماع النظام","Use system listening"))} },
                 dismissButton={ TextButton(onClick={
                     prefs.edit().putBoolean("dotSystemSpeech",false).apply()
                     systemSpeech=false; speechOptions=false
-                }){Text("محلي فقط")} }
+                }){Text(tr("محلي فقط","On the phone only"))} }
             )
         }
         var logTick by remember { mutableIntStateOf(0) }
@@ -279,7 +286,7 @@ class Main : ComponentActivity() {
         val scope = rememberCoroutineScope()
         val focus = LocalFocusManager.current
         val request = remember { FocusRequester() }
-        val prompt = if (Calendar.getInstance().get(Calendar.HOUR_OF_DAY) < 12) "صباح الخير" else "مساء الخير"
+        val prompt = if (Calendar.getInstance().get(Calendar.HOUR_OF_DAY) < 12) tr("صباح الخير", "Good morning") else tr("مساء الخير", "Good evening")
 
         fun react(m: Mood, message: String) {
             job?.cancel()
@@ -291,7 +298,7 @@ class Main : ComponentActivity() {
         LaunchedEffect(reply) {
             delay(30000)
             if (understanding.expire(android.os.SystemClock.elapsedRealtime())) {
-                reply = "انتهت المهلة واتلغى الطلب"
+                reply = tr("انتهت المهلة واتلغى الطلب", "Timed out and the request was cancelled")
                 mood = Mood.Idle
             }
         }
@@ -301,7 +308,7 @@ class Main : ComponentActivity() {
         LaunchedEffect(timeout) {
             if (timeout != null) {
                 voice.stop()
-                react(Mood.Idle, "انتهت المهلة واتلغى الطلب")
+                react(Mood.Idle, tr("انتهت المهلة واتلغى الطلب", "Timed out and the request was cancelled"))
             }
         }
 
@@ -332,7 +339,7 @@ class Main : ComponentActivity() {
             input = ""
             job?.cancel()
             mood = Mood.Thinking
-            reply = "بفكّر…"
+            reply = tr("بفكّر…", "Thinking…")
             job = scope.launch {
                 yield()
                 if (!foreground) { mood = Mood.Idle; reply = ""; return@launch }
@@ -368,7 +375,7 @@ class Main : ComponentActivity() {
                 val taskDraft = TaskDraft.parse(command, java.time.LocalDate.now())
                 if (taskDraft != null) {
                     understanding.clear()
-                    if (TaskClock.quick(this@Main, taskDraft, command)) { react(Mood.Wink, "اتحفظ التذكير"); return@launch }
+                    if (TaskClock.quick(this@Main, taskDraft, command)) { react(Mood.Wink, tr("اتحفظ التذكير", "Reminder saved")); return@launch }
                     TaskClock.propose(taskDraft)
                     mood = Mood.Idle; reply = ""
                     return@launch
@@ -378,7 +385,7 @@ class Main : ComponentActivity() {
                 val decision=IntentKnowledge.route(this@Main,command,local,start)
                 if(!foreground || !TaskClock.unlocked(this@Main))return@launch
                 if(sendIfExplicit(command,decision){foreground && hasWindowFocus()}){
-                    mood=Mood.Wink;reply="فتحت واتساب";return@launch
+                    mood=Mood.Wink;reply=tr("فتحت واتساب", "Opened WhatsApp");return@launch
                 }
                 if(!foreground)return@launch
                 val answer = handle(decision)
@@ -398,11 +405,11 @@ class Main : ComponentActivity() {
             AlertDialog(
                 properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
                 onDismissRequest={ transcript=null },
-                title={Text("ده اللي سمعته")},
+                title={Text(tr("ده اللي سمعته","This is what I heard"))},
                 text={
                     Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
-                        Text("عدّل اللي سمعته أو اكتب التفاصيل الناقصة.",style=MaterialTheme.typography.bodySmall)
-                        OutlinedTextField(value=corrected,onValueChange={corrected=it},label={Text("الأمر")},maxLines=5)
+                        Text(tr("عدّل لو فيه غلطة أو اكتب التفاصيل الناقصة.","Fix any mistake or add what's missing."),style=MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(value=corrected,onValueChange={corrected=it},label={Text(tr("الأمر","Command"))},maxLines=5)
                     }
                 },
                 confirmButton={ TextButton(enabled=corrected.isNotBlank(),onClick={
@@ -411,8 +418,8 @@ class Main : ComponentActivity() {
                         transcript=null
                         submit(corrected)
                     } else transcript=null
-                }) { Text("نفّذ") } },
-                dismissButton={ TextButton(onClick={transcript=null}) { Text("إلغاء") } }
+                }) { Text(tr("نفّذ","Run")) } },
+                dismissButton={ TextButton(onClick={transcript=null}) { Text(tr("إلغاء","Cancel")) } }
             )
         }
 
@@ -423,7 +430,7 @@ class Main : ComponentActivity() {
 
         val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
             resumeTick++
-            if (ok) startManual() else react(Mood.Confused, "ممكن تكتب طلبك من غير الميكروفون")
+            if (ok) startManual() else react(Mood.Confused, tr("ممكن تكتب طلبك من غير الميكروفون", "You can type your request without the mic"))
         }
 
         val contactsPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -468,22 +475,23 @@ class Main : ComponentActivity() {
         }
 
         val isPrimaryTab = page in primaryTabs.map { it.route }
+        fun parentOf(p: String) = when (p) {
+            in settingsSubPages -> "settings"
+            in veeSubPages -> "vee"
+            else -> "home"
+        }
         BackHandler(page != "home") {
             if (page == "tasks") TaskClock.clear()
-            page = when (page) {
-                in settingsSubPages -> "settings"
-                in homeSubPages -> "home"
-                else -> "home"
-            }
+            page = parentOf(page)
         }
 
         LaunchedEffect(tasksOpen, TaskClock.request) {
-            if (tasksOpen > 0 || TaskClock.request != null) { page = "tasks"; tasksOpen = 0 }
+            if (tasksOpen > 0 || TaskClock.request != null) { page = "tasks"; tasksSection = 0; tasksOpen = 0 }
         }
         LaunchedEffect(ask) {
             if (ask > 0) {
                 page = "home"
-                react(Mood.Wink, "اكتب طلبك…")
+                react(Mood.Wink, tr("اكتب طلبك…", "Type your request…"))
                 withFrameNanos { }
                 request.requestFocus()
             }
@@ -497,73 +505,93 @@ class Main : ComponentActivity() {
         val installedLabels = installedApps(this@Main).associate { it.pkg to it.label }
         val cloudOn = Cloud.publicVoice(this@Main)
         val planRunning = PlanRunner.isActive()
+        val owner = prefs.getString("ownerName", null)?.takeIf { it.isNotBlank() } ?: tr("بيبو", "Bebo")
+
+        // First run (or "Show welcome again" in Settings). An install that already has settings skips it.
+        var onboarding by remember {
+            mutableStateOf(!prefs.getBoolean("onboarded", prefs.contains("float") || prefs.contains("accent")))
+        }
+        if (onboarding) {
+            Onboarding(
+                tone = tone,
+                permissions = permissions,
+                onEnable = ::enablePermission,
+                floating = floating,
+                onFloating = { toggle(it) },
+                onDone = {
+                    prefs.edit().putBoolean("onboarded", true).apply()
+                    onboarding = false
+                    page = "home"
+                }
+            )
+            return
+        }
 
         Column(Modifier.fillMaxSize()) {
-            // Top bar
+            // Top bar: a big title on the four tabs, a back button and title on inner pages.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (isPrimaryTab) {
-                    Text(
-                        text = when (page) {
-                            "home" -> name
-                            "tasks" -> "المهام والمتابعة"
-                            "actions" -> "السجل والتطبيقات"
-                            else -> "الإعدادات"
-                        },
-                        style = if (page == "home") MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
-                        color = vc.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (page == "home") {
-                        StatusPill(
-                            text = if(cloudOn) "محلي + صوت" else "محلي",
-                            container = if (cloudOn) vc.accentSoft else vc.card,
-                            contentColor = if (cloudOn) vc.accent else vc.muted,
-                            borderColor = vc.cardBorder,
-                            dotColor = if (cloudOn) vc.success else vc.muted,
-                            onClick = { page = "intelligence" }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = when (page) {
+                                "home" -> tr("$prompt يا $owner", "$prompt, $owner")
+                                "tasks" -> tr("المهام", "Tasks")
+                                "skills" -> tr("المهارات", "Skills")
+                                else -> name
+                            },
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = vc.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        val sub = when (page) {
+                            "tasks" -> tr("تذكيرات ومتابعات وملاحظات", "Reminders, follow-ups and notes")
+                            "skills" -> skillsSubtitle()
+                            "vee" -> "${style.label} • ${tr("معاك", "With you")}"
+                            else -> ""
+                        }
+                        if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = vc.muted, maxLines = 1)
+                    }
+                    if (page == "home" && cloudOn) {
                         StatusPill(
-                            text = if (jitConfirm) "JIT" else "مجمّعة",
-                            container = if (jitConfirm) vc.warningSoft else vc.card,
-                            contentColor = if (jitConfirm) vc.warning else vc.muted,
-                            borderColor = vc.cardBorder,
-                            onClick = { page = "settings" }
+                            text = tr("محلي + صوت", "Local + voice"),
+                            container = vc.accentSoft,
+                            contentColor = vc.accent,
+                            dotColor = vc.success,
+                            onClick = { page = "intelligence" }
                         )
                     }
                 } else {
                     IconButton(
-                        onClick = {
-                            page = if (page in settingsSubPages) "settings" else "home"
-                        },
+                        onClick = { if (page == "tasks") TaskClock.clear(); page = parentOf(page) },
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(44.dp)
                             .clip(CircleShape)
                             .background(vc.card)
                             .border(1.dp, vc.cardBorder, CircleShape)
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_back),
-                            contentDescription = "رجوع",
+                            contentDescription = tr("رجوع", "Back"),
                             tint = vc.text,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(20.dp).mirrorInLtr()
                         )
                     }
                     Text(
                         text = when (page) {
-                            "memory" -> "ذاكرة Vee"
-                            "intelligence" -> "الذكاء والخصوصية"
-                            "faces" -> "استوديو Vee"
-                            "personality" -> "شخصية Vee"
-                            "designer" -> "خلفية Vee"
-                            "notes" -> "ملاحظاتي"
+                            "memory" -> tr("الذاكرة", "Memory")
+                            "intelligence" -> tr("الذكاء والخصوصية", "AI and privacy")
+                            "studio" -> tr("استوديو Vee", "Vee studio")
+                            "personality" -> tr("الشخصية والأوقات", "Personality and hours")
+                            "designer" -> tr("الخلفية والكرة", "Wallpaper and bubble")
+                            "actions" -> tr("السجل", "Activity")
+                            "settings" -> tr("الإعدادات", "Settings")
                             else -> name
                         },
                         style = MaterialTheme.typography.titleLarge,
@@ -585,15 +613,24 @@ class Main : ComponentActivity() {
                 AnimatedContent(
                     targetState = page,
                     transitionSpec = {
-                        fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                        fadeIn(tween(200)) togetherWith fadeOut(tween(140))
                     },
                     label = "pageTransition"
                 ) { currentPage ->
                     when (currentPage) {
                         "actions" -> {
-                            AppDirectory(this@Main) { spec ->
-                                page = "home"
-                                Handoff.begin(this@Main, spec)
+                            Column(Modifier.fillMaxSize()) {
+                                Text(
+                                    tr("بسجّل اسم العملية والتطبيق والنتيجة والمدة بس، من غير نصوص رسائل أو أرقام",
+                                        "I only log the action, app, result and time. No message text or numbers."),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = vc.muted,
+                                    modifier = Modifier.padding(bottom = 8.dp)
+                                )
+                                AppDirectory(this@Main) { spec ->
+                                    page = "home"
+                                    Handoff.begin(this@Main, spec)
+                                }
                             }
                         }
 
@@ -602,7 +639,48 @@ class Main : ComponentActivity() {
                         }
 
                         "tasks" -> {
-                            TasksPanel()
+                            Column(Modifier.fillMaxSize()) {
+                                SegmentRow(
+                                    options = listOf(tr("المهام", "Tasks"), tr("ملاحظات", "Notes") + if (saved.isNotEmpty()) " ${saved.size}" else ""),
+                                    selected = tasksSection,
+                                    onSelect = { tasksSection = it; if (it == 1) TaskClock.clear() }
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                if (tasksSection == 0) TasksPanel()
+                                else NotesList(
+                                    notes = saved,
+                                    onDelete = { index ->
+                                        saved = saved.filterIndexed { i, _ -> i != index }
+                                        prefs.edit().putString("notes", org.json.JSONArray(saved).toString()).apply()
+                                    }
+                                )
+                            }
+                        }
+
+                        "skills" -> {
+                            SkillsTab(
+                                onTeach = { startActivity(Intent(this@Main, SkillActivity::class.java)) },
+                                onExample = { text ->
+                                    page = "home"
+                                    input = text
+                                    request.requestFocus()
+                                }
+                            )
+                        }
+
+                        "vee" -> {
+                            VeeHub(
+                                tone = tone,
+                                styleLabel = style.label,
+                                latestCount = remember(logTick) { activityLog().size },
+                                floating = floating,
+                                open = { target ->
+                                    when (target) {
+                                        "vision" -> startActivity(Intent(this@Main, Vision::class.java))
+                                        else -> page = target
+                                    }
+                                }
+                            )
                         }
 
                         "personality" -> {
@@ -623,8 +701,21 @@ class Main : ComponentActivity() {
 
                         "designer" -> {
                             Column(
-                                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 24.dp)
+                                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 24.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
+                                SectionHeader(tr("الكرة العايمة", "Floating bubble"))
+                                VeeCard {
+                                    SwitchRow(
+                                        title = tr("الكرة العايمة", "Floating bubble"),
+                                        subtitle = if (floating) tr("من غير خلفية. لما تناديها تكبر في نص الشاشة.", "No background. She grows to the middle of the screen when you call her.")
+                                            else tr("اسمح بالظهور فوق التطبيقات للتشغيل.", "Allow display over other apps to turn it on."),
+                                        checked = floating,
+                                        onChange = { toggle(it) }
+                                    )
+                                    if (floating) MotionSettings()
+                                }
+                                SectionHeader(tr("الخلفية الحية", "Live wallpaper"))
                                 Designer(tone)
                             }
                         }
@@ -637,53 +728,25 @@ class Main : ComponentActivity() {
                             }
                         }
 
-                        "notes" -> {
-                            Column(
-                                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 24.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                if (saved.isEmpty()) {
-                                    VeeCard {
-                                        Text(
-                                            "اكتب «ملاحظة» وبعدها اللي عايز تحفظه.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = vc.muted
-                                        )
-                                    }
-                                }
-                                saved.forEachIndexed { index, n ->
-                                    VeeCard(contentPadding = PaddingValues(14.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(n, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                                            TextButton(onClick = {
-                                                saved = saved.filterIndexed { i, _ -> i != index }
-                                                prefs.edit().putString("notes", org.json.JSONArray(saved).toString()).apply()
-                                            }) { Text("حذف", color = vc.danger) }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        "faces" -> {
+                        "studio" -> {
                             Column(
                                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Box(
-                                    Modifier
-                                        .size(280.dp)
-                                        .background(Brush.radialGradient(listOf(tone.copy(alpha = .24f), Color.Transparent)))
-                                        .clip(CircleShape)
-                                ) {
+                                Text(
+                                    tr("اسحب عشان تلف • دوستين ترجع قدامك", "Drag to turn • double tap to face you"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = vc.muted
+                                )
+                                Box(Modifier.size(280.dp)) {
                                     AndroidView(
                                         factory = { Vee3DView(it).also { v -> vee = v } },
                                         modifier = Modifier.fillMaxSize(),
                                         update = { it.recolor(tone.toArgb()); it.orbit = true }
                                     )
                                 }
-                                VeeStudio(vee, ink, vc.card.copy(alpha = 0.85f), tone.toArgb(), choose)
+                                VeeStudio(vee, ink, vc.card, tone.toArgb(), choose)
                             }
                         }
 
@@ -692,153 +755,123 @@ class Main : ComponentActivity() {
                                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 4.dp, bottom = 20.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                // Appearance & Character
-                                SectionHeader("المظهر والشخصية")
+                                // Vee: colour, appearance, language, personality, bubble
+                                SectionHeader("Vee")
                                 VeeCard {
-                                    Text("وضع الألوان", style = MaterialTheme.typography.titleSmall)
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        ThemeMode.entries.forEach { m ->
-                                            FilterChip(
-                                                selected = selectedTheme == m,
-                                                onClick = {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    onThemeMode(m)
-                                                },
-                                                label = { Text(m.label) },
-                                                modifier = Modifier.weight(1f)
-                                            )
+                                    Text(tr("الشكل واللون", "Look and colour"), style = MaterialTheme.typography.titleSmall)
+                                    Palette(tone, choose)
+                                    HorizontalDivider(color = vc.cardBorder)
+                                    Text(tr("المظهر", "Appearance"), style = MaterialTheme.typography.titleSmall)
+                                    ChoiceRow(
+                                        options = ThemeMode.entries.map { it.label },
+                                        selected = ThemeMode.entries.indexOf(selectedTheme),
+                                        onSelect = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onThemeMode(ThemeMode.entries[it])
                                         }
-                                    }
-                                    Text(
-                                        "الافتراضي: تلقائي حسب النظام (فاتح/داكن).",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = vc.muted
                                     )
                                     HorizontalDivider(color = vc.cardBorder)
-                                    Palette(tone, choose)
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        FilledTonalButton(
-                                            onClick = { page = "personality" },
-                                            modifier = Modifier.weight(1f),
-                                            shape = CircleShape
-                                        ) { Text("الشخصية") }
-                                        FilledTonalButton(
-                                            onClick = { page = "designer" },
-                                            modifier = Modifier.weight(1f),
-                                            shape = CircleShape
-                                        ) { Text("الخلفية") }
-                                    }
-                                    Button(
-                                        onClick = { page = "faces" },
-                                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                                        shape = CircleShape
-                                    ) {
-                                        Icon(painterResource(R.drawable.ic_palette), null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("استوديو Vee 3D")
-                                    }
+                                    Text(tr("اللغة", "Language"), style = MaterialTheme.typography.titleSmall)
+                                    ChoiceRow(
+                                        options = UiLang.entries.map { it.label },
+                                        selected = UiLang.entries.indexOf(Lang.choice),
+                                        onSelect = { Lang.set(this@Main, UiLang.entries[it]) }
+                                    )
+                                    HorizontalDivider(color = vc.cardBorder)
+                                    LinkRow(
+                                        title = tr("الشخصية والأوقات", "Personality and hours"),
+                                        subtitle = tr("تلقائي • شغل، بيت، ليل", "Auto • work, home, night"),
+                                        iconRes = R.drawable.ic_star
+                                    ) { page = "personality" }
+                                    LinkRow(
+                                        title = tr("الكرة العايمة", "Floating bubble"),
+                                        subtitle = if (floating) tr("شغّالة", "On") else tr("مقفولة", "Off"),
+                                        iconRes = R.drawable.ic_hud
+                                    ) { page = "designer" }
+                                    LinkRow(
+                                        title = tr("شاشات الترحيب", "Welcome screens"),
+                                        subtitle = tr("الأذونات وإزاي تناديني", "Permissions and how to call me"),
+                                        iconRes = R.drawable.ic_spark
+                                    ) { onboarding = true }
                                 }
 
-                                // Top-level Safety & Execution Controls (Stage 4)
-                                SectionHeader("الأمان وتنفيذ الخطط")
+                                // Voice
+                                SectionHeader(tr("الصوت", "Voice"))
                                 VeeCard {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text("تأكيد قبل كل خطوة حسّاسة (JIT)", style = MaterialTheme.typography.titleSmall)
-                                            Text(
-                                                if (jitConfirm) "ينفّذ الآمن ويقف قبل كل خطوة حسّاسة"
-                                                else "الافتراضي: مراجعة مجمّعة واحدة قبل البدء",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = vc.muted
-                                            )
+                                    SwitchRow(
+                                        title = tr("نطق الردود", "Spoken replies"),
+                                        subtitle = voice.status,
+                                        checked = audible,
+                                        onChange = {
+                                            audible = it
+                                            prefs.edit().putBoolean("voice", it).apply()
+                                            if (!it) voice.stop()
                                         }
-                                        Switch(
-                                            checked = jitConfirm,
-                                            onCheckedChange = {
-                                                jitConfirm = it
-                                                prefs.edit().putBoolean("jitPlanConfirm", it).apply()
-                                            }
-                                        )
-                                    }
-                                    HorizontalDivider(color = vc.cardBorder)
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text("إرسال مباشر في واتساب بعد التحقق", style = MaterialTheme.typography.titleSmall)
-                                            Text(
-                                                "يتحقق من عنوان المحادثة وخانة الكتابة، ولو فشل يسيب المسودة.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = vc.muted
-                                            )
-                                        }
-                                        Switch(
-                                            checked = directSend,
-                                            onCheckedChange = {
-                                                directSend = it
-                                                prefs.edit().putBoolean("directSend", it).apply()
-                                            }
-                                        )
-                                    }
-                                    HorizontalDivider(color = vc.cardBorder)
-                                    SettingsLinkRow("الذكاء والخصوصية والربط السحابي", R.drawable.ic_spark) { page = "intelligence" }
-                                }
-
-                                // Permissions Readiness
-                                SectionHeader("الأذونات والجاهزية")
-                                PermissionsReadinessCard(items = permissions, onEnable = ::enablePermission)
-
-                                // Voice & Bubble
-                                SectionHeader("الصوت والكرة العايمة")
-                                VeeCard {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text("الكرة العايمة", style = MaterialTheme.typography.titleSmall)
-                                            Text(
-                                                if (floating) "اسحبها لأي جنب، المسها للمقاطعة أو التحدث."
-                                                else "اسمح بالظهور فوق التطبيقات للتشغيل.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = vc.muted
-                                            )
-                                        }
-                                        Switch(checked = floating, onCheckedChange = { toggle(it) })
-                                    }
-                                    HorizontalDivider(color = vc.cardBorder)
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text("نطق الردود", style = MaterialTheme.typography.titleSmall)
-                                            Text(voice.status, style = MaterialTheme.typography.bodySmall, color = vc.muted)
-                                        }
-                                        Switch(
-                                            checked = audible,
-                                            onCheckedChange = {
-                                                audible = it
-                                                prefs.edit().putBoolean("voice", it).apply()
-                                                if (!it) voice.stop()
-                                            }
-                                        )
-                                    }
+                                    )
                                     TextButton(
                                         enabled = voice.ready && audible,
                                         onClick = { voice.say("أهلاً، أنا ڤي. تحب أساعدك في إيه النهارده؟") }
-                                    ) { Text("جرّب صوت الجهاز") }
+                                    ) { Text(tr("جرّب صوت الجهاز", "Try the phone voice")) }
+                                    HorizontalDivider(color = vc.cardBorder)
+                                    LinkRow(
+                                        title = tr("السماع", "Listening"),
+                                        subtitle = if (systemSpeech) tr("النظام • مصري", "System • Egyptian") else tr("محلي بس", "On the phone only"),
+                                        iconRes = R.drawable.ic_mic
+                                    ) { speechOptions = true }
+                                    if (Voice.lastSource.isNotEmpty()) {
+                                        Text(tr("آخر صوت • ", "Last voice • ") + Voice.lastSource, style = MaterialTheme.typography.labelSmall, color = vc.muted)
+                                    }
+                                    if (IntentKnowledge.status.isNotEmpty()) {
+                                        Text(IntentKnowledge.status, style = MaterialTheme.typography.labelSmall, color = vc.muted)
+                                    }
+                                    HorizontalDivider(color = vc.cardBorder)
                                     ConversationSettings(voice, floating)
-                                    if (floating) MotionSettings()
                                 }
 
-                                // Tools & Data
-                                SectionHeader("الأدوات والبيانات")
+                                // Safety and AI
+                                SectionHeader(tr("الأمان والذكاء", "Safety and AI"))
                                 VeeCard {
-                                    SettingsLinkRow("مهاراتي والروتينات (علّمني)", R.drawable.ic_star) {
-                                        startActivity(Intent(this@Main, SkillActivity::class.java))
-                                    }
+                                    SwitchRow(
+                                        title = tr("تأكيد قبل الخطوات الحسّاسة", "Confirm before sensitive steps"),
+                                        subtitle = if (jitConfirm) tr("بنفّذ الآمن وأقف قبل كل خطوة حسّاسة", "I run safe steps and stop before each sensitive one")
+                                            else tr("مراجعة واحدة للخطة كلها قبل البدء", "One review for the whole plan before starting"),
+                                        checked = jitConfirm,
+                                        onChange = {
+                                            jitConfirm = it
+                                            prefs.edit().putBoolean("jitPlanConfirm", it).apply()
+                                        }
+                                    )
                                     HorizontalDivider(color = vc.cardBorder)
-                                    SettingsLinkRow("فهم الشاشة والصور والمستندات", R.drawable.ic_eye) {
-                                        startActivity(Intent(this@Main, Vision::class.java))
-                                    }
+                                    SwitchRow(
+                                        title = tr("إرسال مباشر في واتساب بعد التحقق", "Send in WhatsApp after checking"),
+                                        subtitle = tr("بتأكد من اسم المحادثة وخانة الكتابة، ولو فشلت بسيب المسودة.", "I check the chat name and the text box. If that fails I leave a draft."),
+                                        checked = directSend,
+                                        onChange = {
+                                            directSend = it
+                                            prefs.edit().putBoolean("directSend", it).apply()
+                                        }
+                                    )
                                     HorizontalDivider(color = vc.cardBorder)
-                                    SettingsLinkRow("الذاكرة وأسلوب الكتابة", R.drawable.ic_hud) { page = "memory" }
-                                    HorizontalDivider(color = vc.cardBorder)
-                                    SettingsLinkRow("ملاحظاتي المحفوظة", R.drawable.ic_note) { page = "notes" }
+                                    LinkRow(
+                                        title = tr("الذكاء والخصوصية", "AI and privacy"),
+                                        subtitle = if (Cloud.enabled(this@Main)) tr("متصل", "Connected") else tr("محلي بس", "On the phone only"),
+                                        iconRes = R.drawable.ic_spark
+                                    ) { page = "intelligence" }
                                 }
+
+                                SectionHeader(
+                                    tr("الأذونات", "Permissions") + " • " +
+                                        tr("${permissions.count { it.granted }} من ${permissions.size}", "${permissions.count { it.granted }} of ${permissions.size}")
+                                )
+                                PermissionsReadinessCard(items = permissions, onEnable = ::enablePermission)
+
+                                Text(
+                                    "Vee ${BuildConfig.VERSION_NAME}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = vc.muted,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textAlign = TextAlign.Center
+                                )
                             }
                         }
 
@@ -847,80 +880,50 @@ class Main : ComponentActivity() {
                             LaunchedEffect(reply){
                                 if(reply.isNotBlank() && input.isBlank())homeScroll.animateScrollTo(0)
                             }
-                            // HOME HUB
+                            // HOME
                             val expression = if (session != Turn.IDLE) when (session) {
                                 Turn.SPEAKING -> Mood.Speaking
                                 Turn.DECODING -> Mood.Thinking
                                 else -> Mood.Listening
                             } else if (voice.speaking) Mood.Speaking else mood
 
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(homeScroll)
-                                    .padding(top = 4.dp, bottom = 18.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                // Live active plan chip (tap to cancel immediately)
-                                if (planRunning) {
-                                    StatusPill(
-                                        text = "خطة قيد التنفيذ • اضغط للإيقاف",
-                                        container = vc.warningSoft,
-                                        contentColor = vc.warning,
-                                        borderColor = vc.warning.copy(alpha = 0.35f),
-                                        dotColor = vc.warning,
-                                        onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            PlanRunner.cancel("المستخدم وقف الخطة من الرئيسية")
-                                        }
-                                    )
-                                }
-
-                                // Compact missing permissions banner
-                                if (coreMissing > 0) {
-                                    VeeCard(
-                                        containerColor = vc.warningSoft,
-                                        borderColor = vc.warning.copy(alpha = 0.35f),
-                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                                        onClick = { page = "settings" }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.ic_warning),
-                                                contentDescription = null,
-                                                tint = vc.warning,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Text(
-                                                text = "فيه $coreMissing أذونات ناقصة — اضغط للمراجعة",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = vc.warning,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Icon(
-                                                painter = painterResource(R.drawable.ic_chevron_left),
-                                                contentDescription = null,
-                                                tint = vc.warning,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                }
-
-                                // Compact 3D Vee character stage + greeting
+                            Column(Modifier.fillMaxSize()) {
                                 Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .verticalScroll(homeScroll)
+                                        .padding(top = 2.dp, bottom = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
+                                    // Live active plan chip (tap to cancel immediately)
+                                    if (planRunning) {
+                                        StatusPill(
+                                            text = tr("خطة شغّالة • المس للإيقاف", "Plan running • tap to stop"),
+                                            container = vc.warningSoft,
+                                            contentColor = vc.warning,
+                                            borderColor = vc.warning.copy(alpha = 0.35f),
+                                            dotColor = vc.warning,
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                PlanRunner.cancel("المستخدم وقف الخطة من الرئيسية")
+                                            }
+                                        )
+                                    }
+
+                                    if (coreMissing > 0) {
+                                        NoticeCard(
+                                            text = tr("ناقص $coreMissing أذونات أساسية", "$coreMissing core permissions missing"),
+                                            action = tr("راجع", "Review"),
+                                            onClick = { page = "settings" }
+                                        )
+                                    }
+
+                                    // Vee, her mode and her line
                                     Box(
                                         Modifier
-                                            .size(186.dp)
-                                            .background(Brush.radialGradient(listOf(vc.accent.copy(alpha = .20f), Color.Transparent)))
+                                            .size(228.dp)
                                             .clip(CircleShape)
                                             .clickable {
                                                 if (session != Turn.IDLE) WakeService.current?.interrupt()
@@ -928,11 +931,12 @@ class Main : ComponentActivity() {
                                                 else if (mood != Mood.Thinking) {
                                                     if (WakeService.current != null) WakeService.current?.begin()
                                                     else {
-                                                        react(Mood.Surprised, style.ready)
+                                                        react(Mood.Surprised, style.readyLine)
                                                         if (style != Style.FOCUS) voice.say(style.ready)
                                                     }
                                                 }
                                             }
+                                            .semantics { contentDescription = tr("كلّم Vee", "Talk to Vee") }
                                     ) {
                                         AndroidView(
                                             factory = { Vee3DView(it).also { v -> vee = v } },
@@ -942,175 +946,77 @@ class Main : ComponentActivity() {
                                             update = { it.recolor(tone.toArgb()); it.orbit = false; it.show(expression) }
                                         )
                                     }
+                                    StatusPill(
+                                        text = "${style.label} • ${tr("معاك", "With you")}",
+                                        container = vc.card,
+                                        contentColor = vc.muted,
+                                        borderColor = vc.cardBorder,
+                                        dotColor = vc.success,
+                                        onClick = { page = "personality" }
+                                    )
                                     Text(
                                         text = if (session != Turn.IDLE) WakeService.caption.ifBlank { name }
-                                        else if (reply.isEmpty()) prompt else reply,
+                                            else if (reply.isEmpty()) style.readyLine else reply,
                                         style = MaterialTheme.typography.titleLarge,
                                         color = vc.text,
                                         textAlign = TextAlign.Center
                                     )
-                                    StatusPill(
-                                        text = "${style.title} • ${style.greeting}",
-                                        container = vc.subtle,
-                                        contentColor = vc.muted,
-                                        onClick = { page = "personality" }
-                                    )
-                                }
 
-                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-                                    TextButton(onClick={speechOptions=true}){
-                                        Text(if(systemSpeech)"سماع الدوت • النظام" else "سماع الدوت • محلي",style=MaterialTheme.typography.labelMedium)
-                                    }
-                                    if(Voice.lastSource.isNotEmpty()) Text("آخر صوت • "+Voice.lastSource,style=MaterialTheme.typography.labelSmall,color=vc.muted,modifier=Modifier.weight(1f),textAlign=TextAlign.End)
-                                }
-                                if(IntentKnowledge.status.isNotEmpty()) Text(IntentKnowledge.status,style=MaterialTheme.typography.labelSmall,color=vc.muted)
-                                // Main expandable Command Composer Card
-                                VeeCard(
-                                    shape = RoundedCornerShape(26.dp),
-                                    contentPadding = PaddingValues(14.dp)
-                                ) {
-                                    OutlinedTextField(
-                                        value = input,
-                                        onValueChange = { input = it },
-                                        modifier = Modifier.fillMaxWidth().focusRequester(request),
-                                        minLines = 2,
-                                        maxLines = 4,
-                                        placeholder = {
-                                            Text(
-                                                "اكتب طلبك… مثلًا: افتحي واتساب وابعتي لأحمد أنا وصلت",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = vc.muted
-                                            )
-                                        },
-                                        shape = RoundedCornerShape(18.dp),
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedContainerColor = vc.subtle.copy(alpha = 0.65f),
-                                            unfocusedContainerColor = vc.subtle.copy(alpha = 0.65f),
-                                            focusedBorderColor = vc.accent,
-                                            unfocusedBorderColor = Color.Transparent
-                                        ),
-                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                                        keyboardActions = KeyboardActions(onSend = { submit() })
-                                    )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        IconButton(
-                                            onClick = { listen() },
-                                            modifier = Modifier
-                                                .size(46.dp)
-                                                .clip(CircleShape)
-                                                .background(if (session != Turn.IDLE) vc.danger else vc.accentSoft)
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(if (session != Turn.IDLE) R.drawable.ic_close else R.drawable.ic_mic),
-                                                contentDescription = if (session != Turn.IDLE) "إنهاء المحادثة" else "تحدث",
-                                                tint = if (session != Turn.IDLE) Color.White else vc.accent,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                        TextButton(
-                                            onClick = {
-                                                input = TripPlan.EXAMPLE
-                                                request.requestFocus()
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                        ) {
-                                            Text("جرّب مثال", style = MaterialTheme.typography.labelLarge, color = vc.muted)
-                                        }
-                                        Spacer(Modifier.weight(1f))
-                                        Button(
-                                            onClick = { submit() },
-                                            enabled = input.isNotBlank() && mood != Mood.Thinking,
-                                            shape = CircleShape,
-                                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
-                                        ) {
-                                            Text("نفّذ", style = MaterialTheme.typography.labelLarge)
-                                            Spacer(Modifier.width(6.dp))
-                                            Icon(
-                                                painter = painterResource(R.drawable.ic_send),
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                }
-
-                                // Quick Action Chips
-                                SectionHeader("أوامر سريعة")
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    QuickChip("رسالة واتساب", R.drawable.ic_chat) {
-                                        input = "افتحي واتساب وابعتي "; request.requestFocus()
-                                    }
-                                    QuickChip("حالة البطارية", R.drawable.ic_star) {
-                                        input = "البطارية كام؟"; request.requestFocus()
-                                    }
-                                    QuickChip("توقيت القاهرة", R.drawable.ic_alarm) {
-                                        input = "الساعة كام في القاهرة؟"; request.requestFocus()
-                                    }
-                                    QuickChip("زوّدي ٩٠ دقيقة وافتحي الحاسبة", R.drawable.ic_alarm) {
-                                        input = "زودي عليها ٩٠ دقيقة وافتحي الحاسبة"; request.requestFocus()
-                                    }
-                                    QuickChip("بحث على الشاشة", R.drawable.ic_apps) {
-                                        input = "افتحي الإعدادات ودوري على البطارية"; request.requestFocus()
-                                    }
-                                    QuickChip("خطة فتح", R.drawable.ic_star) {
-                                        input = "خططي لفتح "; request.requestFocus()
-                                    }
-                                    QuickChip("فتح تطبيق ومهمة", R.drawable.ic_apps) {
-                                        input = "افتحي "; request.requestFocus()
-                                    }
-                                    QuickChip("منبّه", R.drawable.ic_alarm) {
-                                        input = "منبه "; request.requestFocus()
-                                    }
-                                    QuickChip("خريطة", R.drawable.ic_map) {
-                                        input = "وديني "; request.requestFocus()
-                                    }
-                                    QuickChip("مهاراتي", R.drawable.ic_star) {
-                                        startActivity(Intent(this@Main, SkillActivity::class.java))
-                                    }
-                                    QuickChip("ملاحظاتي", R.drawable.ic_note) {
-                                        page = "notes"
-                                    }
-                                }
-
-                                // Last Execution Summary Card
-                                SectionHeader(
-                                    title = "آخر تنفيذ",
-                                    actionLabel = "السجل الكامل",
-                                    onAction = { page = "actions" }
-                                )
-                                if (latestAudit != null) {
-                                    AuditEntryCard(
-                                        entry = latestAudit,
-                                        appLabel = installedLabels[latestAudit.pkg],
-                                        onClick = { page = "actions" }
-                                    )
-                                } else {
-                                    VeeCard(
-                                        onClick = { page = "actions" },
-                                        contentPadding = PaddingValues(14.dp)
-                                    ) {
-                                        Text(
-                                            "لسه مفيش تنفيذات مسجلة. السجل يحفظ اسم العملية والتطبيق والنتيجة والمدة فقط بدون نصوص رسائل أو أرقام.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = vc.muted
+                                    // Last confirmed action
+                                    if (latestAudit != null) {
+                                        SectionHeader(
+                                            title = tr("آخر حاجة", "Last done"),
+                                            actionLabel = tr("السجل", "Activity"),
+                                            onAction = { page = "actions" }
+                                        )
+                                        AuditEntryCard(
+                                            entry = latestAudit,
+                                            appLabel = installedLabels[latestAudit.pkg],
+                                            onClick = { page = "actions" }
                                         )
                                     }
+
+                                    // Quick commands
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        QuickChip(tr("رسالة", "Message"), R.drawable.ic_chat) {
+                                            input = tr("افتحي واتساب وابعتي ", "Open WhatsApp and send "); request.requestFocus()
+                                        }
+                                        QuickChip(tr("منبّه", "Alarm"), R.drawable.ic_alarm) {
+                                            input = tr("منبه ", "Alarm "); request.requestFocus()
+                                        }
+                                        QuickChip(tr("اقري الشاشة", "Read screen"), R.drawable.ic_eye) {
+                                            startActivity(Intent(this@Main, Vision::class.java))
+                                        }
+                                        QuickChip(tr("وديني", "Take me"), R.drawable.ic_map) {
+                                            input = tr("وديني ", "Take me to "); request.requestFocus()
+                                        }
+                                        QuickChip(tr("جرّب مثال", "Try an example"), R.drawable.ic_spark) {
+                                            input = TripPlan.EXAMPLE; request.requestFocus()
+                                        }
+                                    }
                                 }
+
+                                // Composer pinned above the tabs
+                                Composer(
+                                    value = input,
+                                    onValueChange = { input = it },
+                                    listening = session != Turn.IDLE,
+                                    busy = mood == Mood.Thinking,
+                                    focus = request,
+                                    onMic = { listen() },
+                                    onSend = { submit() }
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Persistent 4-tab RTL Material 3 NavigationBar on primary screens
+            // Four tabs: Home, Tasks, Skills, Vee
             if (isPrimaryTab) {
                 Surface(
                     color = vc.navContainer,
@@ -1136,13 +1042,13 @@ class Main : ComponentActivity() {
                                 icon = {
                                     Icon(
                                         painter = painterResource(tab.iconRes),
-                                        contentDescription = tab.label,
+                                        contentDescription = tab.label(),
                                         modifier = Modifier.size(22.dp)
                                     )
                                 },
                                 label = {
                                     Text(
-                                        text = tab.label,
+                                        text = tab.label(),
                                         style = MaterialTheme.typography.labelSmall,
                                         maxLines = 1
                                     )
@@ -1162,64 +1068,11 @@ class Main : ComponentActivity() {
         }
     }
 
-    @Composable
-    private fun QuickChip(label: String, iconRes: Int, onClick: () -> Unit) {
-        val vc = LocalVeeColors.current
-        Surface(
-            shape = CircleShape,
-            color = vc.card,
-            border = BorderStroke(1.dp, vc.cardBorder),
-            modifier = Modifier.clip(CircleShape).clickable(onClick = onClick)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    painter = painterResource(iconRes),
-                    contentDescription = null,
-                    tint = vc.accent,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(label, style = MaterialTheme.typography.labelLarge, color = vc.text)
-            }
-        }
+    /** "3 routines • 2 on" for the Skills tab title. */
+    private fun skillsSubtitle(): String {
+        val rows = SkillClock.load(this)
+        val on = rows.count { it.enabled }
+        return tr("${rows.size} روتينات • $on شغّالين", "${rows.size} routines • $on on")
     }
 
-    @Composable
-    private fun SettingsLinkRow(title: String, iconRes: Int, onClick: () -> Unit) {
-        val vc = LocalVeeColors.current
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onClick)
-                .padding(vertical = 8.dp, horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(vc.accentSoft),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(iconRes),
-                    contentDescription = null,
-                    tint = vc.accent,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = vc.text, modifier = Modifier.weight(1f))
-            Icon(
-                painter = painterResource(R.drawable.ic_chevron_left),
-                contentDescription = null,
-                tint = vc.muted,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-    }
 }

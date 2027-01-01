@@ -26,7 +26,7 @@ class Voice(private val context:Context){
         private set
     var ready by mutableStateOf(false)
         private set
-    var status by mutableStateOf("بجهّز الصوت…")
+    var status by mutableStateOf(tr("بجهّز الصوت…", "Getting the voice ready…"))
         private set
 
     fun start(pkg:String?=null){
@@ -49,7 +49,7 @@ class Voice(private val context:Context){
                             override fun onError(id:String?)=update(id,false,true)
                         })
                         ready=true
-                        status="صوت الجهاز • "+voice.locale.toLanguageTag()
+                        status=tr("صوت الجهاز • ", "Phone voice • ")+voice.locale.toLanguageTag()
                         android.util.Log.i("VeeVoice","Ready: "+voice.locale.toLanguageTag())
                         return@post
                     }
@@ -59,7 +59,7 @@ class Voice(private val context:Context){
                 when(pkg){
                     null -> start("com.google.android.tts")
                     "com.google.android.tts" -> start("com.samsung.SMT")
-                    else -> status="نزّل صوت عربي من إعدادات تحويل النص لكلام على الجهاز"
+                    else -> status=tr("نزّل صوت عربي من إعدادات تحويل النص لكلام على الجهاز", "Install an Arabic voice in the phone's text-to-speech settings")
                 }
             }
         },pkg)
@@ -70,7 +70,7 @@ class Voice(private val context:Context){
                 speaking=active
                 if(active){lastSource="صوت الجهاز";onAudio?.invoke()}
                 if(!active){val callback=finished;finished=null;callback?.invoke()}
-                if(error) status="تعذّر تشغيل الصوت العربي"
+                if(error) status=tr("تعذّر تشغيل الصوت العربي", "Couldn't play the Arabic voice")
                 android.util.Log.i("VeeVoice",if(error) "Error" else if(active) "Playing" else "Done")
             }
         }
@@ -103,7 +103,9 @@ class Voice(private val context:Context){
     private fun local(text:String,done:(()->Unit)?=null){
         if(!ready || !context.prefs.getBoolean("voice",true)){ done?.invoke(); return }
         val selected=context.prefs.getString("ttsName","")
-        (installed.firstOrNull { it.name==selected } ?: installed.firstOrNull())?.let {engine?.voice=it}
+        // English app language: read a reply with no Arabic letters in an English voice.
+        if(Lang.english && text.none { it in '\u0600'..'\u06FF' }) engine?.setLanguage(Locale.US)
+        else (installed.firstOrNull { it.name==selected } ?: installed.firstOrNull())?.let {engine?.voice=it}
         engine?.setSpeechRate(context.prefs.getFloat("speechRate",1f))
         finished=done
         val id=(++serial).toString()

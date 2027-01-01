@@ -72,7 +72,7 @@ class WakeService:Service(){
     }
     private fun deliver(d:Dictation,p:Person){
         if(locked()){end();return}
-        if(Actions.international(p.number)==null){answer("محتاجة رقم دولي واضح");return}
+        if(Actions.international(p.number)==null){answer(tr("محتاجة رقم دولي واضح", "I need a clear international number"));return}
         if(d.text.isEmpty()){
             val number=Actions.international(p.number)?:return
             try{
@@ -80,7 +80,7 @@ class WakeService:Service(){
                 startActivity(Intent(Intent.ACTION_VIEW,uri).setPackage(d.app).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 selected=p
                 followQuietly()
-            }catch(_:Exception){answer("تعذّر فتح المحادثة")}
+            }catch(_:Exception){answer(tr("تعذّر فتح المحادثة", "Couldn't open the chat"))}
             return
         }
         val token=conversation.decode()
@@ -89,9 +89,9 @@ class WakeService:Service(){
             if(alive && generation==token){
                 if(locked())end()
                 else if(clicked)followQuietly()
-                else answer("راجع المسودة في واتساب. ما ضغطتش إرسال")
+                else answer(tr("راجع المسودة في واتساب. ما ضغطتش إرسال", "Check the draft in WhatsApp. I didn't press send"))
             }
-        })answer("مش قادرة أفتح واتساب على الرقم ده")
+        })answer(tr("مش قادرة أفتح واتساب على الرقم ده", "I can't open WhatsApp on that number"))
     }
     private fun chatCommand(raw:String):Boolean{
         val options=candidates
@@ -105,7 +105,7 @@ class WakeService:Service(){
                 "التالت","الثالث","تلاتة","3","٣"->options.getOrNull(2)
                 else->options.singleOrNull{Spoken.normalized(it.name)==n}
             }
-            if(chosen==null)answer("الاسم مش واضح، لغيت الإرسال") else deliver(pending,chosen)
+            if(chosen==null)answer(tr("الاسم مش واضح، لغيت الإرسال", "The name isn't clear, I cancelled sending")) else deliver(pending,chosen)
             return true
         }
         val prior=awaiting
@@ -118,7 +118,7 @@ class WakeService:Service(){
             val body=QuickChat.followup(raw)
             if(body!=null){
                 val msg=Dictation(contact.name.ifBlank{contact.number},body,app)
-                if(QuickChat.allowed(msg))deliver(msg,contact) else answer("راجع النص بنفسك")
+                if(QuickChat.allowed(msg))deliver(msg,contact) else answer(tr("راجع النص بنفسك", "Check the text yourself"))
                 return true
             }
         }
@@ -126,22 +126,22 @@ class WakeService:Service(){
         val d=if(target!=null)Dictation(target,"",app!!) else if(prior!=null){
             if(Spoken.normalized(raw) in setOf("لا","بلاش","الغاء","خلاص","الغي")){end();return true}
             if(Regex("""^(افتح|اتصل|كلم|ابعت|ارسل|الغ|بلاش|خلاص|لا |استني)""").containsMatchIn(n)){
-                answer("لغيت الإرسال");return true
+                answer(tr("لغيت الإرسال", "I cancelled sending"));return true
             }
             prior.copy(text=raw)
         }else QuickChat.parse(raw,chatApp) ?: run{
             if(chatApp!=null && Regex("""^(?:ابعتي|ابعت|ارسلي|ارسل) ل[^:،]+$""").matches(n) && !n.contains("واتس")){
                 awaiting=Dictation(raw.substringAfter(" ").drop(1).trim(),"",chatApp!!)
-                answer("أبعت إيه بالنص؟",true)
+                answer(tr("أبعت إيه بالنص؟", "What exactly should I send?"),true)
                 return true
             }
             return false
         }
-        if(target==null && !QuickChat.allowed(d)){answer("مش هبعت النص ده تلقائي. راجعه بنفسك");return true}
+        if(target==null && !QuickChat.allowed(d)){answer(tr("مش هبعت النص ده تلقائي. راجعه بنفسك", "I won't send that text by myself. Check it yourself"));return true}
         if(target==null)chatApp=d.app
         if(Actions.international(d.target)!=null){deliver(d,Person("",d.target));return true}
         if(checkSelfPermission(android.Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED){
-            answer("محتاجة إذن جهات الاتصال مرة واحدة من إعدادات Vee، أو قول الرقم");return true
+            answer(tr("محتاجة إذن جهات الاتصال مرة واحدة من إعدادات Vee، أو قول الرقم", "I need contacts permission once in Vee settings, or say the number"));return true
         }
         val token=conversation.decode()
         sync()
@@ -151,13 +151,13 @@ class WakeService:Service(){
                 if(!alive || generation!=token)return@post
                 if(locked()){end();return@post}
                 when(people.size){
-                    0->answer("مش لاقية الاسم ده في جهات الاتصال")
+                    0->answer(tr("مش لاقية الاسم ده في جهات الاتصال", "I can't find that name in contacts"))
                     1->deliver(d,people.single())
                     2,3->{
                         candidates=people;dictated=d
-                        answer("تقصد مين؟ "+people.mapIndexed{i,p->(i+1).toString()+" "+p.name+" آخره "+p.number.takeLast(3)}.joinToString("، "),true)
+                        answer(tr("تقصد مين؟ ", "Who do you mean? ")+people.mapIndexed{i,p->(i+1).toString()+" "+p.name+" آخره "+p.number.takeLast(3)}.joinToString("، "),true)
                     }
-                    else->answer("في أكتر من تلاتة بالاسم ده، قول الاسم كامل")
+                    else->answer(tr("في أكتر من تلاتة بالاسم ده، قول الاسم كامل", "More than three people have that name, say the full name"))
                 }
             }
         }.start()
@@ -221,7 +221,7 @@ class WakeService:Service(){
             nm.createNotificationChannel(NotificationChannel("wake","Hey Vee",NotificationManager.IMPORTANCE_LOW))
             val stop=PendingIntent.getService(this,2,Intent(this,WakeService::class.java).setAction("stop"),PendingIntent.FLAG_IMMUTABLE)
             startForeground(2,Notification.Builder(this,"wake").setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentTitle("Vee • استماع محلي").setContentText("تقدر توقف الميكروفون من هنا").setOngoing(true)
+                .setContentTitle(tr("Vee • استماع محلي", "Vee • listening on the phone")).setContentText(tr("تقدر توقف الميكروفون من هنا", "You can stop the mic from here")).setOngoing(true)
                 .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?,"إيقاف الميكروفون",stop).build()).build())
             started=true
             status="تجهيز الصوت المحلي…"
@@ -281,7 +281,7 @@ class WakeService:Service(){
         val token=conversation.decode()
         sync()
         measurement?.networkStart=now()
-        display("بجهّز الرد…")
+        display(tr("بجهّز الرد…", "Preparing the reply…"))
         Thread {
             val result=Cloud.ask(this,plan)
             main.post {
@@ -316,7 +316,7 @@ class WakeService:Service(){
         voice.stop()
         conversation.interrupt(now())
         sync()
-        display("سامعاك…")
+        display(tr("سامعاك…", "Listening…"))
     }
     fun end(){
         measurement=null
@@ -361,12 +361,12 @@ class WakeService:Service(){
         val norm=Spoken.normalized(text)
         if(text.isBlank() || norm in setOf("شكرا علي المشاهدة","اشتركوا في القناة")){
             if(beganLocked){end();return}
-            answer("مسمعتش بوضوح، ممكن تعيد؟",true)
+            answer(tr("مسمعتش بوضوح، ممكن تعيد؟", "I didn't hear clearly, can you say it again?"),true)
             return
         }
         if(PlanRunner.isActive() && PlanRunner.isVoiceCancel(text)){
             PlanRunner.cancel("المستخدم وقف الخطة بالصوت")
-            answer("وقّفت الخطة")
+            answer(tr("وقّفت الخطة", "I stopped the plan"))
             return
         }
         if(Spoken.stop(text)){end();return}
@@ -374,11 +374,11 @@ class WakeService:Service(){
             answer(if(Spoken.safeLocked(text)) respond(Decision.Run(Task(Skill.TIME))).text else "افتح القفل الأول واطلب تاني")
             return
         }
-        if(Spoken.pause(text)){answer("تمام، سامعاك",true);return}
+        if(Spoken.pause(text)){answer(tr("تمام، سامعاك", "OK, I'm listening"),true);return}
         Spoken.mode(text)?.let {
             understanding.clear()
             conversation.begin(it,now())
-            answer("وضع "+it.label)
+            answer(tr("وضع ", "Mode ")+it.label)
             return
         }
         val original=DeviceLanguage.clean(raw)
@@ -388,7 +388,7 @@ class WakeService:Service(){
             return
         }
         if(!Main.foreground && prefs.getBoolean("directSend",false) && chatCommand(original))return
-        if(Spoken.normalized(original) in setOf("شكرا","تسلمي","ميرسي")){answer("العفو يا بيبو");return}
+        if(Spoken.normalized(original) in setOf("شكرا","تسلمي","ميرسي")){answer(tr("العفو يا بيبو", "You're welcome, Bebo"));return}
         if(Skills.requested(original)){
             end()
             if(Main.foreground)runCatching{startActivity(Intent(this,SkillActivity::class.java).putExtra("command",original).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}
@@ -410,7 +410,7 @@ class WakeService:Service(){
             val proposal=TaskClock.request
             val generationId=conversation.decode()
             sync()
-            display("اضغط لمراجعة التذكير في Vee خلال ٣٠ ثانية")
+            display(tr("اضغط لمراجعة التذكير في Vee خلال ٣٠ ثانية", "Tap to review the reminder in Vee within 30 seconds"))
             fun waitForReview(){
                 if(!alive || conversation.generation!=generationId)return
                 if(locked() || TaskClock.request!==proposal){end();return}
@@ -428,7 +428,7 @@ class WakeService:Service(){
             voiceTicket=ticket
             conversation.decode()
             sync()
-            display("اضغط عشان تكمّل الطلب")
+            display(tr("اضغط عشان تكمّل الطلب", "Tap to finish the request"))
             fun checkReview(){
                 if(!alive || voiceTicket!==ticket || !conversation.active || phase!=Turn.DECODING)return
                 if(Handoff.current!==ticket){end();return}
@@ -451,7 +451,7 @@ class WakeService:Service(){
         measurement=TurnTime(ended,now())
         conversation.decode()
         sync()
-        display("بفهم طلبك…")
+        display(tr("بفهم طلبك…", "Working out your request…"))
     }
     private fun handleAudio(token:Int,pcm:ShortArray,decoder:LocalDecoder,afterWake:Boolean=false){
         // Decode off the main thread. UI cancellation or locking invalidates the token.
@@ -518,7 +518,7 @@ class WakeService:Service(){
                                 if(alive){
                                     captureReady=true
                                     status="جاهزة للنداء • محلي على الجهاز"
-                                    if(phase==Turn.LISTEN) display("سامعاك…")
+                                    if(phase==Turn.LISTEN) display(tr("سامعاك…", "Listening…"))
                                     android.util.Log.i("VeeWake","Local recognition ready")
                                 }
                             }

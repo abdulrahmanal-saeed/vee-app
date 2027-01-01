@@ -52,26 +52,26 @@ fun CloudSettings() {
     val contacts = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) {
-        status = if (it) "البحث بالأسماء متاح" else "استخدم رقم دولي بدل الاسم"
+        status = if (it) tr("البحث بالأسماء متاح", "Name search is on") else tr("استخدم رقم دولي بدل الاسم", "Use an international number instead of a name")
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         VeeCard {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(painterResource(R.drawable.ic_shield), null, tint = vc.accent, modifier = Modifier.size(18.dp))
-                Text("الأمان والتحكم في واتساب والخطط", style = MaterialTheme.typography.titleMedium)
+                Text(tr("الأمان والتحكم في واتساب والخطط", "Safety and control in WhatsApp and plans"), style = MaterialTheme.typography.titleMedium)
             }
             setting(
                 "jitPlanConfirm",
-                "تأكيد قبل كل خطوة حسّاسة (JIT)",
-                "الافتراضي: مراجعة مجمّعة واحدة قبل البدء. وضع JIT ينفّذ الآمن ويقف قبل كل خطوة حسّاسة.",
+                tr("تأكيد قبل كل خطوة حسّاسة (JIT)", "Confirm before each sensitive step"),
+                tr("الافتراضي: مراجعة مجمّعة واحدة قبل البدء. وضع JIT ينفّذ الآمن ويقف قبل كل خطوة حسّاسة.", "Default: one review before starting. This mode runs safe steps and stops before each sensitive one."),
                 false
             )
             HorizontalDivider(color = vc.cardBorder)
             setting(
                 "directSend",
-                "إرسال إملائي مباشر بعد التحقق",
-                "خدمة Vee • WhatsApp بتفحص عنوان المحادثة وخانة الكتابة والزر وقت الإرسال فقط، ولو التحقق فشل بتسيب المسودة.",
+                tr("إرسال إملائي مباشر بعد التحقق", "Send dictated messages after checking"),
+                tr("خدمة Vee • WhatsApp بتفحص عنوان المحادثة وخانة الكتابة والزر وقت الإرسال فقط، ولو التحقق فشل بتسيب المسودة.", "Vee checks the chat name, text box and button only when sending. If a check fails it leaves a draft."),
                 false
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -80,22 +80,22 @@ fun CloudSettings() {
                     shape = CircleShape,
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                ) { Text("إذن الأسماء", style = MaterialTheme.typography.labelMedium) }
+                ) { Text(tr("إذن الأسماء", "Contacts permission"), style = MaterialTheme.typography.labelMedium) }
                 FilledTonalButton(
                     onClick = { openPermissionSetting(c, "accessibility") },
                     shape = CircleShape,
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                ) { Text("إمكانية الوصول", style = MaterialTheme.typography.labelMedium) }
+                ) { Text(tr("إمكانية الوصول", "Accessibility"), style = MaterialTheme.typography.labelMedium) }
             }
         }
 
         VeeCard {
-            Text("سرعة الاستجابة", style = MaterialTheme.typography.titleMedium)
+            Text(tr("سرعة الاستجابة", "Response speed"), style = MaterialTheme.typography.titleMedium)
             setting(
                 "quickDecode",
-                "تسريع التعرّف على الأوامر القصيرة",
-                "لو الدقة قلت اقفل التسريع. مع الإرسال المباشر بنستخدم الدقة الكاملة."
+                tr("تسريع التعرّف على الأوامر القصيرة", "Faster recognition of short commands"),
+                tr("لو الدقة قلت اقفل التسريع. مع الإرسال المباشر بنستخدم الدقة الكاملة.", "If accuracy drops, turn this off. Direct sending always uses full accuracy.")
             )
             if (WakeService.timing.isNotBlank()) {
                 Box(modifier = Modifier.padding(top = 2.dp)) {
@@ -107,28 +107,28 @@ fun CloudSettings() {
         VeeCard {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(painterResource(R.drawable.ic_spark), null, tint = vc.accent, modifier = Modifier.size(18.dp))
-                Text("ربط Vee الخاص", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(tr("ربط Vee الخاص", "Vee's private link"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 StatusPill(
-                    text = if (paired && active) "متصل" else if (paired) "موقوف" else "محلي",
+                    text = if (paired && active) tr("متصل", "Connected") else if (paired) tr("موقوف", "Paused") else tr("محلي", "Local"),
                     container = if (paired && active) vc.successSoft else vc.subtle,
                     contentColor = if (paired && active) vc.success else vc.muted
                 )
             }
             Text(
-                "السقف ١٩ دولار شهريًا للمزوّدين التلاتة (١٠ لكل مزوّد). ElevenLabs منفصل بحد ٢٤ ألف حرف شهريًا.",
+                tr("السقف ١٩ دولار شهريًا للمزوّدين التلاتة (١٠ لكل مزوّد). ElevenLabs منفصل بحد ٢٤ ألف حرف شهريًا.", "The cap is $19 a month for the three providers (10 each). ElevenLabs is separate, at 24,000 characters a month."),
                 style = MaterialTheme.typography.bodySmall,
                 color = vc.muted
             )
             if (!paired) {
                 Text(
-                    "أدخل رمز الربط من الكمبيوتر لتفعيل الرد السحابي. مفاتيح المزوّدين تفضل على الخادم.",
+                    tr("أدخل رمز الربط من الكمبيوتر لتفعيل الرد السحابي. مفاتيح المزوّدين تفضل على الخادم.", "Enter the link code from the computer to turn on cloud replies. Provider keys stay on the server."),
                     style = MaterialTheme.typography.bodySmall,
                     color = vc.muted
                 )
                 LtrOutlinedTextField(
                     value = code,
                     onValueChange = { code = it.take(32) },
-                    label = "رمز الربط",
+                    label = tr("رمز الربط", "Link code"),
                     visualTransformation = PasswordVisualTransformation(),
                     enabled = !busy
                 )
@@ -146,7 +146,7 @@ fun CloudSettings() {
                                 prefs.edit().putBoolean("cloud", true).apply()
                             }
                         } catch (_: Exception) {
-                            status = "راجع الرمز واتصال الإنترنت وإعداد المفاتيح"
+                            status = tr("راجع الرمز واتصال الإنترنت وإعداد المفاتيح", "Check the code, the internet connection and the key setup")
                         } finally {
                             busy = false
                         }
@@ -155,7 +155,7 @@ fun CloudSettings() {
                 shape = CircleShape,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(if (busy) "جاري التحقق…" else if (paired) "تحديث الاستهلاك" else "تحقق واربط بدون استهلاك")
+                Text(if (busy) tr("جاري التحقق…", "Checking…") else if (paired) tr("تحديث الاستهلاك", "Refresh usage") else tr("تحقق واربط بدون استهلاك", "Check and link without using credit"))
             }
             if (status.isNotEmpty()) {
                 Text(status, style = MaterialTheme.typography.bodySmall, color = vc.accent)
@@ -163,16 +163,16 @@ fun CloudSettings() {
             if (paired) {
                 HorizontalDivider(color = vc.cardBorder)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("تفعيل الذكاء السحابي", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    Text(tr("تفعيل الذكاء السحابي", "Turn on cloud AI"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                     Switch(active, { active = it; prefs.edit().putBoolean("cloud", it).apply() })
                 }
                 if (active) {
-                    setting("intentAI","فهم الأوامر العامة الجديدة","بعد الذاكرة، عبارات عامة فقط إلى OpenAI عبر Cloudflare من رصيدك. من غير قائمة تطبيقات أو رسائل أو أسماء. التطبيق بيتعلّم بعد التحقق من الفتح.")
-                    setting("publicSpeech","ElevenLabs للردود العامة","جمل ثابتة فقط من رصيد الحروف. الأسماء والرسائل والتفاصيل الخاصة تفضل على الجهاز.")
-                    if (Voice.lastSource.isNotBlank()) Text("آخر صوت اشتغل • "+Voice.lastSource)
+                    setting("intentAI",tr("فهم الأوامر العامة الجديدة", "Understand new general commands"),tr("بعد الذاكرة، عبارات عامة فقط إلى OpenAI عبر Cloudflare من رصيدك. من غير قائمة تطبيقات أو رسائل أو أسماء. التطبيق بيتعلّم بعد التحقق من الفتح.", "After memory, only general phrases go to OpenAI through Cloudflare on your credit. No app list, messages or names. The app learns after it checks the app opened."))
+                    setting("publicSpeech",tr("ElevenLabs للردود العامة", "ElevenLabs for general replies"),tr("جمل ثابتة فقط من رصيد الحروف. الأسماء والرسائل والتفاصيل الخاصة تفضل على الجهاز.", "Fixed phrases only, from the character credit. Names, messages and private details stay on the phone."))
+                    if (Voice.lastSource.isNotBlank()) Text(tr("آخر صوت اشتغل • ", "Last voice used • ")+Voice.lastSource)
                     HorizontalDivider(color = vc.cardBorder)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("صوت مولّد بالذكاء الاصطناعي", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Text(tr("صوت مولّد بالذكاء الاصطناعي", "AI-generated voice"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                         Switch(speech, { speech = it; prefs.edit().putBoolean("aiVoice", it).apply() })
                     }
                     if (speech) {
@@ -183,16 +183,16 @@ fun CloudSettings() {
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
-                                if (!Cloud.publicVoice(c)) { status="فعّل صوت ElevenLabs والردود العامة ونطق الردود واخرج من وضع التركيز"; return@FilledTonalButton }
+                                if (!Cloud.publicVoice(c)) { status=tr("فعّل صوت ElevenLabs والردود العامة ونطق الردود واخرج من وضع التركيز", "Turn on the ElevenLabs voice, general replies and spoken replies, and leave Focus mode"); return@FilledTonalButton }
                                 busy = true
-                                status = "بجهّز العينة…"
+                                status = tr("بجهّز العينة…", "Preparing the sample…")
                                 scope.launch {
                                     try {
                                         val reply=withContext(Dispatchers.IO){ Cloud.publicClip(c,"hello") }
                                         if(!Main.foreground || !Cloud.publicVoice(c)){reply?.discard(); return@launch}
-                                        if(reply==null) status="تعذّر جلب صوت ElevenLabs. راجع الربط ورصيد الحروف."
+                                        if(reply==null) status=tr("تعذّر جلب صوت ElevenLabs. راجع الربط ورصيد الحروف.", "Couldn't get the ElevenLabs voice. Check the link and the character credit.")
                                         else {
-                                            status="وصلت التحية من ElevenLabs"
+                                            status=tr("وصلت التحية من ElevenLabs", "The greeting arrived from ElevenLabs")
                                             demo.play(reply)
                                         }
                                     } finally {
@@ -200,11 +200,11 @@ fun CloudSettings() {
                                     }
                                 }
                             }
-                        ) { Text("جرّب تحية قصيرة (تستهلك رصيد)") }
+                        ) { Text(tr("جرّب تحية قصيرة (تستهلك رصيد)", "Try a short greeting (uses credit)")) }
                         setting(
                             "eleven",
-                            "صوتي على ElevenLabs • Flash",
-                            "للردود العامة فقط. لو الصوت مش متاح هتسمع صوت الجهاز."
+                            tr("صوتي على ElevenLabs • Flash", "My ElevenLabs voice • Flash"),
+                            tr("للردود العامة فقط. لو الصوت مش متاح هتسمع صوت الجهاز.", "General replies only. If the voice isn't available you'll hear the phone's voice.")
                         )
                     }
                 }
@@ -215,7 +215,7 @@ fun CloudSettings() {
                         prefs.edit().remove("paired").putBoolean("cloud", false).apply()
                     },
                     modifier = Modifier.align(Alignment.End)
-                ) { Text("فصل الموبايل", color = vc.danger) }
+                ) { Text(tr("فصل الموبايل", "Unlink this phone"), color = vc.danger) }
             }
         }
     }

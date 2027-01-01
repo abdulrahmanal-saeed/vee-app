@@ -35,7 +35,7 @@ class Caption(private val context: Context, private val interrupt: () -> Unit, p
 
     private val root = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
-        layoutDirection = View.LAYOUT_DIRECTION_RTL
+        layoutDirection = if (Lang.english) View.LAYOUT_DIRECTION_LTR else View.LAYOUT_DIRECTION_RTL
         elevation = px(6).toFloat()
         addView(line, LinearLayout.LayoutParams(0, -2, 1f))
         addView(closeBtn, LinearLayout.LayoutParams(px(46), px(46)))

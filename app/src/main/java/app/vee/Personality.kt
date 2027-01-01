@@ -45,17 +45,17 @@ fun Main.Personality(style: Style, name: String, onName: (String) -> Unit, onCha
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         VeeCard {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("الشخصية دلوقتي", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                StatusPill(style.title, vc.accentSoft, vc.accent)
+                Text(tr("الشخصية دلوقتي", "Personality now"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                StatusPill(style.label, vc.accentSoft, vc.accent)
             }
             Text(style.greeting, style = MaterialTheme.typography.bodySmall, color = vc.muted)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(
                     selected = mode == "AUTO",
                     onClick = { mode = "AUTO"; prefs.edit().putString("style", mode).apply(); onChange() },
-                    label = { Text("تلقائي") }
+                    label = { Text(tr("تلقائي", "Auto")) }
                 )
-                Text("وقت المكالمات وعدم الإزعاج بتشتغل في وضع التركيز.", style = MaterialTheme.typography.bodySmall, color = vc.muted, modifier = Modifier.weight(1f))
+                Text(tr("وقت المكالمات وعدم الإزعاج بتشتغل في وضع التركيز.", "During calls and Do Not Disturb she runs in Focus mode."), style = MaterialTheme.typography.bodySmall, color = vc.muted, modifier = Modifier.weight(1f))
             }
             Style.entries.chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -63,7 +63,7 @@ fun Main.Personality(style: Style, name: String, onName: (String) -> Unit, onCha
                         FilterChip(
                             selected = mode == option.name,
                             onClick = { mode = option.name; prefs.edit().putString("style", mode).apply(); onChange() },
-                            label = { Text(option.title) },
+                            label = { Text(option.label) },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -71,7 +71,7 @@ fun Main.Personality(style: Style, name: String, onName: (String) -> Unit, onCha
             }
             if (mode == "AUTO") {
                 HorizontalDivider(color = vc.cardBorder)
-                Text("أوقات الشغل (الأحد للخميس)", style = MaterialTheme.typography.titleSmall)
+                Text(tr("أوقات الشغل (الأحد للخميس)", "Work hours (Sunday to Thursday)"), style = MaterialTheme.typography.titleSmall)
                 LtrText("$start:00 – $end:00", style = MaterialTheme.typography.labelLarge, color = vc.accent)
                 RangeSlider(
                     value = start.toFloat()..end.toFloat(),
@@ -87,30 +87,30 @@ fun Main.Personality(style: Style, name: String, onName: (String) -> Unit, onCha
                     valueRange = 7f..22f,
                     steps = 14
                 )
-                Text("الليل من ١٠ مساءً لـ ٧ صباحًا، وباقي الوقت وضع البيت بدون تتبّع موقع.", style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                Text(tr("الليل من ١٠ مساءً لـ ٧ صباحًا، وباقي الوقت وضع البيت بدون تتبّع موقع.", "Night is 10 PM to 7 AM. The rest is Home mode, with no location tracking."), style = MaterialTheme.typography.bodySmall, color = vc.muted)
             }
             HorizontalDivider(color = vc.cardBorder)
-            Text("حركة الطفو • ${(strength * 100).roundToInt()}٪", style = MaterialTheme.typography.titleSmall)
+            Text(tr("حركة الطفو • ${(strength * 100).roundToInt()}٪", "Float motion • ${(strength * 100).roundToInt()}%"), style = MaterialTheme.typography.titleSmall)
             Slider(strength, { strength = it; prefs.edit().putFloat("motion", it).apply(); onChange() }, valueRange = 0f..1f)
         }
 
         VeeCard {
-            Text("اسم الشخصية على الشاشة", style = MaterialTheme.typography.titleMedium)
+            Text(tr("اسم الشخصية على الشاشة", "Name shown on screen"), style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = edit,
                 onValueChange = { edit = it.take(16) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
-                label = { Text("الاسم المعروض") },
+                label = { Text(tr("الاسم المعروض", "Display name")) },
                 modifier = Modifier.fillMaxWidth()
             )
-            Text("النداء الصوتي هيفضل «يا Vee» أو Hey Vee.", style = MaterialTheme.typography.bodySmall, color = vc.muted)
+            Text(tr("النداء الصوتي هيفضل «يا Vee» أو Hey Vee.", "The wake word stays Hey Vee."), style = MaterialTheme.typography.bodySmall, color = vc.muted)
             Button(
                 onClick = { onName(edit.trim()) },
                 enabled = edit.isNotBlank() && edit.trim() != name,
                 modifier = Modifier.fillMaxWidth(),
                 shape = CircleShape
-            ) { Text("حفظ الاسم") }
+            ) { Text(tr("حفظ الاسم", "Save name")) }
         }
     }
 }
@@ -121,8 +121,8 @@ fun Main.Designer(tone: Color) {
     var dark by remember { mutableStateOf(prefs.getBoolean("darkWall", vc.isDark)) }
     var status by remember { mutableStateOf("") }
     VeeCard {
-        Text("خلفية بلون الشخصية", style = MaterialTheme.typography.titleMedium)
-        Text("عاين الخلفية هنا، وبعدها اختار تطبيقها من شاشة النظام.", style = MaterialTheme.typography.bodySmall, color = vc.muted)
+        Text(tr("خلفية بلون الشخصية", "Wallpaper in Vee's colour"), style = MaterialTheme.typography.titleMedium)
+        Text(tr("عاين الخلفية هنا، وبعدها اختار تطبيقها من شاشة النظام.", "Preview the wallpaper here, then apply it from the system screen."), style = MaterialTheme.typography.bodySmall, color = vc.muted)
         Box(
             Modifier.align(Alignment.CenterHorizontally)
                 .padding(vertical = 8.dp)
@@ -142,7 +142,7 @@ fun Main.Designer(tone: Color) {
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("خلفية داكنة", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(tr("خلفية داكنة", "Dark wallpaper"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             Switch(dark, { dark = it })
         }
         Button(
@@ -154,12 +154,12 @@ fun Main.Designer(tone: Color) {
                             .putExtra(android.app.WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, ComponentName(this@Designer, VeeWallpaper::class.java))
                     )
                 } catch (_: ActivityNotFoundException) {
-                    status = "المعاينة المباشرة مش متاحة على الجهاز."
+                    status = tr("المعاينة المباشرة مش متاحة على الجهاز.", "Live preview isn't available on this phone.")
                 }
             },
             modifier = Modifier.fillMaxWidth(),
             shape = CircleShape
-        ) { Text("معاينة في النظام") }
+        ) { Text(tr("معاينة في النظام", "Preview in system")) }
         if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall, color = vc.warning)
         TextButton(
             onClick = {
@@ -167,7 +167,7 @@ fun Main.Designer(tone: Color) {
                 catch (_: ActivityNotFoundException) { startActivity(Intent(Settings.ACTION_SETTINGS)) }
             },
             modifier = Modifier.align(Alignment.CenterHorizontally)
-        ) { Text("اختيار خلفية تانية من النظام") }
-        Text("لو اخترت خلفية Vee، لونها بيتغيّر مع لون الشخصية.", style = MaterialTheme.typography.bodySmall, color = vc.muted)
+        ) { Text(tr("اختيار خلفية تانية من النظام", "Pick another wallpaper from the system")) }
+        Text(tr("لو اخترت خلفية Vee، لونها بيتغيّر مع لون الشخصية.", "If you pick the Vee wallpaper, its colour follows Vee's colour."), style = MaterialTheme.typography.bodySmall, color = vc.muted)
     }
 }
