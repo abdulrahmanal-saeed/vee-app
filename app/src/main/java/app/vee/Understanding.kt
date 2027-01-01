@@ -6,7 +6,7 @@ enum class Skill(val target:String,val slot:String="",val privacy:Privacy=Privac
     NOTE("Vee","أحفظ إيه؟"), MAP("الخرائط","تحب تروح فين؟"),
     OPEN("التطبيقات","أفتح أنهي تطبيق؟"), ALARM("الساعة","الساعة كام؟")
 }
-data class Task(val skill:Skill,val value:String="",val packages:List<String> = emptyList()){
+data class Task(val skill:Skill,val value:String="",val packages:List<String> = emptyList(),val timeAnswer:String=""){
     val missing get()=skill.slot.takeIf { value.isBlank() && it.isNotEmpty() }
     val confirmation get()=skill==Skill.ALARM
 }

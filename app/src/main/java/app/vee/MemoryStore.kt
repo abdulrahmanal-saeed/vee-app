@@ -92,6 +92,10 @@ fun Context.deviceMatch(name:String):AppMatch {
 
 fun Context.decideLocal(engine:Understanding,input:String,time:Long):Decision {
     val command=DeviceLanguage.clean(input)
+    ClockContext.live.interpret(command,time)?.let {
+        engine.clear()
+        return it
+    }
     if(MemoryWords.handles(command,book())){
         engine.clear()
         return memoryCommand(command) ?: Decision.Say("راجع إعدادات الذاكرة")

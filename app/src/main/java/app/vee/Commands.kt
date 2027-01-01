@@ -76,7 +76,10 @@ fun Context.respond(decision:Decision):Reply {
     }
     val app=match.app
     val result=launch(packageManager.getLaunchIntentForPackage(app.pkg),"طلبت فتح "+app.label)
+    if(task.timeAnswer.isNotEmpty()) {
+        android.widget.Toast.makeText(this,task.timeAnswer,android.widget.Toast.LENGTH_LONG).show()
+    }
     IntentKnowledge.launched(app.pkg,result.mood==Mood.Wink)
     if(result.mood==Mood.Wink)openedFromVee(app.pkg)
-    return result
+    return if(task.timeAnswer.isBlank()) result else result.copy(text=task.timeAnswer+" • "+result.text)
 }
