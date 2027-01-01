@@ -13,9 +13,16 @@ data class ScreenFind(val app:String,val term:String,val navigate:Boolean=false,
         private val english=Regex("""^open (.{1,44}?) and find (.{2,60})$""",RegexOption.IGNORE_CASE)
         private val tab=Regex("""^(?:افتحي? (.{1,44}?) و(?:اختاري|اختار|افتحي|افتح) (?:تبويب|قسم) |open (.{1,44}?) and select )(.{2,40})$""",RegexOption.IGNORE_CASE)
         private val scroll=Regex("""^(?:افتحي? (.{1,44}?) و(?:انزلي|انزل|اطلعي|اطلع|مرري) (لتحت|لفوق)|open (.{1,44}?) and scroll (up|down))$""",RegexOption.IGNORE_CASE)
+        private val tabScroll=Regex("""^(.{1,108}?) (?:وبعدين (انزلي لتحت|اطلعي لفوق)|then scroll (up|down))$""",RegexOption.IGNORE_CASE)
         private val follow=Regex("""^(.{1,108}?) (?:وبعدين دوري على|ودوري على|وابحثي عن|then find|and find) (.{2,60})$""",RegexOption.IGNORE_CASE)
         fun parse(input:String):ScreenFind? {
             val line=Spoken.commandText(input).trim()
+            tabScroll.matchEntire(line)?.let {
+                val (base,ar,en)=it.destructured
+                if(!tab.matches(base) || tabScroll.matches(base) || follow.matches(base))return null
+                val request=parse(base)?.takeIf { r -> r.navigate && r.followUp.isBlank() } ?: return null
+                return request.copy(direction=if(ar=="اطلعي لفوق" || en.equals("up",true))"up" else "down")
+            }
             scroll.matchEntire(line)?.let {
                 val (ar,d,en,eng)=it.destructured
                 val name=ar.ifBlank { en }.trim()
@@ -37,6 +44,12 @@ data class ScreenFind(val app:String,val term:String,val navigate:Boolean=false,
             if(UiLookup.hasSensitiveOrBidi(term) || PlanSchema.hasBlockedContent(term) || Spoken.normalized(term).length<2)return null
             return ScreenFind(app.trim(),term,nav!=null,followUp=after)
         }
+        fun confirmsScroll(direction:String,started:Long,eventTime:Long,deltaY:Int)=
+            started>=0 && eventTime>=started && when(direction){
+                "up" -> deltaY<0
+                "down" -> deltaY>0
+                else -> false
+            }
         fun listFor(pkg:String,rows:List<RawUiNode>,direction:String):RawUiNode? {
             val all=rows.filter { it.pkg==pkg && it.visible && !it.password && it.nodeId.isNotEmpty() }
             val byId=all.associateBy { it.nodeId }
@@ -69,6 +82,8 @@ object ScreenVisit {
     private class Visit(val pkg:String,val term:String,val until:Long,val navigate:Boolean,val scope:String,val direction:String,val followUp:String){
         var tabConfirmed=false
         var window:Int?=null
+        var scrollStarted=-1L
+        var scrollAttempted=false
         var scrolled=false
         var scrollTarget:android.view.accessibility.AccessibilityNodeInfo?=null
         var attempted=false
@@ -99,10 +114,9 @@ object ScreenVisit {
         }
         if(!TaskClock.unlocked(c) || SystemClock.elapsedRealtime()>=v.until || v.pkg in c.book().excluded)return cancel()
         if(v.window==null)v.window=c.rootInActiveWindow?.takeIf { it.packageName?.toString()==pkg }?.windowId ?: return
-        if(v.attempted && v.direction.isNotEmpty() && type==AccessibilityEvent.TYPE_VIEW_SCROLLED &&
+        if(v.scrollAttempted && v.direction.isNotEmpty() && type==AccessibilityEvent.TYPE_VIEW_SCROLLED &&
             event.windowId==v.window && v.scrollTarget!=null && event.source==v.scrollTarget){
-            val dy=event.scrollDeltaY
-            if((v.direction=="up" && dy<0) || (v.direction=="down" && dy>0))v.scrolled=true
+            if(ScreenFind.confirmsScroll(v.direction,v.scrollStarted,event.eventTime,event.scrollDeltaY))v.scrolled=true
         }
         if(!v.scheduled){v.scheduled=true;handler.postDelayed(scan,650)}
     }
@@ -113,36 +127,15 @@ object ScreenVisit {
         val c=ChatAccess.current ?: return@Runnable cancel()
         runCatching {
             val now=SystemClock.elapsedRealtime()
-            if(now>=v.until || !TaskClock.unlocked(c) || c.busy() || PlanRunner.isActive() ||
+            if(now>=v.until || v.scope!=c.currentStyle().name || !TaskClock.unlocked(c) || c.busy() || PlanRunner.isActive() ||
                 v.pkg in c.book().excluded || Domain.VISION in SkillClock.off(c))return@Runnable cancel()
             val root=c.rootInActiveWindow ?: return@Runnable cancel()
             if(root.packageName?.toString()!=v.pkg || root.windowId!=v.window)return@Runnable cancel()
             val tree=UiDriver.collectTree(root,v.pkg)
             val rows=tree.rawNodes.filter { it.pkg==v.pkg && it.visible && !it.password }
-            if(v.direction.isNotEmpty()){
-                val list=ScreenFind.listFor(v.pkg,rows,v.direction)
-                val node=list?.let { tree.nodeMap[it.nodeId] }
-                if(!v.attempted && node!=null && node.refresh() && node.isVisibleToUser && node.isScrollable &&
-                    node.packageName==v.pkg && node.windowId==v.window && !node.isPassword && !node.isEditable &&
-                    node.isEnabled && SystemClock.elapsedRealtime()<v.until && TaskClock.unlocked(c)){
-                    v.attempted=true
-                    v.scrollTarget=node
-                    UiDriver.scroll(node,v.direction)
-                    scheduleRescan()
-                    return@Runnable
-                }
-                cancel()
-                outcome=when {
-                    !v.attempted -> tr("ملقتش قائمة واحدة واضحة للتمرير", "No single scrollable list found")
-                    v.scrolled -> tr("اتأكدت إن القائمة اتحركت", "List movement confirmed")
-                    else -> tr("مقدرتش أتأكد من الحركة، مش هكررها", "Movement unconfirmed. I won't repeat it.")
-                }
-                Toast.makeText(c,outcome,Toast.LENGTH_LONG).show()
-                return@Runnable
-            }
             if(v.tabConfirmed && TabNavigation.target(v.pkg,v.term,rows)?.selected!=true){
                 cancel()
-                outcome=tr("التبويب اتغيّر، وقفت البحث","The tab changed. Search stopped.")
+                outcome=tr("التبويب اتغيّر، وقفت باقي الخطوات","The tab changed. Remaining steps stopped.")
                 Toast.makeText(c,outcome,Toast.LENGTH_LONG).show()
                 return@Runnable
             }
@@ -169,11 +162,11 @@ object ScreenVisit {
                     }
                 }
                 val verified=target?.selected==true
-                if(verified && v.attempted && v.scope==c.currentStyle().name && TaskClock.unlocked(c)){
+                if(verified && v.attempted && v.direction.isEmpty() && v.scope==c.currentStyle().name && TaskClock.unlocked(c)){
                     val day=java.time.LocalDate.now().toEpochDay()
                     c.changeBook { it.verifiedTab(v.pkg,v.term,v.scope,day) }
                 }
-                if(verified && v.followUp.isNotBlank()){
+                if(verified && (v.followUp.isNotBlank() || v.direction.isNotEmpty())){
                     v.tabConfirmed=true
                     scheduleRescan()
                     return@Runnable
@@ -184,6 +177,34 @@ object ScreenVisit {
                     verified -> tr("التبويب ده مفتوح بالفعل","Tab already open")
                     v.attempted -> tr("مقدرتش أتأكد من الاختيار، مش هكرره","Unconfirmed selection. I won’t repeat it.")
                     else -> tr("ملقتش تبويب واحد مطابق. ما ضغطتش على حاجة","No unique matching tab. Nothing tapped.")
+                }
+                Toast.makeText(c,outcome,Toast.LENGTH_LONG).show()
+                return@Runnable
+            }
+            if(v.direction.isNotEmpty()){
+                val list=ScreenFind.listFor(v.pkg,rows,v.direction)
+                val node=list?.let { tree.nodeMap[it.nodeId] }
+                if(!v.scrollAttempted && node!=null && node.refresh() && node.isVisibleToUser && node.isScrollable &&
+                    node.packageName==v.pkg && node.windowId==v.window && !node.isPassword && !node.isEditable &&
+                    node.isEnabled && SystemClock.elapsedRealtime()<v.until && TaskClock.unlocked(c)){
+                    v.scrollAttempted=true
+                    val started=SystemClock.uptimeMillis()
+                    if(UiDriver.scroll(node,v.direction)){
+                        v.scrollTarget=node
+                        v.scrollStarted=started
+                    }
+                    scheduleRescan()
+                    return@Runnable
+                }
+                if(v.scrolled && v.tabConfirmed && v.scope==c.currentStyle().name && TaskClock.unlocked(c)){
+                    val day=java.time.LocalDate.now().toEpochDay()
+                    c.changeBook { it.verifiedTab(v.pkg,v.term,v.scope,day,v.direction) }
+                }
+                cancel()
+                outcome=(if(v.tabConfirmed)tr("اتأكدت من التبويب • ","Tab confirmed • ") else "")+when {
+                    !v.scrollAttempted -> tr("ملقتش قائمة واحدة واضحة للتمرير", "No single scrollable list found")
+                    v.scrolled -> tr("اتأكدت إن القائمة اتحركت", "List movement confirmed")
+                    else -> tr("مقدرتش أتأكد من الحركة، مش هكررها", "Movement unconfirmed. I won't repeat it.")
                 }
                 Toast.makeText(c,outcome,Toast.LENGTH_LONG).show()
                 return@Runnable

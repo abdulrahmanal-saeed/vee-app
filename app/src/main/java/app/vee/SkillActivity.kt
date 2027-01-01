@@ -292,14 +292,18 @@ class SkillActivity : ComponentActivity() {
                         if(Domain.AUTO !in off && Domain.VISION !in off){
                             book().tabs(currentStyle().name).take(3).forEach { item ->
                                 val app=directory().firstOrNull { it.pkg==item.value } ?: return@forEach
-                                val tab=item.key.substringAfter('|')
+                                val tab=item.tabDescription()
                                 VeeCard {
-                                    Text(tr("فتحت تبويب $tab في ", "You opened the $tab tab in ")+app.label+tr(" في ", " in ")+item.count+tr(" أيام مختلفة.", " different days."))
+                                    Text(tr("كررت اختيار $tab في ", "You used $tab in ")+app.label+tr(" في ", " in ")+item.count+tr(" أيام مختلفة.", " different days."))
                                     Text(tr("أفتحه تاني؟ هراجع التبويب من الشاشة الحالية.", "Open it again? I'll check the tab from the current screen."),color=vc.muted)
                                     Button(onClick={
                                         val resolved=(deviceMatch(app.label) as? AppMatch.Exact)?.app
                                         if(live() && resolved?.pkg==item.value && item in book().tabs(currentStyle().name)){
-                                            assistantReview("open "+app.label+" and select "+tab)
+                                            val request=item.tabRequest()!!.copy(app=app.label)
+                                            val suffix=if(request.direction.isEmpty())"" else " then scroll "+request.direction
+                                            val command="open "+app.label+" and select "+request.term+suffix
+                                            if(ScreenFind.parse(command)==request)assistantReview(command)
+                                            else message=tr("محتاج أتأكد من اسم التطبيق","Please check the app name")
                                         }else message=tr("اسم التطبيق أو تفضيلاتك اتغيرت، راجع الطلب", "The app name or your preferences changed, check the request")
                                     }){Text(tr("راجعي الاختصار", "Review the shortcut"))}
                                     TextButton(onClick={changeBook { it.forget(item) };message=tr("نسيت اقتراح التبويب", "Forgot the tab suggestion")}){Text(tr("نسيان الاقتراح", "Forget suggestion"))}

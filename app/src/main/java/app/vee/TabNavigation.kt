@@ -9,7 +9,11 @@ object TabNavigation {
         "Explore|استكشاف", "Videos|الفيديوهات", "Music|الموسيقى", "Albums|ألبومات|الألبومات",
         "Photos|الصور", "Favorites|المفضلة", "Recent|الأخيرة", "Files|الملفات", "History|السجل",
         "Calendar|التقويم", "Today|اليوم", "Week|الأسبوع", "Month|الشهر", "Tasks|المهام",
-        "Chats|الدردشات", "Status|الحالة", "Settings|الإعدادات", "Categories|الفئات"
+        "Chats|الدردشات", "Status|الحالة", "Settings|الإعدادات", "Categories|الفئات",
+        "Downloads|التنزيلات|التحميلات", "Documents|المستندات", "Folders|المجلدات",
+        "Audio|الصوتيات", "Playlists|قوائم التشغيل", "Artists|الفنانين", "Podcasts|البودكاست",
+        "Subscriptions|الاشتراكات", "Shorts|الفيديوهات القصيرة", "Saved|المحفوظات",
+        "Collections|المجموعات", "News|الأخبار"
     )
     private val keys=labels.flatMap { row ->
         val names=row.split('|')

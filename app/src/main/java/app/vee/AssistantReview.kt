@@ -71,21 +71,24 @@ class AssistantReview:ComponentActivity(){
             SystemClock.elapsedRealtime()<until && Handoff.current==null && ChatAccess.current?.busy()==false
         Column(Modifier.fillMaxSize().background(vc.backgroundBrush).safeDrawingPadding()
             .verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-            Text(if(find==null)tr("مراجعة خطة فتح التطبيقات", "Review the app opening plan") else if(find.direction.isNotEmpty())tr("تمرير مرة واحدة","Scroll once") else if(find.navigate)tr("اختيار تبويب", "Pick a tab") else tr("بحث محلي على الشاشة", "On-screen search on the phone"),style=MaterialTheme.typography.headlineSmall,color=vc.text)
+            Text(if(find==null)tr("مراجعة خطة فتح التطبيقات", "Review the app opening plan") else if(find.navigate && find.direction.isNotEmpty())tr("اختيار تبويب وتمرير","Select a tab and scroll") else if(find.direction.isNotEmpty())tr("تمرير مرة واحدة","Scroll once") else if(find.navigate)tr("اختيار تبويب", "Pick a tab") else tr("بحث محلي على الشاشة", "On-screen search on the phone"),style=MaterialTheme.typography.headlineSmall,color=vc.text)
             Text(command,color=vc.text)
             if(find!=null){
                 val target=remember { (deviceMatch(find.app) as? AppMatch.Exact)?.app }
                 if(target==null) Text(tr("راجع اسم التطبيق والاستثناءات", "Check the app name and exclusions"),color=vc.text)
                 else {
-                    Text(if(find.direction.isNotEmpty())target.label+tr(" • هحرّك قائمة واحدة بس، من غير ضغط على أي عنصر"," • I'll scroll one list once without tapping an item")
+                    Text(if(!find.navigate && find.direction.isNotEmpty())target.label+tr(" • هحرّك قائمة واحدة بس، من غير ضغط على أي عنصر"," • I'll scroll one list once without tapping an item")
                         else if(find.navigate)tr("هفتح ", "I'll open ")+target.label+tr(" وأختار تبويب ", " and pick the tab ")+find.term+tr(" مرة واحدة لو لقيته بوضوح. هراجع الاختيار محليًا خلال ١٢ ثانية.", " once if I find it clearly. I'll check the choice on the phone within 12 seconds.") else tr("هفتح ", "I'll open ")+target.label+tr(" وأدوّر على النص الظاهر محليًا لمدة ١٢ ثانية، بحد أقصى تمريرتين. مش هضغط على أي نتيجة.", " and look for the visible text on the phone for 12 seconds, at most two scrolls. I won't tap any result."),color=vc.text)
+                    if(find.navigate && find.direction.isNotEmpty())Text(
+                        if(find.direction=="down")tr("بعد التأكد هنزل لتحت مرة واحدة.","After verification, I’ll scroll down once.")
+                        else tr("بعد التأكد هطلع لفوق مرة واحدة.","After verification, I’ll scroll up once."),color=vc.muted)
                     if(find.followUp.isNotBlank())Text(
                         tr("بعد التأكد هدور على «"+find.followUp+"» محليًا بتمريرتين بالكتير من غير الضغط على النتائج.",
                             "After verification, I’ll look for “"+find.followUp+"” locally with up to two scrolls and no result taps."),color=vc.muted)
                     Button(onClick={
-                        if(ready() && ScreenVisit.begin(this@AssistantReview,target.pkg,find.term,find.navigate,find.direction,find.followUp))searching=true
+                        if(ready() && (deviceMatch(find.app) as? AppMatch.Exact)?.app?.pkg==target.pkg && ScreenVisit.begin(this@AssistantReview,target.pkg,find.term,find.navigate,find.direction,find.followUp))searching=true
                         else message=tr("اتأكد من تفعيل تسهيل الاستخدام والرؤية وإن مفيش طلب تاني شغّال", "Check that accessibility and vision are on and no other request is running")
-                    }){Text(if(find.direction.isNotEmpty())tr("مرّري مرة واحدة","Scroll once") else if(find.navigate)tr("اختاري التبويب مرة واحدة", "Pick the tab once") else tr("السماح بالبحث مرة واحدة", "Allow the search once"))}
+                    }){Text(if(find.navigate && find.direction.isNotEmpty())tr("اختاري ومرّري مرة","Select and scroll once") else if(find.direction.isNotEmpty())tr("مرّري مرة واحدة","Scroll once") else if(find.navigate)tr("اختاري التبويب مرة واحدة", "Pick the tab once") else tr("السماح بالبحث مرة واحدة", "Allow the search once"))}
                     if(outcome.isNotBlank())Text(outcome,color=vc.text)
                 }
             }else{

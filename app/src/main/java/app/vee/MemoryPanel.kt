@@ -122,7 +122,7 @@ fun Main.MemoryPanel() {
                         val name = when (m.type) {
                             MemoryType.ALIAS -> "${m.key} ← ${label(m.value)}"
                             MemoryType.CHOICE -> "${shown(Operation.valueOf(m.key).title)} ← ${label(m.value)}"
-                            MemoryType.TAB -> label(m.value)+" • "+m.key.substringAfter('|')+" • "+m.count+tr(" أيام", " days")
+                            MemoryType.TAB -> label(m.value)+" • "+m.tabDescription()+" • "+m.count+tr(" أيام", " days")
                             MemoryType.SEQUENCE -> tr("${label(m.firstApp)} ثم ${label(m.value)} • ${m.count} أيام", "${label(m.firstApp)} then ${label(m.value)} • ${m.count} days")
                             MemoryType.ROUTINE -> tr("${label(m.value)} • ${m.count} أيام", "${label(m.value)} • ${m.count} days")
                             MemoryType.TONE -> "${Audience.valueOf(m.key).label} • ${state.tone(Audience.valueOf(m.key)).describe()}"

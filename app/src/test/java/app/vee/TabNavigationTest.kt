@@ -46,6 +46,48 @@ class TabNavigationTest {
         assertNull(ScreenFind.parse("افتحي الساعة وانزلي لفوق"))
         assertNull(ScreenFind.parse("open Settings and scroll down then delete"))
     }
+    @Test fun selectBeforeScrollInBothLanguages(){
+        assertEquals(ScreenFind("المتجر","التطبيقات",true,"down"),
+            ScreenFind.parse("افتحي المتجر واختاري تبويب التطبيقات وبعدين انزلي لتحت"))
+        assertEquals(ScreenFind("Music","Playlists",true,"up"),
+            ScreenFind.parse("open Music and select Playlists then scroll up"))
+        assertEquals("Downloads",TabNavigation.key("التنزيلات"))
+        assertEquals("up",ScreenFind.parse("افتحي الملفات واختاري قسم المستندات وبعدين اطلعي لفوق")?.direction)
+    }
+    @Test fun noArbitraryOrExtraSteps(){
+        for(line in listOf("open Music and select Delete then scroll up",
+            "open Music and select Albums then scroll up then scroll down",
+            "open Music and select Albums then find Start then scroll down",
+            "افتحي المتجر واختاري تبويب التطبيقات وبعدين انزلي لفوق")){
+            assertNull(line,ScreenFind.parse(line))
+        }
+    }
+    @Test fun movementMustFollowAcceptedAction(){
+        assertTrue(ScreenFind.confirmsScroll("down",12,13,5))
+        assertTrue(ScreenFind.confirmsScroll("up",12,13,-5))
+        assertFalse(ScreenFind.confirmsScroll("up",-1,13,-5))
+        assertFalse(ScreenFind.confirmsScroll("up",12,11,-5))
+        assertFalse(ScreenFind.confirmsScroll("down",12,13,-5))
+        assertFalse(ScreenFind.confirmsScroll("down",12,13,0))
+    }
+    @Test fun learnDirectionSeparately(){
+        var book=MemoryBook()
+        for(day in listOf(1L,1L,2L,3L)){
+            book=book.verifiedTab("music","Playlists","HOME",day,"down")
+        }
+        book=book.verifiedTab("music","Playlists","HOME",4,"up").verifiedTab("music","Playlists","HOME",4)
+        val restored=MemoryBook.decode(book.encode())
+        val item=restored.tabs("HOME").single()
+        assertEquals(3,item.count)
+        assertEquals(ScreenFind("music","Playlists",true,"down"),item.tabRequest())
+        assertTrue(restored.tabs("WORK").isEmpty())
+        assertTrue(restored.exclude("music",true).items.isEmpty())
+        assertTrue(restored.forget(item).tabs("HOME").isEmpty())
+        assertEquals(2,restored.forget(item).items.size)
+        assertEquals(book,book.verifiedTab("music","Playlists","HOME",5,"tap"))
+        for(key in listOf("music|Playlists|tap","other|Playlists|up","music|Playlists|up|down"))
+            assertNull(item.copy(key=key).tabRequest())
+    }
     @Test fun sameGoalAfterReorder(){
         val input=ScreenFind.parse("افتحي الساعة واختاري تبويب ساعة الإيقاف")
         assertTrue(input?.navigate==true)

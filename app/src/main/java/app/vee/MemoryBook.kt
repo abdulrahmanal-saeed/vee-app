@@ -46,6 +46,24 @@ data class MemoryItem(val type:MemoryType,val key:String,val scope:String,val va
     val firstApp get()=if(type==MemoryType.SEQUENCE)key.substringBefore('|') else ""
     fun sameSlot(other:MemoryItem)=type==other.type && key==other.key && scope==other.scope
 }
+fun MemoryItem.tabRequest():ScreenFind? {
+    val parts=key.split('|')
+    if(type!=MemoryType.TAB || parts.size !in 2..3 || parts.first()!=value)return null
+    val label=TabNavigation.key(parts[1]) ?: return null
+    val direction=parts.getOrNull(2) ?: ""
+    if(parts.size==3 && direction !in setOf("up","down"))return null
+    return ScreenFind(value,label,true,direction)
+}
+
+fun MemoryItem.tabDescription():String {
+    val request=tabRequest() ?: return "—"
+    return request.term+when(request.direction){
+        "up" -> tr(" ثم لفوق"," then up")
+        "down" -> tr(" ثم لتحت"," then down")
+        else -> ""
+    }
+}
+
 data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptySet(),val items:List<MemoryItem> = emptyList()){
     fun canLearn(pkg:String)=enabled && pkg !in excluded && pkg.isNotBlank() && !protectedPackage.containsMatchIn(pkg)
     private fun put(m:MemoryItem):MemoryBook {
@@ -105,17 +123,19 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
         if(old!=null && old.lastDay>=day)return this
         return put(row.copy(count=(old?.count ?: 0)+1))
     }
-    fun verifiedTab(pkg:String,term:String,scope:String,day:Long):MemoryBook {
+    fun verifiedTab(pkg:String,term:String,scope:String,day:Long,direction:String=""):MemoryBook {
+        if(direction !in setOf("","up","down"))return this
         val label=TabNavigation.key(term) ?: return this
         if(!canLearn(pkg) || PlanSchema.isBlockedPackage(pkg))return this
-        val slot=MemoryItem(MemoryType.TAB,"$pkg|$label",scope,pkg,Origin.VERIFIED,lastDay=day)
+        val key=if(direction.isEmpty())"$pkg|$label" else "$pkg|$label|$direction"
+        val slot=MemoryItem(MemoryType.TAB,key,scope,pkg,Origin.VERIFIED,lastDay=day)
         val old=items.find(slot::sameSlot)
         if(old!=null && day<=old.lastDay)return this
         return put(slot.copy(count=(old?.count ?: 0)+1))
     }
     fun tabs(scope:String)=items.filter {
         it.type==MemoryType.TAB && it.scope==scope && it.origin==Origin.VERIFIED && it.count>=3 &&
-            canLearn(it.value) && !PlanSchema.isBlockedPackage(it.value) && TabNavigation.key(it.key.substringAfter('|'))!=null
+            canLearn(it.value) && !PlanSchema.isBlockedPackage(it.value) && it.tabRequest()!=null
     }
     fun sequences(scope:String)=items.filter {
         it.type==MemoryType.SEQUENCE && it.origin==Origin.VERIFIED && it.scope==scope &&
