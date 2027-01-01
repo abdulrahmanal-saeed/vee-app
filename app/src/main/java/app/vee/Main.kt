@@ -841,6 +841,10 @@ class Main : ComponentActivity() {
                         }
 
                         else -> {
+                            val homeScroll=rememberScrollState()
+                            LaunchedEffect(reply){
+                                if(reply.isNotBlank() && input.isBlank())homeScroll.animateScrollTo(0)
+                            }
                             // HOME HUB
                             val expression = if (session != Turn.IDLE) when (session) {
                                 Turn.SPEAKING -> Mood.Speaking
@@ -851,7 +855,7 @@ class Main : ComponentActivity() {
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .verticalScroll(rememberScrollState())
+                                    .verticalScroll(homeScroll)
                                     .padding(top = 4.dp, bottom = 18.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
@@ -1005,7 +1009,7 @@ class Main : ComponentActivity() {
                                         }
                                         TextButton(
                                             onClick = {
-                                                input = "شوفي من محطة مصر لمكتبة إسكندرية بالعربية كام كيلو وهناخد وقت قد إيه، وجهّزي رسالة لأحمد بالتفاصيل"
+                                                input = TripPlan.EXAMPLE
                                                 request.requestFocus()
                                             },
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
@@ -1045,6 +1049,9 @@ class Main : ComponentActivity() {
                                     }
                                     QuickChip("توقيت القاهرة", R.drawable.ic_alarm) {
                                         input = "الساعة كام في القاهرة؟"; request.requestFocus()
+                                    }
+                                    QuickChip("زوّدي ٩٠ دقيقة وافتحي الحاسبة", R.drawable.ic_alarm) {
+                                        input = "زودي عليها ٩٠ دقيقة وافتحي الحاسبة"; request.requestFocus()
                                     }
                                     QuickChip("بحث على الشاشة", R.drawable.ic_apps) {
                                         input = "افتحي الإعدادات ودوري على البطارية"; request.requestFocus()

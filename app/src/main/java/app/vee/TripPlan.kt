@@ -6,6 +6,7 @@ data class TripPlan(val origin:String, val destination:String, val recipient:Str
         body="الطريق من $origin لـ $destination $mode حوالي "+route.label+".",authored=true)
 
     companion object {
+        const val EXAMPLE="شوفي من محطة مصر لمكتبة إسكندرية بالعربية كام كيلو وهناخد وقت قد إيه، وجهّزي رسالة لأحمد بالتفاصيل"
         private val command=Regex("""^(?:(?:شوفي|شوف|احسبي|هاتي)(?:لي)? )?(?:الطريق )?من (.{1,80}?) (?:الى |إلى |لـ? ?)(.{1,80}?) (بالعربية|بالعربيه|بالسيارة|مشي|مشيا)(?: .{0,65}?)? ?و?جهز[ي]? (?:لي )?(?:رسالة|رساله|مسج)(?: واتساب)? ل[ـ ]?(.{1,45}?)(?: (?:على واتساب|علي واتساب|بالتفاصيل|بالوقت والمسافة)){0,2}$""")
         fun parse(raw:String):TripPlan? {
             if(raw.length>330)return null

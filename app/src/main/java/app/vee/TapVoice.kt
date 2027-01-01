@@ -28,6 +28,7 @@ class TapVoice:Activity() {
     private lateinit var title:TextView
     private lateinit var input:EditText
     private lateinit var run:Button
+    private lateinit var example:Button
     private var system:SpeechRecognizer?=null
     private var started=false
     @Volatile private var utteranceEnd=0L
@@ -76,6 +77,16 @@ class TapVoice:Activity() {
             setOnClickListener { if(input.text.isNotBlank()) execute(input.text.toString(),true) }
         }
         body.addView(run)
+        example=Button(this).apply {
+            text="مثال المشوار"; visibility=View.GONE
+            setOnClickListener {
+                if(input.text.isBlank()){
+                    input.setText(TripPlan.EXAMPLE)
+                    visibility=View.GONE
+                }
+            }
+        }
+        body.addView(example)
         setContentView(body)
         window.setLayout(min(dp(346),resources.displayMetrics.widthPixels-dp(28)),ViewGroup.LayoutParams.WRAP_CONTENT)
         voice.start()
@@ -256,6 +267,7 @@ class TapVoice:Activity() {
         input.setText(raw)
         input.visibility=View.VISIBLE
         run.visibility=View.VISIBLE
+        example.visibility=if(raw.isBlank())View.VISIBLE else View.GONE
     }
 
     private fun execute(raw:String,corrected:Boolean=false){
@@ -351,7 +363,7 @@ class TapVoice:Activity() {
     private fun showReply(result:Reply,raw:String){
         if(result.mood==Mood.Confused){edit(raw,result.text);return}
         title.text=result.text
-        input.visibility=View.GONE;run.visibility=View.GONE
+        input.visibility=View.GONE;run.visibility=View.GONE;example.visibility=View.GONE
         if(currentStyle()!=Style.FOCUS)voice.say(result.text)
         main.postDelayed({finish()},6000)
     }
