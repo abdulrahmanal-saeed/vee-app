@@ -19,6 +19,12 @@ class TabNavigationTest {
         assertEquals(b,b.verifiedTab("com.wallet","Timer","HOME",7))
         assertEquals(b,b.verifiedTab("clock","private name","HOME",7))
     }
+    @Test fun oneScrollAndNoChainedAction(){
+        assertEquals("up",ScreenFind.parse("افتحي الإعدادات واطلعي لفوق")?.direction)
+        assertEquals("down",ScreenFind.parse("open Settings and scroll down")?.direction)
+        assertNull(ScreenFind.parse("افتحي الساعة وانزلي لفوق"))
+        assertNull(ScreenFind.parse("open Settings and scroll down then delete"))
+    }
     @Test fun sameGoalAfterReorder(){
         val input=ScreenFind.parse("افتحي الساعة واختاري تبويب ساعة الإيقاف")
         assertTrue(input?.navigate==true)

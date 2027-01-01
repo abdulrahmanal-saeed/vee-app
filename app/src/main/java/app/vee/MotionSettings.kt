@@ -69,8 +69,8 @@ fun Main.MotionSettings() {
             FilledTonalButton(onClick = { Bubble.running?.previewCharge() }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(6.dp), shape = CircleShape) {
                 Text(tr("شحن", "Charge"), style = MaterialTheme.typography.labelMedium)
             }
-            FilledTonalButton(onClick = { Bubble.running?.wake() }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(6.dp), shape = CircleShape) {
-                Text(tr("نداء", "Call"), style = MaterialTheme.typography.labelMedium)
+            FilledTonalButton(onClick = { Bubble.running?.summon() }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(6.dp), shape = CircleShape) {
+                Text(tr("معاينة النداء", "Preview"), style = MaterialTheme.typography.labelMedium)
             }
             FilledTonalButton(onClick = { Bubble.running?.peek(true) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(6.dp), shape = CircleShape) {
                 Text(tr("إطلالة", "Peek"), style = MaterialTheme.typography.labelMedium)

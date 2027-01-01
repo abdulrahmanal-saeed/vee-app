@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
  */
 object Summon {
     /** Share of the shorter free side that the summoned Vee fills. */
-    const val FILL = .92f
+    const val FILL = .5f
     /** Render at this share of the on-screen size and let the compositor scale up: less GPU work and heat. */
     const val RENDER = .75f
 
@@ -20,7 +20,7 @@ object Summon {
     /** [width] and [height] are the overlay's usable area, [keyboard] the keyboard's height inside it. */
     fun box(width:Int,height:Int,keyboard:Int,dot:Int):Box {
         val free=max(1,height-max(0,keyboard))
-        val side=max(dot,(min(width,free)*FILL).roundToInt())
+        val side=max(dot,min(dot*4,(min(width,free)*FILL).roundToInt()))
         val left=((width-side)/2f).roundToInt().coerceAtLeast(0)
         val top=((free-side)/2f).roundToInt().coerceAtLeast(0)
         return Box(side,left,top)

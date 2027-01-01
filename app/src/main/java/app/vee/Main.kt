@@ -538,9 +538,11 @@ class Main : ComponentActivity() {
             ) {
                 if (isPrimaryTab) {
                     Column(Modifier.weight(1f)) {
+                        if(page=="home")Text(tr("$prompt يا $owner","$prompt, $owner"),
+                            style=MaterialTheme.typography.bodySmall,color=vc.muted,maxLines=1,overflow=TextOverflow.Ellipsis)
                         Text(
                             text = when (page) {
-                                "home" -> tr("$prompt يا $owner", "$prompt, $owner")
+                                "home" -> name
                                 "tasks" -> tr("المهام", "Tasks")
                                 "skills" -> tr("المهارات", "Skills")
                                 else -> name
@@ -558,14 +560,16 @@ class Main : ComponentActivity() {
                         }
                         if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = vc.muted, maxLines = 1)
                     }
-                    if (page == "home" && cloudOn) {
+                    if (page == "home") {
                         StatusPill(
-                            text = tr("محلي + صوت", "Local + voice"),
-                            container = vc.accentSoft,
-                            contentColor = vc.accent,
-                            dotColor = vc.success,
-                            onClick = { page = "intelligence" }
+                            text = "${style.label} • ${tr("معاك", "With you")}",
+                            container = vc.card,contentColor = vc.text,borderColor = vc.cardBorder,
+                            dotColor = vc.success,onClick = { page = "personality" }
                         )
+                        IconButton(onClick={page="actions"},modifier=Modifier.size(44.dp)
+                            .background(vc.card,RoundedCornerShape(14.dp))){
+                            Icon(painterResource(R.drawable.ic_log),tr("السجل","Activity"),tint=vc.text,modifier=Modifier.size(20.dp))
+                        }
                     }
                 } else {
                     IconButton(
@@ -877,6 +881,8 @@ class Main : ComponentActivity() {
 
                         else -> {
                             val homeScroll=rememberScrollState()
+                            var characterVisible by remember { mutableStateOf(true) }
+                            val scrolling by remember(homeScroll) { derivedStateOf { homeScroll.isScrollInProgress } }
                             LaunchedEffect(reply){
                                 if(reply.isNotBlank() && input.isBlank())homeScroll.animateScrollTo(0)
                             }
@@ -923,8 +929,10 @@ class Main : ComponentActivity() {
                                     // Vee, her mode and her line
                                     Box(
                                         Modifier
-                                            .size(228.dp)
+                                            .size(210.dp)
                                             .clip(CircleShape)
+                                            .background(vc.accentSoft)
+                                            .padding(10.dp)
                                             .clickable {
                                                 if (session != Turn.IDLE) WakeService.current?.interrupt()
                                                 else if (voice.speaking) voice.stop()
@@ -941,60 +949,60 @@ class Main : ComponentActivity() {
                                         AndroidView(
                                             factory = { Vee3DView(it).also { v -> vee = v } },
                                             modifier = Modifier.fillMaxSize().onGloballyPositioned { coords ->
-                                                vee?.setInViewport(!coords.boundsInWindow().isEmpty)
+                                                characterVisible=!coords.boundsInWindow().isEmpty
                                             },
-                                            update = { it.recolor(tone.toArgb()); it.orbit = false; it.show(expression) }
+                                            update = {
+                                                it.recolor(tone.toArgb())
+                                                it.orbit = false
+                                                it.show(expression)
+                                                it.setInViewport(characterVisible && !scrolling)
+                                            }
                                         )
                                     }
-                                    StatusPill(
-                                        text = "${style.label} • ${tr("معاك", "With you")}",
-                                        container = vc.card,
-                                        contentColor = vc.muted,
-                                        borderColor = vc.cardBorder,
-                                        dotColor = vc.success,
-                                        onClick = { page = "personality" }
-                                    )
-                                    Text(
-                                        text = if (session != Turn.IDLE) WakeService.caption.ifBlank { name }
-                                            else if (reply.isEmpty()) style.readyLine else reply,
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = vc.text,
-                                        textAlign = TextAlign.Center
-                                    )
-
-                                    // Last confirmed action
-                                    if (latestAudit != null) {
-                                        SectionHeader(
-                                            title = tr("آخر حاجة", "Last done"),
-                                            actionLabel = tr("السجل", "Activity"),
-                                            onAction = { page = "actions" }
-                                        )
-                                        AuditEntryCard(
-                                            entry = latestAudit,
-                                            appLabel = installedLabels[latestAudit.pkg],
-                                            onClick = { page = "actions" }
+                                    Surface(
+                                        color=vc.card,border=BorderStroke(1.dp,vc.cardBorder),
+                                        shape=RoundedCornerShape(20.dp,20.dp,20.dp,6.dp)
+                                    ){
+                                        Text(
+                                            text = if (session != Turn.IDLE) WakeService.caption.ifBlank { name }
+                                                else if (reply.isEmpty()) tr("جاهزة، نبدأ بإيه؟","Ready. Where should we start?") else reply,
+                                            modifier=Modifier.padding(horizontal=16.dp,vertical=10.dp),
+                                            style = MaterialTheme.typography.bodyMedium, color = vc.text,
+                                            textAlign = TextAlign.Center
                                         )
                                     }
-
-                                    // Quick commands
-                                    FlowRow(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    if(latestAudit!=null){
+                                        VeeCard(onClick={page="actions"},contentPadding=PaddingValues(14.dp)){
+                                            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                                                val done=latestAudit.tone==AuditTone.OK
+                                                Box(Modifier.size(36.dp).background(if(done)vc.successSoft else vc.subtle,RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){
+                                                    Icon(painterResource(if(done)R.drawable.ic_check else R.drawable.ic_log),null,tint=if(done)vc.success else vc.muted,modifier=Modifier.size(18.dp))
+                                                }
+                                                Column(Modifier.weight(1f)){
+                                                    Text(tr("آخر حاجة","Latest"),style=MaterialTheme.typography.bodySmall,color=vc.muted)
+                                                    Text(latestAudit.opLabel+" • "+latestAudit.resultLabel,style=MaterialTheme.typography.bodyMedium,color=vc.text,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                                }
+                                                Text(tr("السجل","Activity"),color=vc.accent,style=MaterialTheme.typography.labelLarge)
+                                            }
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        QuickChip(tr("رسالة", "Message"), R.drawable.ic_chat) {
+                                        QuickChip(tr("رسالة", "Message"), R.drawable.ic_chat,compact=true) {
                                             input = tr("افتحي واتساب وابعتي ", "Open WhatsApp and send "); request.requestFocus()
                                         }
-                                        QuickChip(tr("منبّه", "Alarm"), R.drawable.ic_alarm) {
+                                        QuickChip(tr("منبّه", "Alarm"), R.drawable.ic_alarm,compact=true) {
                                             input = tr("منبه ", "Alarm "); request.requestFocus()
                                         }
-                                        QuickChip(tr("اقري الشاشة", "Read screen"), R.drawable.ic_eye) {
+                                        QuickChip(tr("اقري الشاشة", "Read screen"), R.drawable.ic_eye,compact=true) {
                                             startActivity(Intent(this@Main, Vision::class.java))
                                         }
-                                        QuickChip(tr("وديني", "Take me"), R.drawable.ic_map) {
+                                        QuickChip(tr("وديني", "Take me"), R.drawable.ic_map,compact=true) {
                                             input = tr("وديني ", "Take me to "); request.requestFocus()
                                         }
-                                        QuickChip(tr("جرّب مثال", "Try an example"), R.drawable.ic_spark) {
+                                        QuickChip(tr("جرّب مثال", "Try an example"), R.drawable.ic_spark,compact=true) {
                                             input = TripPlan.EXAMPLE; request.requestFocus()
                                         }
                                     }

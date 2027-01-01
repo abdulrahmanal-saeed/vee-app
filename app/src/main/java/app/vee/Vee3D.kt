@@ -23,6 +23,34 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
     @Volatile internal var frame:FxFrame?=null
     private var loop:VeeLoop?=null
     private val texture=TextureView(context).apply { isOpaque=false }
+    // Align the next render request to vsync. Avoid a second free-running clock for the home view.
+    private var scheduled=false
+    private var nextFrame=0L
+    private val drawTick=object:Runnable {
+        override fun run(){
+            scheduled=false
+            val renderer=loop ?: return
+            if(!renderer.visible || !isAttachedToWindow)return
+            val time=SystemClock.uptimeMillis()
+            if(time+4>=nextFrame){
+                renderer.request()
+                nextFrame=max(time, nextFrame.coerceAtMost(time+4))+renderer.minimumFrameMs
+            }
+            scheduleFrame()
+        }
+    }
+    private fun scheduleFrame(){
+        val renderer=loop ?: return
+        if(scheduled || !renderer.visible || !isAttachedToWindow)return
+        scheduled=true
+        postOnAnimationDelayed(drawTick,(nextFrame-SystemClock.uptimeMillis()-14).coerceAtLeast(0))
+    }
+    private fun resetFrame(){
+        removeCallbacks(drawTick)
+        scheduled=false
+        nextFrame=0L
+        scheduleFrame()
+    }
     private val fxLayer=object:View(context){
         override fun onDraw(canvas:Canvas){
             val f=frame ?: return
@@ -46,6 +74,7 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
         inViewport=shown
         val active=shown && windowVisibility==VISIBLE
         loop?.visible=active
+        resetFrame()
         sensorsFor(active)
     }
     /** Tilt to move her a little; shake to wake her (or make her dizzy if she is awake). */
@@ -76,12 +105,12 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
 
     override fun onAttachedToWindow(){ super.onAttachedToWindow(); VeeLook.listen(lookListener) }
     override fun onDetachedFromWindow(){ VeeLook.unlisten(lookListener); super.onDetachedFromWindow() }
-    override fun onWindowVisibilityChanged(v:Int){ super.onWindowVisibilityChanged(v); loop?.visible=v==VISIBLE && inViewport; sensorsFor(v==VISIBLE && inViewport) }
+    override fun onWindowVisibilityChanged(v:Int){ super.onWindowVisibilityChanged(v); loop?.visible=v==VISIBLE && inViewport; resetFrame(); sensorsFor(v==VISIBLE && inViewport) }
 
     override fun onSurfaceTextureAvailable(s:SurfaceTexture,w:Int,h:Int){
         var sx=0f; var sy=0f; var hadFx=false
         lookChanged=true
-        loop=VeeLoop(context,s,w,h,frameMs=33,samples=0,onDemand=false){ scene,vw,vh,now ->
+        loop=VeeLoop(context,s,w,h,frameMs=33,samples=0,onDemand=true,displayDriven=true){ scene,vw,vh,now ->
             val p=director.pose(now)
             loop?.minimumFrameMs=if(resting && !orbit && !director.animating && !director.listening)100L else 33L
             // eyes follow the finger in the studio when no gesture is playing
@@ -98,6 +127,7 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
             if(fx || hadFx){ frame=FxFrame(p,f[0],f[1],f[2]); fxLayer.postInvalidateOnAnimation() }
             hadFx=fx
         }.also { it.visible=windowVisibility==VISIBLE && inViewport; it.start() }
+        resetFrame()
         sensorsFor(windowVisibility==VISIBLE && inViewport)
     }
     override fun onSurfaceTextureSizeChanged(s:SurfaceTexture,w:Int,h:Int){ loop?.resize(w,h) }
@@ -105,6 +135,7 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
         motion.stop()
         val renderer=loop ?: return true
         loop=null
+        resetFrame()
         // EGL still owns this surface. Release it once the render thread exits, off the UI thread.
         renderer.detach(s)
         return false
@@ -162,7 +193,7 @@ internal class VeeCamera {
  * and in onDemand mode draws only after [request].
  */
 internal class VeeLoop(private val context:Context,private val window:Any,@Volatile private var w:Int,@Volatile private var h:Int,
-                       private val frameMs:Long,private val samples:Int,private val onDemand:Boolean,
+                       private val frameMs:Long,private val samples:Int,private val onDemand:Boolean,private val displayDriven:Boolean=false,
                        private val frame:(scene:VeeScene,w:Int,h:Int,now:Long)->Unit):Thread("Vee3D"){
     @Volatile var minimumFrameMs=frameMs
     @Volatile private var running=true
@@ -189,7 +220,7 @@ internal class VeeLoop(private val context:Context,private val window:Any,@Volat
         var scene:VeeScene?=null
         try {
             if(!egl.ok) return
-            scene=VeeScene(context,when { onDemand -> 160; min(w,h)<=640 -> 320; else -> 640 })
+            scene=VeeScene(context,when { onDemand && !displayDriven -> 256; min(w,h)<=720 -> 384; else -> 640 })
             while(running){
                 var draw=false
                 synchronized(lock){
@@ -205,6 +236,7 @@ internal class VeeLoop(private val context:Context,private val window:Any,@Volat
                 frame(scene,w,h,start)
                 egl.swap()
                 // A new pose can wake an idle loop, but must not bypass the frame budget.
+                if(displayDriven)continue
                 val deadline=start+minimumFrameMs
                 synchronized(lock){
                     while(running && visible){

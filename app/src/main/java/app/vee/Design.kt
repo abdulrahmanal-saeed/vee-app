@@ -51,7 +51,7 @@ val Style.readyLine: String get() = if (!Lang.english) ready else when (this) {
 fun Modifier.mirrorInLtr(): Modifier = if (Lang.english) this.graphicsLayer { scaleX = -1f } else this
 
 @Composable
-fun QuickChip(label: String, iconRes: Int, onClick: () -> Unit) {
+fun QuickChip(label: String, iconRes: Int, compact:Boolean=false, onClick: () -> Unit) {
     val vc = LocalVeeColors.current
     Surface(
         shape = CircleShape,
@@ -60,7 +60,7 @@ fun QuickChip(label: String, iconRes: Int, onClick: () -> Unit) {
         modifier = Modifier.clip(CircleShape).clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.heightIn(min = if(compact)36.dp else 44.dp).padding(horizontal = if(compact)10.dp else 14.dp, vertical = if(compact)6.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {

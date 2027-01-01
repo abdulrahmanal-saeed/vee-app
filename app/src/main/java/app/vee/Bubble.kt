@@ -22,7 +22,7 @@ class Bubble:Service(){
     companion object { @Volatile var running:Bubble?=null; private set }
     private val wm by lazy { getSystemService(WindowManager::class.java) }
     private val d get()=resources.displayMetrics.density
-    private val size by lazy { (64*d).roundToInt() }
+    private val size by lazy { (56*d).roundToInt() }
     private lateinit var view:Orb
     private val p by lazy {
         WindowManager.LayoutParams(size,size,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
