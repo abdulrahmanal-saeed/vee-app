@@ -66,4 +66,23 @@ class UnderstandingTest {
         waitFor("change it to 19:15")
         assertEquals(Decision.Run(Task(Skill.ALARM,"19:15")),ask("yes"))
     }
+    @Test fun egyptianCardinalsAndAlarmClitics(){
+        waitFor("ضبطلي منبه الساعة تلاتة الصبح")
+        assertEquals(Decision.Run(Task(Skill.ALARM,"3:00")),ask("اه"))
+        waitFor("سجلّي منبه تمانية بالليل")
+        assertEquals(Decision.Run(Task(Skill.ALARM,"20:00")),ask("أيوه"))
+        waitFor("ظبطلي منبه حداشر ونص الصبح")
+        assertEquals(Decision.Run(Task(Skill.ALARM,"11:30")),ask("تمام"))
+        waitFor("اضبطيلي منبه أربعة وربع الصبح")
+        assertEquals(Decision.Run(Task(Skill.ALARM,"4:15")),ask("yes"))
+        waitFor("منبه اثنا عشر")
+        assertEquals(Decision.Run(Task(Skill.ALARM,"12:00")),ask("yes"))
+        assertEquals("1:00", engine.hour("واحد"))
+        assertEquals("2:00", engine.hour("اثنين"))
+        assertEquals("3:00", engine.hour("ثلاثة"))
+        assertEquals("8:00", engine.hour("ثمانية"))
+        assertEquals("11:00", engine.hour("احد عشر"))
+        assertEquals("12:00", engine.hour("اتناشر"))
+        assertEquals(Decision.Run(Task(Skill.NOTE,"اجتماع")),ask("سجلي ملاحظة اجتماع"))
+    }
 }

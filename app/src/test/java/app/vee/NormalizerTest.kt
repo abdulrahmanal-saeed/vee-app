@@ -16,6 +16,11 @@ class NormalizerTest {
         assertEquals("شغل youtube ودور على", Normalizer.normalize("shaghal yutub w dawar 3la"))
         assertEquals("افتح spotify", Normalizer.normalize("ifta7 spotfy"))
         assertEquals("افتح instagram", Normalizer.normalize("eftah instgram"))
+        assertEquals("سجل note", Normalizer.normalize("sajel note"))
+        assertEquals("قول عايز احجز علشان الصبح نص", Normalizer.normalize("2ol 3ayez ha7gez 3ashan sob7 nos"))
+        assertEquals("ابعت telegram w careem", Normalizer.normalize("eb3t telgram w carim"))
+        assertEquals("ابعت رسالة بالليل ربع", Normalizer.normalize("b3at resala bellel rob3"))
+        assertEquals("افتح whatsapp w youtube w netflix w spotify", Normalizer.normalize("efta7 watsapp w yutube w netflx w spotif"))
     }
 
     @Test fun spokenNormalizedUsesNormalizerWithoutBreakingCommands() {
@@ -39,7 +44,13 @@ class NormalizerTest {
         assertFalse(Normalizer.isMultiStep("الساعة كام؟"))
         assertFalse(Normalizer.isMultiStep("افتحي YouTube"))
         assertFalse(Normalizer.isMultiStep("ملاحظة اشتري لبن وعيش"))
+        assertFalse(Normalizer.isMultiStep("سجل ملاحظة اشتري لبن وعيش"))
+        assertFalse(Normalizer.isMultiStep("دوّن ملاحظة اجتماع ومكالمة"))
         assertFalse(Normalizer.isMultiStep("فكريني الساعة خمسة ونص"))
+        assertFalse(Normalizer.isArabizi("open chrome"))
+        assertFalse(Normalizer.isArabizi("what time is it"))
+        assertTrue(Normalizer.isArabizi("eb3at masg en ana gai"))
+        assertTrue(Normalizer.isArabizi("sajel note bellel"))
     }
 
     @Test fun twoTierRoutingPreservesFastLocalPathAndEscalatesComplexCommands() {

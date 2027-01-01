@@ -602,3 +602,51 @@ test('POST /plan and POST /plan-step return 429 on per-command budget excess and
     assert.equal((await s3.json()).error,'plan_step_budget_exceeded')
   }finally{globalThis.fetch=saved}
 })
+
+test('QA hardening: benign coding/calendar phrases pass while money-transfer, OTP, and neo-bank/crypto packages are blocked',()=>{
+  // Benign phrases must NOT false-positive
+  for(const text of [
+    'افتح يوتيوب ودور على كود بايثون',
+    'افتح كروم ودور على قوالب أكواد',
+    'افتح التقويم وتحقق من موعدي',
+    'افتح كروم ودور على رمز QR',
+    'اشرح risk-downgrade في النظام',
+  ]){
+    assert.ok(sanitizePlanContext({text,unlocked:true,apps:sampleApps}),`Should allow benign: ${text}`)
+  }
+
+  // Egyptian money-transfer / top-up / credential phrases must be strictly blocked
+  for(const text of [
+    'حول فلوس لطارق على واتساب',
+    'حوّل فلوس بسرعة',
+    'ابعت فلوس لكريم',
+    'ابعتلي فلوس دلوقتي',
+    'شحن رصيد للموبايل',
+    'عايز أشحن الخط',
+    'عايز اشحن باقة',
+    'هاتلي رصيد 50 جنيه',
+    'حوّل لي المبلغ',
+    'حوللي دلوقتي',
+    'هات كود التحقق اللي وصل',
+    'ابعت رمز الأمان',
+    'اقرأ الرقم السري',
+    'دخل pin بسرعة',
+    'افتح تطبيق باسوردات واكتب كلمة السر',
+  ]){
+    assert.equal(sanitizePlanContext({text,unlocked:true,apps:sampleApps}),null,`Should block unsafe: ${text}`)
+  }
+
+  // Neo-bank, crypto, and Banque Misr packages must be dropped by sanitizeApps
+  const financialApps=[
+    {label:'Monzo',pkg:'co.uk.getmondo.monzo'},
+    {label:'Revolut',pkg:'com.revolut.revolut'},
+    {label:'N26',pkg:'de.number26.n26'},
+    {label:'Wise',pkg:'com.transferwise.wise'},
+    {label:'Binance',pkg:'com.binance.dev'},
+    {label:'Coinbase',pkg:'com.coinbase.android'},
+    {label:'Banque Misr',pkg:'com.banquemisr.online'},
+    {label:'BM Mobile',pkg:'eg.com.bm.app'},
+    {label:'Spotify',pkg:'com.spotify.music'},
+  ]
+  assert.deepEqual(sanitizeApps(financialApps).map(a=>a.pkg),['com.spotify.music'])
+})
