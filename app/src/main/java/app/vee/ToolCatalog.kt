@@ -90,12 +90,12 @@ object ToolCatalog {
         s("device_app_permission_audit", "تدقيق صلاحيات التطبيقات", "App permission audit", ToolRisk.SENSITIVE, ToolDomain.DEVICE, "android.permission.QUERY_ALL_PACKAGES"),
         s("device_app_sensitive_audit", "التطبيقات ذات الصلاحيات الحساسة", "Sensitive permission audit", ToolRisk.SENSITIVE, ToolDomain.DEVICE, "android.permission.QUERY_ALL_PACKAGES"),
         s("device_app_activity_snapshot", "التطبيقات النشطة", "Active apps snapshot", ToolRisk.SENSITIVE, ToolDomain.DEVICE, "android.permission.PACKAGE_USAGE_STATS"),
-        planned("device_hidden_app_check", "فحص التطبيقات المخفية", "Hidden app check", ToolRisk.SENSITIVE, ToolDomain.DEVICE, "android.permission.QUERY_ALL_PACKAGES"),
+        s("device_hidden_app_check", "فحص التطبيقات المخفية", "Hidden app check", ToolRisk.SENSITIVE, ToolDomain.DEVICE, "android.permission.QUERY_ALL_PACKAGES"),
 
         // ── واي فاي ─────────────────────────────────────────────────
         s("wifi_status", "حالة الواي فاي", "Wi-Fi status", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.ACCESS_WIFI_STATE"),
         s("wifi_scan_networks", "مسح شبكات واي فاي", "Scan Wi-Fi networks", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.NEARBY_WIFI_DEVICES"),
-        planned("wifi_configured_networks", "الشبكات المحفوظة", "Saved Wi-Fi networks", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.ACCESS_WIFI_STATE"),
+        s("wifi_configured_networks", "الشبكات المحفوظة", "Saved Wi-Fi networks", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.ACCESS_WIFI_STATE"),
         s("wifi_set_enabled", "تشغيل/إيقاف واي فاي", "Toggle Wi-Fi", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.CHANGE_WIFI_STATE"),
         planned("wifi_connect", "اتصال بشبكة", "Connect to Wi-Fi", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.CHANGE_WIFI_STATE"),
         s("wifi_disconnect", "قطع اتصال واي فاي", "Disconnect Wi-Fi", ToolRisk.SENSITIVE, ToolDomain.NETWORK, "android.permission.CHANGE_WIFI_STATE"),
@@ -173,16 +173,16 @@ object ToolCatalog {
         s("calendar_list_events", "أحداث التقويم", "Calendar events", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.READ_CALENDAR"),
         s("calendar_search_events", "بحث في الأحداث", "Search events", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.READ_CALENDAR"),
         s("calendar_create_event", "إنشاء موعد", "Create event", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.WRITE_CALENDAR"),
-        planned("calendar_update_event", "تعديل موعد", "Update event", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.WRITE_CALENDAR"),
-        planned("calendar_delete_event", "حذف موعد", "Delete event", ToolRisk.DESTRUCTIVE, ToolDomain.CALENDAR, "android.permission.WRITE_CALENDAR"),
+        s("calendar_update_event", "تعديل موعد", "Update event", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.WRITE_CALENDAR"),
+        s("calendar_delete_event", "حذف موعد", "Delete event", ToolRisk.DESTRUCTIVE, ToolDomain.CALENDAR, "android.permission.WRITE_CALENDAR"),
 
         // ── البريد ──────────────────────────────────────────────────
         s("mail_account_list", "حسابات البريد", "Mail accounts", ToolRisk.SAFE, ToolDomain.MAIL),
         planned("mail_account_save", "حفظ حساب بريد", "Save mail account", ToolRisk.SENSITIVE, ToolDomain.MAIL),
-        planned("mail_list", "قائمة الرسائل", "Mail list", ToolRisk.SAFE, ToolDomain.MAIL),
-        planned("mail_read", "قراءة رسالة", "Read mail", ToolRisk.SENSITIVE, ToolDomain.MAIL),
+        s("mail_list", "قائمة الرسائل", "Mail list", ToolRisk.SAFE, ToolDomain.MAIL),
+        s("mail_read", "قراءة رسالة", "Read mail", ToolRisk.SENSITIVE, ToolDomain.MAIL),
         s("mail_send", "إرسال بريد", "Send mail", ToolRisk.SENSITIVE, ToolDomain.MAIL),
-        planned("mail_delete", "حذف رسالة", "Delete mail", ToolRisk.DESTRUCTIVE, ToolDomain.MAIL),
+        s("mail_delete", "حذف رسالة", "Delete mail", ToolRisk.DESTRUCTIVE, ToolDomain.MAIL),
 
         // ── المذكرات والمهام ────────────────────────────────────────
         s("memo_create", "إنشاء مذكرة", "Create memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
@@ -210,9 +210,9 @@ object ToolCatalog {
 
         // ── الإشعارات ───────────────────────────────────────────────
         s("sysinfo_query", "ملخص الإشعارات", "Notification summary", ToolRisk.SENSITIVE, ToolDomain.NOTIFY),
-        planned("sysinfo_thread", "سياق إشعار", "Notification thread", ToolRisk.SENSITIVE, ToolDomain.NOTIFY),
-        planned("sysinfo_mark_reviewed", "تعليم كمُراجع", "Mark reviewed", ToolRisk.SENSITIVE, ToolDomain.NOTIFY),
-        planned("sysinfo_delete", "حذف إشعار", "Delete notification", ToolRisk.DESTRUCTIVE, ToolDomain.NOTIFY),
+        s("sysinfo_thread", "سياق إشعار", "Notification thread", ToolRisk.SENSITIVE, ToolDomain.NOTIFY),
+        s("sysinfo_mark_reviewed", "تعليم كمُراجع", "Mark reviewed", ToolRisk.SENSITIVE, ToolDomain.NOTIFY),
+        s("sysinfo_delete", "حذف إشعار", "Delete notification", ToolRisk.DESTRUCTIVE, ToolDomain.NOTIFY),
 
         // ── الويب ───────────────────────────────────────────────────
         s("web_search", "بحث ويب", "Web search", ToolRisk.SAFE, ToolDomain.WEB, "android.permission.INTERNET"),

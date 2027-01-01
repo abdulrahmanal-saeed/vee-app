@@ -52,6 +52,7 @@ fun Context.localControl(command:String):Reply? {
     webTool(command)?.let { return it }
     automationTool(command)?.let { return it }
     quickTool(command)?.let { return it }
+    complexTool(command)?.let { return it }
     val op=LocalControl.parse(command) ?: return null
     fun failed(text:String)=Reply(text,Mood.Confused)
     if(!TaskClock.unlocked(this) || PlanRunner.isActive() || Handoff.current!=null)

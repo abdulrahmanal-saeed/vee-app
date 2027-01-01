@@ -27,6 +27,9 @@ object NotificationLog {
 
     @Synchronized
     fun snapshot(): List<Pair<String, String>> = recent.toList()
+
+    @Synchronized
+    fun clear() { recent.clear() }
 }
 
 object MemoStore {
