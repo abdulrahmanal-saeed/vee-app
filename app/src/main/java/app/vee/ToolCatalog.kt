@@ -83,12 +83,12 @@ object ToolCatalog {
         s("get_screen_info", "قراءة الشاشة", "Read screen", ToolRisk.SAFE, ToolDomain.SCREEN, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
 
         // ── حالة الجهاز (جديد) ──────────────────────────────────────
-        planned("device_health_check", "فحص صحة الجهاز", "Device health check", ToolRisk.SAFE, ToolDomain.DEVICE),
+        s("device_health_check", "فحص صحة الجهاز", "Device health check", ToolRisk.SAFE, ToolDomain.DEVICE),
         s("device_memory_status", "حالة الذاكرة", "Memory status", ToolRisk.SAFE, ToolDomain.DEVICE),
         s("device_network_status", "حالة الشبكة", "Network status", ToolRisk.SAFE, ToolDomain.DEVICE, "android.permission.ACCESS_NETWORK_STATE"),
         s("device_permission_status", "حالة الصلاحيات", "Permission status", ToolRisk.SAFE, ToolDomain.DEVICE),
         s("device_app_permission_audit", "تدقيق صلاحيات التطبيقات", "App permission audit", ToolRisk.SENSITIVE, ToolDomain.DEVICE, "android.permission.QUERY_ALL_PACKAGES"),
-        planned("device_app_sensitive_audit", "التطبيقات ذات الصلاحيات الحساسة", "Sensitive permission audit", ToolRisk.SENSITIVE, ToolDomain.DEVICE, "android.permission.QUERY_ALL_PACKAGES"),
+        s("device_app_sensitive_audit", "التطبيقات ذات الصلاحيات الحساسة", "Sensitive permission audit", ToolRisk.SENSITIVE, ToolDomain.DEVICE, "android.permission.QUERY_ALL_PACKAGES"),
         s("device_app_activity_snapshot", "التطبيقات النشطة", "Active apps snapshot", ToolRisk.SENSITIVE, ToolDomain.DEVICE, "android.permission.PACKAGE_USAGE_STATS"),
         planned("device_hidden_app_check", "فحص التطبيقات المخفية", "Hidden app check", ToolRisk.SENSITIVE, ToolDomain.DEVICE, "android.permission.QUERY_ALL_PACKAGES"),
 
@@ -113,8 +113,8 @@ object ToolCatalog {
         // ── الصوت ───────────────────────────────────────────────────
         s("volume_adjust_stream", "رفع/خفض الصوت", "Adjust volume", ToolRisk.SENSITIVE, ToolDomain.AUDIO),
         s("volume_status", "مستوى الصوت", "Volume level", ToolRisk.SAFE, ToolDomain.AUDIO),
-        planned("volume_set_stream", "ضبط صوت قناة", "Set stream volume", ToolRisk.SENSITIVE, ToolDomain.AUDIO),
-        planned("volume_set_stream_muted", "كتم قناة", "Mute stream", ToolRisk.SENSITIVE, ToolDomain.AUDIO),
+        s("volume_set_stream", "ضبط صوت قناة", "Set stream volume", ToolRisk.SENSITIVE, ToolDomain.AUDIO),
+        s("volume_set_stream_muted", "كتم قناة", "Mute stream", ToolRisk.SENSITIVE, ToolDomain.AUDIO),
 
         s("volume_set_ringer_mode", "وضع الرنين", "Ringer mode", ToolRisk.SENSITIVE, ToolDomain.AUDIO, "android.permission.ACCESS_NOTIFICATION_POLICY"),
         s("volume_set_all_streams_muted", "كتم كل الأصوات", "Mute all", ToolRisk.SENSITIVE, ToolDomain.AUDIO),
@@ -126,19 +126,19 @@ object ToolCatalog {
         s("flashlight_toggle", "تبديل الكشاف", "Toggle flashlight", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.CAMERA"),
         s("dnd_status", "حالة عدم الإزعاج", "DND status", ToolRisk.SAFE, ToolDomain.SYSTEM, "android.permission.ACCESS_NOTIFICATION_POLICY"),
         s("dnd_set_mode", "ضبط عدم الإزعاج", "Set DND mode", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.ACCESS_NOTIFICATION_POLICY"),
-        planned("dnd_open_policy_access_settings", "إذن عدم الإزعاج", "DND policy access", ToolRisk.SENSITIVE, ToolDomain.SYSTEM),
+        s("dnd_open_policy_access_settings", "إذن عدم الإزعاج", "DND policy access", ToolRisk.SENSITIVE, ToolDomain.SYSTEM),
 
         // ── إعدادات النظام ──────────────────────────────────────────
         s("system_settings_status", "حالة إعدادات النظام", "System settings status", ToolRisk.SAFE, ToolDomain.SYSTEM),
         s("system_settings_set_brightness", "ضبط السطوع", "Set brightness", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
-        planned("system_settings_set_font_scale", "حجم الخط", "Font scale", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
+        s("system_settings_set_font_scale", "حجم الخط", "Font scale", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
         s("system_settings_set_screen_timeout", "مهلة الشاشة", "Screen timeout", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
         s("system_settings_set_auto_rotate", "التدوير التلقائي", "Auto rotate", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
-        planned("system_settings_set_user_rotation", "تثبيت الاتجاه", "Lock rotation", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
+        s("system_settings_set_user_rotation", "تثبيت الاتجاه", "Lock rotation", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
         s("system_settings_set_touch_sounds", "أصوات اللمس", "Touch sounds", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
         s("system_settings_set_haptic_feedback", "الاهتزاز", "Haptic feedback", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.WRITE_SETTINGS"),
         s("system_settings_set_eye_comfort", "راحة العين", "Eye comfort", ToolRisk.SENSITIVE, ToolDomain.SYSTEM),
-        planned("system_panel_open", "فتح لوحة النظام", "Open system panel", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
+        s("system_panel_open", "فتح لوحة النظام", "Open system panel", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
         s("system_panel_open_notifications", "فتح الإشعارات", "Open notifications", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
         s("system_panel_open_quick_settings", "فتح الإعدادات السريعة", "Open quick settings", ToolRisk.SENSITIVE, ToolDomain.SYSTEM, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
 
@@ -152,13 +152,13 @@ object ToolCatalog {
         s("camera_open_latest_photo", "فتح آخر صورة", "Open latest photo", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.READ_MEDIA_IMAGES"),
         s("camera_open_photo", "فتح صورة", "Open photo", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.READ_MEDIA_IMAGES"),
         planned("screenshot_take", "التقاط لقطة شاشة", "Take screenshot", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
-        planned("screenshot_open_latest", "فتح آخر لقطة", "Open latest screenshot", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.READ_MEDIA_IMAGES"),
-        planned("screenshot_open", "فتح لقطة", "Open screenshot", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.READ_MEDIA_IMAGES"),
+        s("screenshot_open_latest", "فتح آخر لقطة", "Open latest screenshot", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.READ_MEDIA_IMAGES"),
+        s("screenshot_open", "فتح لقطة", "Open screenshot", ToolRisk.SENSITIVE, ToolDomain.CAMERA, "android.permission.READ_MEDIA_IMAGES"),
 
         // ── متجر التطبيقات ──────────────────────────────────────────
-        planned("play_store_check_app", "التحقق من تطبيق", "Check app on Play", ToolRisk.SAFE, ToolDomain.APPS, "android.permission.INTERNET"),
+        s("play_store_check_app", "التحقق من تطبيق", "Check app on Play", ToolRisk.SAFE, ToolDomain.APPS, "android.permission.INTERNET"),
         s("play_store_open_app_page", "فتح صفحة تطبيق", "Open app page", ToolRisk.SENSITIVE, ToolDomain.APPS),
-        planned("play_store_install", "تثبيت تطبيق", "Install app", ToolRisk.SENSITIVE, ToolDomain.APPS, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
+        s("play_store_install", "تثبيت تطبيق", "Install app", ToolRisk.SENSITIVE, ToolDomain.APPS, "android.permission.BIND_ACCESSIBILITY_SERVICE"),
 
         // ── الاتصالات ───────────────────────────────────────────────
         s("sms_list", "قراءة الرسائل", "Read SMS", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.READ_SMS"),
@@ -169,9 +169,9 @@ object ToolCatalog {
         s("contacts_create", "إضافة جهة اتصال", "Create contact", ToolRisk.SENSITIVE, ToolDomain.COMM, "android.permission.WRITE_CONTACTS"),
 
         // ── التقويم ─────────────────────────────────────────────────
-        planned("calendar_list_calendars", "قائمة التقويمات", "List calendars", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.READ_CALENDAR"),
+        s("calendar_list_calendars", "قائمة التقويمات", "List calendars", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.READ_CALENDAR"),
         s("calendar_list_events", "أحداث التقويم", "Calendar events", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.READ_CALENDAR"),
-        planned("calendar_search_events", "بحث في الأحداث", "Search events", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.READ_CALENDAR"),
+        s("calendar_search_events", "بحث في الأحداث", "Search events", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.READ_CALENDAR"),
         s("calendar_create_event", "إنشاء موعد", "Create event", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.WRITE_CALENDAR"),
         planned("calendar_update_event", "تعديل موعد", "Update event", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.WRITE_CALENDAR"),
         planned("calendar_delete_event", "حذف موعد", "Delete event", ToolRisk.DESTRUCTIVE, ToolDomain.CALENDAR, "android.permission.WRITE_CALENDAR"),
@@ -191,9 +191,9 @@ object ToolCatalog {
         s("memo_update", "تعديل مذكرة", "Update memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
         s("memo_mark_done", "إتمام مذكرة", "Complete memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
         s("memo_delete", "حذف مذكرة", "Delete memo", ToolRisk.DESTRUCTIVE, ToolDomain.NOTES),
-        planned("scheduled_task_list", "المهام المجدولة", "Scheduled tasks", ToolRisk.SAFE, ToolDomain.NOTES),
-        planned("scheduled_task_create", "إنشاء مهمة مجدولة", "Create scheduled task", ToolRisk.SENSITIVE, ToolDomain.NOTES),
-        planned("scheduled_task_delete", "حذف مهمة مجدولة", "Delete scheduled task", ToolRisk.DESTRUCTIVE, ToolDomain.NOTES),
+        s("scheduled_task_list", "المهام المجدولة", "Scheduled tasks", ToolRisk.SAFE, ToolDomain.NOTES),
+        s("scheduled_task_create", "إنشاء مهمة مجدولة", "Create scheduled task", ToolRisk.SENSITIVE, ToolDomain.NOTES),
+        s("scheduled_task_delete", "حذف مهمة مجدولة", "Delete scheduled task", ToolRisk.DESTRUCTIVE, ToolDomain.NOTES),
         s("workflow_save", "حفظ أتمتة", "Save workflow", ToolRisk.SENSITIVE, ToolDomain.NOTES),
         s("workflow_list", "قائمة الأتمتة", "List workflows", ToolRisk.SENSITIVE, ToolDomain.NOTES),
         s("workflow_delete", "حذف أتمتة", "Delete workflow", ToolRisk.DESTRUCTIVE, ToolDomain.NOTES),
@@ -220,12 +220,12 @@ object ToolCatalog {
         s("shopping_compare", "مقارنة أسعار", "Compare prices", ToolRisk.SAFE, ToolDomain.WEB, "android.permission.INTERNET"),
 
         // ── المهارات ────────────────────────────────────────────────
-        planned("list_skills", "قائمة المهارات", "List skills", ToolRisk.SAFE, ToolDomain.SKILLS),
-        planned("add_skill", "إضافة مهارة", "Add skill", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
-        planned("update_skill", "تعديل مهارة", "Update skill", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
-        planned("remove_skill", "حذف مهارة", "Remove skill", ToolRisk.DESTRUCTIVE, ToolDomain.SKILLS),
-        planned("enable_skill", "تفعيل مهارة", "Enable skill", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
-        planned("disable_skill", "تعطيل مهارة", "Disable skill", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
+        s("list_skills", "قائمة المهارات", "List skills", ToolRisk.SAFE, ToolDomain.SKILLS),
+        s("add_skill", "إضافة مهارة", "Add skill", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
+        s("update_skill", "تعديل مهارة", "Update skill", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
+        s("remove_skill", "حذف مهارة", "Remove skill", ToolRisk.DESTRUCTIVE, ToolDomain.SKILLS),
+        s("enable_skill", "تفعيل مهارة", "Enable skill", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
+        s("disable_skill", "تعطيل مهارة", "Disable skill", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
         s("shortcut_save_agent_prompt", "اختصار بطلب وكيل", "Save agent shortcut", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
         s("shortcut_save_direct_tool", "اختصار أداة مباشرة", "Save tool shortcut", ToolRisk.SENSITIVE, ToolDomain.SKILLS)
     )

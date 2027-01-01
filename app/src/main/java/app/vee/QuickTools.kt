@@ -148,6 +148,114 @@ private fun Context.mailAccounts(): Reply {
     return Reply(tr("البريد بيشتغل بمسودة عبر تطبيق البريد على الجهاز، من غير حساب منفصل.", "Mail works as a draft through the device email app, no separate account."), Mood.Speaking)
 }
 
+private fun Context.setFontScale(up: Boolean): Reply {
+    if (!Settings.System.canWrite(this)) return fail(tr("محتاجة إذن تعديل إعدادات النظام", "I need Modify system settings"))
+    return try {
+        val current = Settings.System.getFloat(contentResolver, Settings.System.FONT_SCALE, 1.0f)
+        val next = (current + if (up) 0.15f else -0.15f).coerceIn(0.85f, 1.5f)
+        if (Settings.System.putFloat(contentResolver, Settings.System.FONT_SCALE, next)) {
+            Reply(if (up) tr("كبّرت الخط", "Made the text bigger") else tr("صغّرت الخط", "Made the text smaller"), Mood.Wink)
+        } else fail(tr("مش قادرة أظبط الخط", "I can't set the font scale"))
+    } catch (_: Exception) {
+        fail(tr("مش قادرة أظبط الخط", "I can't set the font scale"))
+    }
+}
+
+private fun Context.openRecents(): Reply {
+    val svc = ChatAccess.current ?: return fail(tr("فعّل «إمكانية الوصول»", "Enable Accessibility"))
+    return if (runCatching { svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS) }.getOrDefault(false)) {
+        Reply(tr("فتحت التطبيقات الأخيرة", "Opened recent apps"), Mood.Wink)
+    } else fail(tr("مش قادرة أفتح التطبيقات الأخيرة", "I can't open recent apps"))
+}
+
+private fun Context.dndPolicy(): Reply {
+    return openSystemSetting(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS, tr("فتحت إعدادات إذن عدم الإزعاج", "Opened DND access settings"))
+}
+
+private fun Context.setRingVolume(level: Int): Reply {
+    val audio = getSystemService(AudioManager::class.java)
+    return try {
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_RING)
+        val value = (level * max / 100).coerceIn(0, max)
+        audio.setStreamVolume(AudioManager.STREAM_RING, value, 0)
+        Reply(tr("ظبطت صوت الرنين $level٪", "Set ring volume to $level%"), Mood.Wink)
+    } catch (_: Exception) {
+        fail(tr("مش قادرة أظبط الرنين", "I can't set the ring volume"))
+    }
+}
+
+private fun Context.muteRing(): Reply {
+    val audio = getSystemService(AudioManager::class.java)
+    return try {
+        audio.adjustStreamVolume(AudioManager.STREAM_RING, AudioManager.ADJUST_MUTE, 0)
+        Reply(tr("كتمت الرنين", "Muted the ringer"), Mood.Wink)
+    } catch (_: Exception) {
+        fail(tr("مش قادرة أكتم الرنين", "I can't mute the ringer"))
+    }
+}
+
+private fun Context.listCalendars(): Reply {
+    if (checkSelfPermission("android.permission.READ_CALENDAR") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        return fail(tr("محتاجة إذن التقويم", "I need Calendar permission"))
+    }
+    return try {
+        val cursor = contentResolver.query(CalendarContract.Calendars.CONTENT_URI,
+            arrayOf(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME), null, null, null)
+            ?: return fail(tr("مفيش تقويمات", "No calendars"))
+        cursor.use {
+            val names = mutableListOf<String>()
+            while (it.moveToNext() && names.size < 6) it.getString(0)?.let { n -> if (n.isNotBlank()) names.add(n.take(30)) }
+            if (names.isEmpty()) Reply(tr("مفيش تقويمات", "No calendars"), Mood.Speaking)
+            else Reply(tr("التقويمات: ", "Calendars: ") + names.joinToString(" • "), Mood.Speaking)
+        }
+    } catch (_: Exception) {
+        fail(tr("مش قادرة أقرا التقويمات", "I can't read calendars"))
+    }
+}
+
+private fun Context.deviceHealth(): Reply {
+    return try {
+        val battery = getSystemService(android.os.BatteryManager::class.java).getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val statFs = android.os.StatFs(android.os.Environment.getDataDirectory().path)
+        val freeGb = statFs.availableBytes / (1024.0 * 1024 * 1024)
+        val am = getSystemService(android.app.ActivityManager::class.java)
+        val mi = android.app.ActivityManager.MemoryInfo()
+        am.getMemoryInfo(mi)
+        val memGb = mi.availMem / (1024.0 * 1024 * 1024)
+        val parts = mutableListOf(
+            tr("البطارية $battery٪", "battery $battery%"),
+            tr("المساحة ", "storage ") + String.format(java.util.Locale.ROOT, "%.1f", freeGb) + tr(" جيجا", " GB"),
+            tr("الذاكرة ", "memory ") + String.format(java.util.Locale.ROOT, "%.1f", memGb) + tr(" جيجا", " GB")
+        )
+        Reply(parts.joinToString(" • "), Mood.Speaking)
+    } catch (_: Exception) {
+        fail(tr("مش قادرة أفحص الجهاز", "I can't check the device"))
+    }
+}
+
+private fun Context.searchEvents(query: String): Reply {
+    if (query.isBlank()) return fail(tr("قولي تدور على إيه", "Tell me what to search"))
+    if (checkSelfPermission("android.permission.READ_CALENDAR") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        return fail(tr("محتاجة إذن التقويم", "I need Calendar permission"))
+    }
+    return try {
+        val cursor = contentResolver.query(CalendarContract.Events.CONTENT_URI,
+            arrayOf(CalendarContract.Events.TITLE, CalendarContract.Events.DTSTART),
+            CalendarContract.Events.TITLE + " LIKE ?",
+            arrayOf("%" + query + "%"),
+            CalendarContract.Events.DTSTART + " DESC LIMIT 6")
+            ?: return fail(tr("مفيش نتائج", "No results"))
+        cursor.use {
+            val rows = mutableListOf<String>()
+            while (it.moveToNext() && rows.size < 6) it.getString(0)?.let { t -> if (t.isNotBlank()) rows.add(t.take(50)) }
+            if (rows.isEmpty()) Reply(tr("مفيش مواعيد باسم «$query»", "No events matching \"$query\""), Mood.Speaking)
+            else Reply(tr("النتائج: ", "Results: ") + rows.joinToString(" • "), Mood.Speaking)
+        }
+    } catch (_: Exception) {
+        fail(tr("مش قادرة أدور في التقويم", "I can't search the calendar"))
+    }
+}
+
 fun Context.quickTool(command: String): Reply? {
     if (!TaskClock.unlocked(this) || PlanRunner.isActive() || Handoff.current != null) return null
     val line = Spoken.normalized(Spoken.commandText(command))
@@ -181,11 +289,38 @@ fun Context.quickTool(command: String): Reply? {
     val memoEdit = Regex("""^(?:عدل المذكره|عدل المذكرة|عدلي المذكره|عدلي المذكرة)(?: +|)(.+?) +الي +(.+)$""").find(line)
     if (memoEdit != null) return memoUpdate(memoEdit.groupValues[1].trim(), memoEdit.groupValues[2].trim())
 
+    // فحص الجهاز
+    if (line in setOf("افحص الجهاز", "فحص الجهاز", "حالة الجهاز", "افحصي الجهاز", "صحة الجهاز") || line.contains("فحص صحة الجهاز")) return deviceHealth()
+
     // حالة الصلاحيات
     if (line in setOf("حالة الصلاحيات", "الصلاحيات كام", "ايه الصلاحيات المفعلة", "الاذونات كام") || line.contains("حالة الاذونات")) return permissionStatus()
 
     // حسابات البريد
     if (line.contains("حسابات البريد") || line.contains("حساب البريد") || line.contains("ايميلاتي")) return mailAccounts()
+
+    // حجم الخط
+    if (line.contains("كبر الخط") || line.contains("خط اكبر") || line.contains("زود الخط")) return setFontScale(true)
+    if (line.contains("صغر الخط") || line.contains("خط اصغر") || line.contains("قلل الخط")) return setFontScale(false)
+
+    // التطبيقات الأخيرة
+    if (line.contains("التطبيقات الاخيرة") || line.contains("التطبيقات الأخيرة") || line.contains("الريسينتس") || line.contains("recent")) return openRecents()
+
+    // إذن عدم الإزعاج
+    if (line.contains("اذن عدم الازعاج") || line.contains("إذن عدم الإزعاج")) return dndPolicy()
+
+    // كتم الرنين
+    if (line.contains("اكتم الرنين") || line.contains("كتم الرنين") || line.contains("اكتم صوت الرنين")) return muteRing()
+
+    // صوت الرنين
+    val ring = Regex("""(?:صوت الرنين|الرنين)(?: +|)(\d{1,3})""").find(line)
+    if (ring != null) return setRingVolume(ring.groupValues[1].toIntOrNull() ?: return null)
+
+    // التقويمات
+    if (line.contains("التقويمات") || line.contains("قايمة التقويمات") || line.contains("قائمة التقويمات")) return listCalendars()
+
+    // بحث في التقويم
+    val calSearch = Regex("""^(?:دور على|دوري على|ابحث عن)(?: +|)(.+) +في +التقويم$""").find(line)
+    if (calSearch != null) return searchEvents(calSearch.groupValues[1].trim())
 
     return null
 }
