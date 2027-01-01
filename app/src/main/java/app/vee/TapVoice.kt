@@ -84,45 +84,95 @@ class TapVoice:Activity() {
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             edit("","فعّل الميكروفون من إعدادات Vee");return
         }
+        val network=getSystemService(android.net.ConnectivityManager::class.java)
+        val online=network.getNetworkCapabilities(network.activeNetwork)
+            ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)==true
+        val useSystem=SpeechMode.allowSystem(intent.getBooleanExtra("dot",false),
+            prefs.getBoolean("dotSystemSpeech",false),online)
+        if(useSystem && SpeechRecognizer.isRecognitionAvailable(this)){
+            val recognizer=runCatching {SpeechRecognizer.createSpeechRecognizer(this)}.getOrNull()
+            if(recognizer!=null){
+                system=recognizer
+                recognize(recognizer,"ar-EG",true)
+                return
+            }
+        }
         main.postDelayed({ if(!isFinishing && !fallback) capture() },1500)
         if(Build.VERSION.SDK_INT>=33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)){
             runCatching {
                 val local=SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
                 system=local
-                val intent=Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE,"ar-EG")
-                local.checkRecognitionSupport(intent,mainExecutor,object:RecognitionSupportCallback{
-                    override fun onError(error:Int){capture()}
+                local.checkRecognitionSupport(request("ar-EG",false),mainExecutor,object:RecognitionSupportCallback{
+                    override fun onError(error:Int){if(system===local)capture()}
                     override fun onSupportResult(support:RecognitionSupport){
-                        if(fallback || !canRun())return
+                        if(system!==local || fallback || !canRun())return
                         val lang=support.installedOnDeviceLanguages.firstOrNull { it.equals("ar-EG",true) || it=="ar" }
-                        if(lang==null){capture();return}
-                        main.removeCallbacksAndMessages(null)
-                        local.setRecognitionListener(object:RecognitionListener{
-                            override fun onReadyForSpeech(params:Bundle?){ title.text="سامعاك • محلي" }
-                            override fun onBeginningOfSpeech(){}
-                            override fun onRmsChanged(rmsdB:Float){}
-                            override fun onBufferReceived(buffer:ByteArray?){}
-                            override fun onEndOfSpeech(){ title.text="بفهم طلبك…" }
-                            override fun onPartialResults(partialResults:Bundle?){}
-                            override fun onEvent(eventType:Int,params:Bundle?){}
-                            override fun onError(error:Int){ if(system===local)capture() }
-                            override fun onResults(results:Bundle?){
-                                if(system!==local)return
-                                system=null;local.destroy()
-                                execute(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty())
-                            }
-                        })
-                        main.postDelayed({ if(system===local)finish() },14000)
-                        runCatching {local.startListening(intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE,lang))}.onFailure {capture()}
+                        if(lang==null)capture() else recognize(local,lang,false)
                     }
                 })
                 return
             }
         }
         capture()
+    }
+
+    private fun request(language:String,network:Boolean)=Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE,language)
+        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,!network)
+        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true)
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,3)
+        if(Build.VERSION.SDK_INT>=33){
+            putExtra(RecognizerIntent.EXTRA_ENABLE_BIASING_DEVICE_CONTEXT,false)
+            putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,
+                arrayListOf("افتحلي","شغلي","خشّي على","واتساب","يوتيوب","كروم","الكاميرا","نتفلكس","ابعتي مسج"))
+        }
+    }
+
+    private fun recognize(recognizer:SpeechRecognizer,language:String,network:Boolean){
+        main.removeCallbacksAndMessages(null)
+        var began=false
+        var ready=false
+        val source=if(network)"النظام • مصري" else "محلي"
+        title.text="بجهّز السماع • "+source
+        fun release(){
+            main.removeCallbacksAndMessages(null)
+            system=null
+            recognizer.destroy()
+        }
+        recognizer.setRecognitionListener(object:RecognitionListener{
+            override fun onReadyForSpeech(params:Bundle?){
+                if(system!==recognizer)return
+                ready=true
+                title.text="سامعاك • "+source
+            }
+            override fun onBeginningOfSpeech(){began=true}
+            override fun onRmsChanged(rmsdB:Float){}
+            override fun onBufferReceived(buffer:ByteArray?){}
+            override fun onEndOfSpeech(){ if(system===recognizer)title.text="بفهم طلبك…" }
+            override fun onPartialResults(partialResults:Bundle?){
+                if(system!==recognizer || !canRun())return
+                val part=partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if(!part.isNullOrBlank())title.text=part.take(96)
+            }
+            override fun onEvent(eventType:Int,params:Bundle?){}
+            override fun onError(error:Int){
+                if(system!==recognizer)return
+                release()
+                if(!canRun())return
+                if(!began && !ready)capture()
+                else edit("","السماع وقف. اكتب الأمر أو المس الدوت تاني.")
+            }
+            override fun onResults(results:Bundle?){
+                if(system!==recognizer)return
+                val text=results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                release()
+                execute(text)
+            }
+        })
+        main.postDelayed({ if(system===recognizer && !ready && !began)capture() },4000)
+        main.postDelayed({ if(system===recognizer)finish() },15000)
+        runCatching {recognizer.startListening(request(language,network))}.onFailure {capture()}
     }
 
     private fun capture(){
@@ -197,10 +247,15 @@ class TapVoice:Activity() {
 
     private fun execute(raw:String,corrected:Boolean=false){
         if(!canRun()){finish();return}
-        val line=DeviceLanguage.clean(raw)
+        val line=if(corrected)DeviceLanguage.clean(raw) else DeviceLanguage.fromSpeech(raw)
+        if(line.isBlank() && raw.isNotBlank()){edit("","الصوت اتكرر، اكتب الطلب أو المس الكرة تاني");return}
         if(line.isEmpty()){edit(raw,"مسمعتش بوضوح، تقصد إيه؟");return}
-        if(Spoken.stop(line)){finish();return}
-        val decision=decideLocal(Understanding(),line,SystemClock.elapsedRealtime())
+        if(Spoken.stop(line)){DeviceIndex.session.clear();finish();return}
+        val asName=if(line.length<=40 && line.split(" ").size<=3 && DeviceLanguage.appName(line)==null &&
+            !Spoken.safeLocked(line) && !Regex("""^(ابعت|ابعتي|اتصل|سجل|ملاحظة|منبه) """).containsMatchIn(line))
+            deviceMatch(line) as? AppMatch.Exact else null
+        val decision=if(asName!=null)Decision.Run(Task(Skill.OPEN,asName.app.pkg))
+            else decideLocal(Understanding(),line,SystemClock.elapsedRealtime())
         if(decision is Decision.Say && decision.unknown){
             edit(raw,"ده اللي سمعته، تقصد إيه؟");return
         }

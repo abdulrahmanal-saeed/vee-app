@@ -1,6 +1,8 @@
 #include <jni.h>
 #include <string>
 #include <vector>
+#include <algorithm>
+#include <cmath>
 #include "whisper.h"
 
 extern "C" JNIEXPORT jlong JNICALL Java_app_vee_LocalDecoder_open(JNIEnv* env, jobject, jstring path) {
@@ -22,27 +24,31 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_app_vee_LocalDecoder_decode(JNIEnv*
     env->GetShortArrayRegion(pcm,0,len,samples.data());
     std::vector<float> audio;
     audio.reserve(len);
-    for(const auto s:samples) audio.push_back(s/32768.f);
+    // Limit gain and remove DC offset on quiet, short microphone recordings.
+    float dc=0, peak=0;
+    if(guided) {
+        for(const auto s:samples) dc+=s;
+        dc/=len;
+        for(const auto s:samples) peak=std::max(peak,std::abs(s-dc));
+    }
+    const float gain=guided && peak>0 ? std::clamp(24576.f/peak,1.f,6.f) : 1.f;
+    for(const auto s:samples) audio.push_back(std::clamp((s-dc)*gain/32768.f,-1.f,1.f));
     auto p=whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-    p.n_threads=3;
+    p.n_threads=guided?4:3;
     // 512 encoder positions cover 10.24s at 16kHz. Keep extra padding for short commands.
-    if(short_context && len<=96000 && whisper_n_audio_ctx(ctx)>=512) p.audio_ctx=512;
+    if(!guided && short_context && len<=96000 && whisper_n_audio_ctx(ctx)>=512) p.audio_ctx=512;
     p.no_context=true;
     p.no_timestamps=true;
     p.single_segment=true;
-    // Static vocabulary only for short, user-reviewed phone commands. No prior audio history.
+    // Command decoding uses the full encoder and no textual priming.
     p.n_max_text_ctx=0;
-    if(guided && len<=96000) {
-        p.n_max_text_ctx=96;
-        p.initial_prompt="بالمصري، يا في، افتحلي، افتحي، شغلي، خشّي على، واتساب، الكاميرا، كروم، يوتيوب، الإعدادات، الساعة كام؟";
-    }
     p.language="ar";
     p.translate=false;
     p.print_progress=p.print_realtime=p.print_special=p.print_timestamps=false;
     p.temperature_inc=0;
     p.greedy.best_of=1;
     p.suppress_blank=true;
-    p.max_tokens=110;
+    p.max_tokens=guided && len<=96000 ? 60 : 110;
     if(whisper_full(ctx,p,audio.data(),len)!=0) return nullptr;
     std::string text;
     for(int i=0;i<whisper_full_n_segments(ctx);++i){

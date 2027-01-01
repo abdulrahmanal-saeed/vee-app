@@ -159,7 +159,7 @@ class Bubble:Service(){
             else if(!getSystemService(KeyguardManager::class.java).isDeviceLocked){
                 wake()
                 val target=if(Handoff.current!=null) Main::class.java else TapVoice::class.java
-                startActivity(Intent(this,target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                startActivity(Intent(this,target).putExtra("dot",true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }
         view.setOnTouchListener { _,ev -> touch(ev) }

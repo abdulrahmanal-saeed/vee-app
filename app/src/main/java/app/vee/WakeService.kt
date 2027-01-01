@@ -382,12 +382,12 @@ class WakeService:Service(){
             return
         }
         val original=DeviceLanguage.clean(raw)
-        if(Main.foreground){
+        if(Main.foreground && DeviceLanguage.appName(original)==null && !Spoken.safeLocked(original)){
             end()
             Main.transcript=Main.Companion.Heard(raw)
             return
         }
-        if(prefs.getBoolean("directSend",false) && chatCommand(original))return
+        if(!Main.foreground && prefs.getBoolean("directSend",false) && chatCommand(original))return
         if(Spoken.normalized(original) in setOf("شكرا","تسلمي","ميرسي")){answer("العفو يا بيبو");return}
         if(Skills.requested(original)){
             end()

@@ -15,6 +15,14 @@ class DeviceLanguageTest {
             assertEquals(it,camera,(resolve((parse(it) as Decision.Run).task.value) as AppMatch.Exact).app)
         }
     }
+    @Test fun dotConsent(){
+        for(mask in 0..7) assertEquals(mask==7,SpeechMode.allowSystem(mask and 1 != 0,mask and 2 != 0,mask and 4 != 0))
+    }
+    @Test fun shortSpeech(){
+        assertEquals("افتحي واتساب",DeviceLanguage.fromSpeech("يا في، افتحي، واتساب."))
+        assertEquals("",DeviceLanguage.fromSpeech("افتحي، افتحي، افتحي، واتساب"))
+        assertEquals("ابعت لأحمد قوله صباح الخير!",DeviceLanguage.fromSpeech("ابعت لأحمد قوله صباح الخير!"))
+    }
     @Test fun apps(){
         listOf("الساعة","الكروم","الواتس آب","مرسم","Camera").forEach { assertTrue(it,resolve(it) is AppMatch.Exact) }
         assertTrue(resolve("Camera please delete") is AppMatch.NotFound)

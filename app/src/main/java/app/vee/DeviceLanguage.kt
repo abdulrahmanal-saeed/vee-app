@@ -11,6 +11,15 @@ object DeviceLanguage {
     private val implicitBody = Regex("""\s+(?=(?:[أا]نا|[إا]نت|سلام|صباح|مساء|هتأخر|وصلت|تمام|فينك|عامل|ازيك|إزيك|معلش|متنساش|كلمني|تعالى|تعالي)(?:\s|$))""")
     private val explicitWhatsapp = Regex("""(?i)(?:^|\s)(?:ال)?(?:واتس\s*[اآأ]?ب?|whatsapp)(?:\s|[:،]|$)""")
 
+    fun fromSpeech(raw:String):String {
+        val words=Spoken.normalized(raw).split(" ")
+        if(words.windowed(3).any { it.distinct().size==1 }) return ""
+        val text=clean(raw).trimEnd('؟','?','!','.',',','،').trim()
+        // Leave dictated text untouched. Only fix punctuation around the opening verb.
+        if(send.containsMatchIn(text))return clean(raw)
+        return text.replaceFirst(Regex("""^(افتح(?:ي)?(?:لي)?|شغل(?:ي)?(?:لي)?)[،,:]+ *"""),"$1 ")
+    }
+
     fun clean(raw:String):String {
         val line = Spoken.commandText(raw).trim()
         val polite = lead.replaceFirst(line,"").replaceFirst(

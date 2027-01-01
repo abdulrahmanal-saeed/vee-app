@@ -223,6 +223,23 @@ class Main : ComponentActivity() {
         var name by remember { mutableStateOf(prefs.getString("displayName", "Vee") ?: "Vee") }
         var jitConfirm by remember { mutableStateOf(prefs.getBoolean("jitPlanConfirm", false)) }
         var directSend by remember { mutableStateOf(prefs.getBoolean("directSend", false)) }
+        var systemSpeech by remember { mutableStateOf(prefs.getBoolean("dotSystemSpeech",false)) }
+        var speechOptions by remember { mutableStateOf(false) }
+        if(speechOptions){
+            AlertDialog(
+                onDismissRequest={speechOptions=false},
+                title={Text("سماع الدوت")},
+                text={Text("بعد لمس الدوت، محرّك النظام بالمصري ممكن يبعت صوت الأمر لـ Google أو مزوّد السماع على جهازك. من غير نت هنستخدم السماع المحلي. النداء في الخلفية منفصل، وصوت الردود من إعدادات الصوت.")},
+                confirmButton={ TextButton(onClick={
+                    prefs.edit().putBoolean("dotSystemSpeech",true).apply()
+                    systemSpeech=true; speechOptions=false
+                }){Text("تفعيل سماع النظام")} },
+                dismissButton={ TextButton(onClick={
+                    prefs.edit().putBoolean("dotSystemSpeech",false).apply()
+                    systemSpeech=false; speechOptions=false
+                }){Text("محلي فقط")} }
+            )
+        }
         var logTick by remember { mutableIntStateOf(0) }
 
         val lifecycle = this@Main.lifecycle
@@ -356,7 +373,7 @@ class Main : ComponentActivity() {
                 title={Text("ده اللي سمعته")},
                 text={
                     Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
-                        Text("صحّح الكلام قبل التنفيذ. بيتلغي بعد ٣٠ ثانية.",style=MaterialTheme.typography.bodySmall)
+                        Text("عدّل اللي سمعته أو اكتب التفاصيل الناقصة.",style=MaterialTheme.typography.bodySmall)
                         OutlinedTextField(value=corrected,onValueChange={corrected=it},label={Text("الأمر")},maxLines=5)
                     }
                 },
@@ -906,7 +923,12 @@ class Main : ComponentActivity() {
                                     )
                                 }
 
-                                if(Voice.lastSource.isNotEmpty()) Text("آخر صوت • "+Voice.lastSource,style=MaterialTheme.typography.labelSmall,color=vc.muted)
+                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+                                    TextButton(onClick={speechOptions=true}){
+                                        Text(if(systemSpeech)"سماع الدوت • النظام" else "سماع الدوت • محلي",style=MaterialTheme.typography.labelMedium)
+                                    }
+                                    if(Voice.lastSource.isNotEmpty()) Text("آخر صوت • "+Voice.lastSource,style=MaterialTheme.typography.labelSmall,color=vc.muted,modifier=Modifier.weight(1f),textAlign=TextAlign.End)
+                                }
                                 // Main expandable Command Composer Card
                                 VeeCard(
                                     shape = RoundedCornerShape(26.dp),
