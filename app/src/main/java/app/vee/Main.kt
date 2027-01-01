@@ -947,7 +947,7 @@ class Main : ComponentActivity() {
                                             .semantics { contentDescription = tr("كلّم Vee", "Talk to Vee") }
                                     ) {
                                         AndroidView(
-                                            factory = { Vee3DView(it).also { v -> vee = v } },
+                                            factory = { Vee3DView(it,settleOnIdle=true).also { v -> vee = v } },
                                             modifier = Modifier.fillMaxSize().onGloballyPositioned { coords ->
                                                 characterVisible=!coords.boundsInWindow().isEmpty
                                             },

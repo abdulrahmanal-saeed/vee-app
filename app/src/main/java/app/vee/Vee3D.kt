@@ -17,7 +17,7 @@ import kotlin.math.*
  * Same calls as the old GIF Face: recolor() and show(mood). The studio page adds express(), play() and orbit.
  * The render thread runs at 30 fps only while the view is on screen, and stops when it leaves.
  */
-class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTextureListener {
+class Vee3DView(context:Context,private val settleOnIdle:Boolean=false):FrameLayout(context),TextureView.SurfaceTextureListener {
     private val director=VeeDirector()
     @Volatile private var accent=VeeColor.ACCENT
     @Volatile internal var frame:FxFrame?=null
@@ -25,6 +25,15 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
     private val texture=TextureView(context).apply { isOpaque=false }
     // Align the next render request to vsync. Avoid a second free-running clock for the home view.
     private var scheduled=false
+    private var idleSince=0L
+    private var tiltX=0f
+    private var tiltY=0f
+    @Volatile private var settledPose=false
+    private fun wakeRenderer(){
+        idleSince=0L
+        settledPose=false
+        resetFrame()
+    }
     private var nextFrame=0L
     private val drawTick=object:Runnable {
         override fun run(){
@@ -32,7 +41,19 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
             val renderer=loop ?: return
             if(!renderer.visible || !isAttachedToWindow)return
             val time=SystemClock.uptimeMillis()
+            if(settleOnIdle && resting && !orbit && !director.animating && !lookChanged){
+                if(idleSince==0L)idleSince=time
+                val moving=abs(tiltX-motion.tx)+abs(tiltY-motion.ty)>.04f
+                if(time-idleSince>1800L && settledPose && !moving){
+                    // Keep the last open-eyed frame until a pose, tilt, or interaction changes.
+                    scheduled=true
+                    postDelayed(this,150L)
+                    return
+                }
+                if(moving)idleSince=time
+            }else idleSince=0L
             if(time+4>=nextFrame){
+                tiltX=motion.tx; tiltY=motion.ty
                 renderer.request()
                 nextFrame=max(time, nextFrame.coerceAtMost(time+4))+renderer.minimumFrameMs
             }
@@ -68,7 +89,7 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
     @Volatile private var lookY=0f
     @Volatile private var lookChanged=true
     private var inViewport=true
-    private val lookListener={ lookChanged=true; sensorsFor(windowVisibility==VISIBLE && inViewport) }
+    private val lookListener={ lookChanged=true; wakeRenderer(); sensorsFor(windowVisibility==VISIBLE && inViewport) }
     fun setInViewport(shown:Boolean){
         if(inViewport==shown)return
         inViewport=shown
@@ -94,7 +115,9 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
     fun recolor(color:Int){ if(accent!=color){ accent=color; lookChanged=true } }
     @Volatile private var resting=false
     fun show(mood:Mood){
-        resting=mood==Mood.Idle
+        val next=mood==Mood.Idle
+        if(resting!=next)wakeRenderer()
+        resting=next
         director.act(mood,SystemClock.uptimeMillis())
         if(contentDescription!=mood.title)contentDescription=mood.title
     }
@@ -123,6 +146,7 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
             if(lookChanged){ lookChanged=false; scene.look(accent,VeeLook.ear) }
             cam.w=vw; cam.h=vh
             val f=scene.draw(p,accent,VeeLook.worn,cam,now/1000f)
+            settledPose=resting && p.openL>.8f && p.openR>.8f && !p.fx.particles
             val fx=p.fx.particles
             if(fx || hadFx){ frame=FxFrame(p,f[0],f[1],f[2]); fxLayer.postInvalidateOnAnimation() }
             hadFx=fx
@@ -133,6 +157,7 @@ class Vee3DView(context:Context):FrameLayout(context),TextureView.SurfaceTexture
     override fun onSurfaceTextureSizeChanged(s:SurfaceTexture,w:Int,h:Int){ loop?.resize(w,h) }
     override fun onSurfaceTextureDestroyed(s:SurfaceTexture):Boolean {
         motion.stop()
+        settledPose=false
         val renderer=loop ?: return true
         loop=null
         resetFrame()

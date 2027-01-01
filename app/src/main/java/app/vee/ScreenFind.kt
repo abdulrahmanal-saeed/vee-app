@@ -32,6 +32,18 @@ data class ScreenFind(val app:String,val term:String,val navigate:Boolean=false,
             if(UiLookup.hasSensitiveOrBidi(term) || PlanSchema.hasBlockedContent(term) || Spoken.normalized(term).length<2)return null
             return ScreenFind(app.trim(),term,nav!=null)
         }
+        fun listFor(pkg:String,rows:List<RawUiNode>,direction:String):RawUiNode? {
+            val all=rows.filter { it.pkg==pkg && it.visible && !it.password && it.nodeId.isNotEmpty() }
+            val byId=all.associateBy { it.nodeId }
+            val eligible=all.filter { it.scrollable && !it.editable && it.enabled && !it.toggle &&
+                when(direction){ "up" -> it.backward; "down" -> it.forward; else -> false } }
+            val parents=mutableSetOf<String>()
+            for(node in eligible){
+                var id=node.parentId
+                while(id.isNotEmpty() && parents.add(id))id=byId[id]?.parentId ?: break
+            }
+            return eligible.singleOrNull { it.nodeId !in parents }
+        }
         fun find(pkg:String,term:String,nodes:List<RawUiNode>):Int {
             val key=Spoken.normalized(term)
             if(key.length<2)return 0
@@ -52,6 +64,7 @@ object ScreenVisit {
     private class Visit(val pkg:String,val term:String,val until:Long,val navigate:Boolean,val scope:String,val direction:String){
         var window:Int?=null
         var scrolled=false
+        var scrollTarget:android.view.accessibility.AccessibilityNodeInfo?=null
         var attempted=false
         var rescanned=false
         var scheduled=false
@@ -71,7 +84,8 @@ object ScreenVisit {
         handler.postDelayed({if(session===visit)cancel()},12_000)
         return runCatching {c.startActivity(intent);true}.getOrElse {cancel();false}
     }
-    fun observe(c:ChatAccess,pkg:String,type:Int){
+    fun observe(c:ChatAccess,pkg:String,event:AccessibilityEvent){
+        val type=event.eventType
         val v=session ?: return
         if(pkg!=v.pkg){
             if(v.window!=null && type==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)cancel()
@@ -79,7 +93,11 @@ object ScreenVisit {
         }
         if(!TaskClock.unlocked(c) || SystemClock.elapsedRealtime()>=v.until || v.pkg in c.book().excluded)return cancel()
         if(v.window==null)v.window=c.rootInActiveWindow?.takeIf { it.packageName?.toString()==pkg }?.windowId ?: return
-        if(v.attempted && v.direction.isNotEmpty() && type==AccessibilityEvent.TYPE_VIEW_SCROLLED && c.rootInActiveWindow?.windowId==v.window)v.scrolled=true
+        if(v.attempted && v.direction.isNotEmpty() && type==AccessibilityEvent.TYPE_VIEW_SCROLLED &&
+            event.windowId==v.window && v.scrollTarget!=null && event.source==v.scrollTarget){
+            val dy=event.scrollDeltaY
+            if((v.direction=="up" && dy<0) || (v.direction=="down" && dy>0))v.scrolled=true
+        }
         if(!v.scheduled){v.scheduled=true;handler.postDelayed(scan,650)}
     }
     private fun scheduleRescan(){session?.scheduled=true;handler.removeCallbacks(scan);handler.postDelayed(scan,800)}
@@ -96,12 +114,13 @@ object ScreenVisit {
             val tree=UiDriver.collectTree(root,v.pkg)
             val rows=tree.rawNodes.filter { it.pkg==v.pkg && it.visible && !it.password }
             if(v.direction.isNotEmpty()){
-                val list=rows.singleOrNull { it.enabled && it.scrollable && !it.editable && !it.toggle }
+                val list=ScreenFind.listFor(v.pkg,rows,v.direction)
                 val node=list?.let { tree.nodeMap[it.nodeId] }
                 if(!v.attempted && node!=null && node.refresh() && node.isVisibleToUser && node.isScrollable &&
                     node.packageName==v.pkg && node.windowId==v.window && !node.isPassword && !node.isEditable &&
                     node.isEnabled && SystemClock.elapsedRealtime()<v.until && TaskClock.unlocked(c)){
                     v.attempted=true
+                    v.scrollTarget=node
                     UiDriver.scroll(node,v.direction)
                     scheduleRescan()
                     return@Runnable
@@ -155,7 +174,7 @@ object ScreenVisit {
             val count=ScreenFind.find(v.pkg,v.term,rows)
             val page=rows.map { it.text to it.desc }.hashCode().toString()
             if(count==0 && v.pages<2 && page!=v.lastPage && now-v.lastScroll>=400){
-                val list=rows.singleOrNull { it.scrollable && it.enabled && !it.editable }
+                val list=ScreenFind.listFor(v.pkg,rows,"down")
                 if(list!=null && UiDriver.scroll(tree.nodeMap[list.nodeId],"down")){
                     v.pages++
                     v.lastPage=page

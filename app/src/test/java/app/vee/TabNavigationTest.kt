@@ -19,6 +19,17 @@ class TabNavigationTest {
         assertEquals(b,b.verifiedTab("com.wallet","Timer","HOME",7))
         assertEquals(b,b.verifiedTab("clock","private name","HOME",7))
     }
+    @Test fun oneScrollableBranchOnly(){
+        val outer=RawUiNode(pkg="app",nodeId="1",scrollable=true,forward=true)
+        val inner=outer.copy(nodeId="2",parentId="1",backward=true)
+        val second=inner.copy(nodeId="3")
+        assertEquals(inner,ScreenFind.listFor("app",listOf(outer,inner),"down"))
+        assertEquals(inner,ScreenFind.listFor("app",listOf(outer,inner),"up"))
+        assertNull(ScreenFind.listFor("app",listOf(outer,inner,second),"down"))
+        assertNull(ScreenFind.listFor("app",listOf(outer),"up"))
+        assertNull(ScreenFind.listFor("other",listOf(outer,inner),"down"))
+        assertNull(ScreenFind.listFor("app",listOf(inner.copy(password=true)),"down"))
+    }
     @Test fun oneScrollAndNoChainedAction(){
         assertEquals("up",ScreenFind.parse("افتحي الإعدادات واطلعي لفوق")?.direction)
         assertEquals("down",ScreenFind.parse("open Settings and scroll down")?.direction)

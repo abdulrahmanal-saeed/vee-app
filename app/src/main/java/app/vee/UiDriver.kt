@@ -30,7 +30,9 @@ data class RawUiNode(
     val rightEdge:Int = 0,
     val parentGroup:Int=0,
     val toggle:Boolean=false,
-    val parentId:String=""
+    val parentId:String="",
+    val forward:Boolean=false,
+    val backward:Boolean=false
 )
 
 sealed interface WhatsappVerifyResult {
@@ -267,6 +269,8 @@ object UiDriver {
                         clickable = node.isClickable,
                         editable = editable,
                         scrollable = node.isScrollable,
+                        forward = node.isScrollable && node.actionList.any { it.id==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD },
+                        backward = node.isScrollable && node.actionList.any { it.id==AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD },
                         password = false,
                         enabled = node.isEnabled,
                         visible = true,
