@@ -72,6 +72,7 @@ class TripActivity:ComponentActivity(){
     private var message by mutableStateOf("")
     private var selected by mutableStateOf<TravelEstimate?>(null)
     private lateinit var trip:TripPlan
+    private var manual by mutableStateOf("")
 
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
@@ -105,6 +106,7 @@ class TripActivity:ComponentActivity(){
             .appendQueryParameter("api","1").appendQueryParameter("origin",trip.origin)
             .appendQueryParameter("destination",trip.destination)
             .appendQueryParameter("travelmode",if(trip.walking)"walking" else "driving").build()
+        manual=""
         selected=null
         choices=emptyList()
         waiting=true
@@ -115,7 +117,6 @@ class TripActivity:ComponentActivity(){
 
     @Composable private fun Panel(){
         val vc=LocalVeeColors.current
-        var manual by remember { mutableStateOf("") }
         Column(Modifier.fillMaxSize().background(vc.backgroundBrush).safeDrawingPadding().imePadding()
             .verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
             Text("الطريق ورسالة واتساب",style=MaterialTheme.typography.headlineSmall,color=vc.text)
@@ -124,7 +125,7 @@ class TripActivity:ComponentActivity(){
             Button(onClick={showMap(true)}){Text("افتحي واقري الطريق المرة دي")}
             OutlinedButton(onClick={showMap(false)}){Text("فتح من غير قراءة")}
             if(message.isNotEmpty())Text(message,color=vc.text)
-            choices.forEach { option -> OutlinedButton(onClick={selected=option}){ Text(option.label) } }
+            choices.forEach { option -> OutlinedButton(onClick={manual="";selected=option}){ Text(option.label) } }
             OutlinedTextField(manual,{manual=it.take(60);selected=null},singleLine=true,
                 label={Text("بديل يدوي • مثال ٨ كم ٢٥ دقيقة")},modifier=Modifier.fillMaxWidth())
             val value=selected ?: TravelEstimate.parse(manual)

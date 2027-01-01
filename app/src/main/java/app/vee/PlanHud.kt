@@ -136,7 +136,7 @@ object PlanHud {
                 stop.setOnClickListener { PlanRunner.cancel("اتلغت الخطة") }
             }
             PlanState.PAUSED_ERROR, PlanState.OUTCOME_UNKNOWN -> {
-                badge.text = "متوقفة"
+                badge.text = if(status.state==PlanState.OUTCOME_UNKNOWN)"غير مؤكدة" else "متوقفة"
                 lbl.maxLines = 3
                 lbl.text = status.messageAr.ifBlank { "وقفت الخطة" }
                 val tapCancel = View.OnClickListener { PlanRunner.cancel("اتلغت الخطة") }
@@ -212,7 +212,9 @@ object PlanHud {
             )
             val total = status.totalSteps.coerceAtLeast(1)
             val stepNum = (status.stepIndex + 1).coerceIn(1, total)
-            val body = if (status.state == PlanState.AWAITING_APPROVAL) {
+            val body = if (status.state == PlanState.OUTCOME_UNKNOWN) {
+                "النتيجة مش مؤكدة • راجع الخطوة قبل تكرارها"
+            } else if (status.state == PlanState.AWAITING_APPROVAL) {
                 "بانتظار موافقتك لتنفيذ $total خطوات"
             } else {
                 "خطوة $stepNum/$total • المس إيقاف للإلغاء الفوري"

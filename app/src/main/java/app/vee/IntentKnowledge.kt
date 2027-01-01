@@ -68,6 +68,9 @@ object IntentKnowledge {
     fun launched(pkg:String,ok:Boolean){
         pending=pending?.takeIf { ok && it.pkg==pkg }?.copy(dispatched=true)
     }
+    private data class Seen(val pkg:String,val style:String,val at:Long)
+    private var seen:Seen?=null
+    fun forgetVisit(){ seen=null }
     fun observed(c:ChatAccess,pkg:String) {
         val p=pending ?: return
         if(now()>=p.until){pending=null;return}
@@ -76,6 +79,17 @@ object IntentKnowledge {
         if(!TaskClock.unlocked(c))return
         val duration=now()-p.start
         val b=c.book()
+        val previous=seen
+        seen=null
+        if(b.canLearn(pkg) && !PlanSchema.isBlockedPackage(pkg)){
+            val style=c.currentStyle().name
+            val at=now()
+            if(previous!=null && previous.style==style && at-previous.at in 1L..120_000L){
+                val day=java.time.LocalDate.now().toEpochDay()
+                c.changeBook { it.verifiedSequence(previous.pkg,pkg,style,day) }
+            }
+            seen=Seen(pkg,style,at)
+        }
         var saved=false
         if(p.key.isNotEmpty() && b.canLearn(pkg) && !PlanSchema.isBlockedPackage(pkg) &&
             b.resolve(p.key,"*")==null && MemoryBook.validAlias(p.key)){

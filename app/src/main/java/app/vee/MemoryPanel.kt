@@ -122,6 +122,7 @@ fun Main.MemoryPanel() {
                         val name = when (m.type) {
                             MemoryType.ALIAS -> "${m.key} ← ${label(m.value)}"
                             MemoryType.CHOICE -> "${Operation.valueOf(m.key).title} ← ${label(m.value)}"
+                            MemoryType.SEQUENCE -> "${label(m.firstApp)} ثم ${label(m.value)} • ${m.count} أيام"
                             MemoryType.ROUTINE -> "${label(m.value)} • ${m.count} أيام"
                             MemoryType.TONE -> "${Audience.valueOf(m.key).label} • ${state.tone(Audience.valueOf(m.key)).describe()}"
                         }
@@ -136,7 +137,7 @@ fun Main.MemoryPanel() {
                                 color = vc.muted
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (m.type != MemoryType.ROUTINE) {
+                                if (m.type !in setOf(MemoryType.ROUTINE,MemoryType.SEQUENCE)) {
                                     TextButton(enabled = state.enabled, onClick = {
                                         reset(); editing = m
                                         if (m.type == MemoryType.TONE) { audience = Audience.valueOf(m.key); section = 2 }

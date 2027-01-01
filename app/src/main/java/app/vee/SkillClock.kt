@@ -23,11 +23,26 @@ object SkillClock{
         revision++
         return true
     }
+    private fun historyKey(id:String)="routine.previous."+id
+    fun previous(c:Context,r:Routine):Routine?=runCatching {
+        Skills.decode(c.prefs.getString(historyKey(r.id),"[]")!!).singleOrNull()?.takeIf { it.id==r.id }
+    }.getOrNull()
+    fun revise(c:Context,old:Routine,next:Routine):Boolean {
+        val rows=load(c)
+        if(old !in rows || old.id!=next.id || old.pending || old.done.isNotEmpty() && old.next!=null)return false
+        if(next.pending || next.done.isNotEmpty() || next.error(Instant.now(),ZoneId.systemDefault())!=null)return false
+        val saved=c.prefs.edit()
+            .putString(historyKey(old.id),Skills.encode(listOf(old.restart().copy(enabled=false))))
+            .putString(key,Skills.encode(rows.map { if(it==old)next.copy(fired=old.fired) else it })).commit()
+        if(saved){revision++;tick(c)}
+        return saved
+    }
     fun update(c:Context,old:Routine?,item:Routine?):Boolean{
         val rows=load(c)
         if(old!=null && old !in rows || old==null && rows.any{it.id==item?.id})return false
         val result=save(c,if(old==null)rows+requireNotNull(item) else rows.mapNotNull{if(it==old)item else it})
         if(result){
+            if(item==null && old!=null)c.prefs.edit().remove(historyKey(old.id)).apply()
             if(old!=null && item?.enabled!=true)c.getSystemService(NotificationManager::class.java).cancel(old.id,813)
             tick(c)
         }

@@ -32,6 +32,7 @@ class SkillActivity : ComponentActivity() {
     private var active by mutableStateOf(false)
     private var message by mutableStateOf("")
     private var draft by mutableStateOf<Routine?>(null)
+    private var editing:Routine?=null
     private var review by mutableStateOf<Routine?>(null)
     private var until = 0L
     private var expected: ComponentName? = null
@@ -73,6 +74,7 @@ class SkillActivity : ComponentActivity() {
             Move.READ -> Intent(this, Vision::class.java)
             Move.APP -> {
                 val component = requireNotNull(ComponentName.unflattenFromString(step.component))
+                require(component.packageName !in book().excluded && !PlanSchema.isBlockedPackage(component.packageName))
                 val launch = requireNotNull(packageManager.getLaunchIntentForPackage(component.packageName))
                 require(launch.component == component)
                 launch
@@ -221,7 +223,7 @@ class SkillActivity : ComponentActivity() {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconButton(onClick = { if (edit != null) { draft = null; message = "" } else finish() }) {
+                IconButton(onClick = { if (edit != null) { draft = null; editing = null; message = "" } else finish() }) {
                     Icon(painterResource(R.drawable.ic_back), contentDescription = "رجوع", tint = vc.text)
                 }
                 Text(
@@ -271,11 +273,32 @@ class SkillActivity : ComponentActivity() {
                                 Text("مكتبة المهارات • ${Domain.entries.size - off.size} نطاق شغال")
                             }
                             if (library) {
-                                Text("المفاتيح دي للروتينات فقط. تعطيل الأتمتة بيوقف كل الروتينات.", style = MaterialTheme.typography.bodySmall, color = vc.muted)
+                                Text("تعطيل الأتمتة بيوقف الروتينات. مفاتيح الخرائط والرؤية والتواصل بتتحكم كمان في مساعد الطريق والبحث على الشاشة.", style = MaterialTheme.typography.bodySmall, color = vc.muted)
                                 Domain.entries.forEach { d -> Toggle(d.label, d !in off) { if (live()) SkillClock.toggle(c, d, it) } }
                             }
                         }
 
+                        if(Domain.AUTO !in off && Domain.WORK !in off){
+                            val memory=book()
+                            memory.sequences(currentStyle().name).take(3).forEach { item ->
+                                val apps=listOf(item.firstApp,item.value)
+                                val targets=apps.mapNotNull { pkg ->
+                                    if(PlanSchema.isBlockedPackage(pkg))null else packageManager.getLaunchIntentForPackage(pkg)?.component
+                                }
+                                if(targets.size==2 && targets.map { it.packageName }==apps){
+                                    val steps=targets.map { SkillStep(Move.APP,Domain.WORK,it.flattenToString()) }
+                                    if(rows.none { it.steps==steps }){
+                                        val labels=apps.joinToString(" ثم ") { pkg -> directory().find { it.pkg==pkg }?.label ?: pkg }
+                                        VeeCard {
+                                            Text("فتحت $labels بالترتيب في ${item.count} أيام مختلفة. أجهّزهم كمهارة؟")
+                                            Text("مش هتشتغل لوحدها. راجع الخطوات واختار التوقيت الأول.",color=vc.muted)
+                                            Button(onClick={draft=Routine(labels.take(60),steps)}){Text("مراجعة الاقتراح")}
+                                            TextButton(onClick={changeBook { it.forget(item) };message="نسيت ترتيب التطبيقين"}){Text("نسيان الاقتراح")}
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         rows.reversed().forEach { r ->
                             VeeCard {
                                 Toggle(r.name, r.enabled) { change(r, r.copy(enabled = it), if (it) "اتفعّلت" else "اتوقفت") }
@@ -299,6 +322,12 @@ class SkillActivity : ComponentActivity() {
                                     Button(onClick = { prepare(r) }, shape = CircleShape) { Text("ابدأ • ${r.next!!.title}") }
                                 } else if (r.next == null && !r.dated && r.enabled && Domain.AUTO !in off) {
                                     TextButton(onClick = { change(r, r.restart(), "جاهزة لتشغيل جديد") }) { Text("تجهيز تشغيل جديد") }
+                                }
+                                if(!r.pending && (r.done.isEmpty() || r.next==null)){
+                                    TextButton(onClick={ editing=r;draft=r.restart() }){Text("تعديل الخطوات والتوقيت")}
+                                    SkillClock.previous(c,r)?.let { prior ->
+                                        TextButton(onClick={ editing=r;draft=prior.restart() }){Text("مراجعة النسخة السابقة")}
+                                    }
                                 }
                                 TextButton(onClick = { removing = r }) { Text("حذف المهارة", color = vc.danger) }
                             }
@@ -345,7 +374,7 @@ class SkillActivity : ComponentActivity() {
             Text("الخطوات بالترتيب", style = MaterialTheme.typography.titleSmall)
             r.steps.forEachIndexed { i, s ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${i + 1} • ${s.title}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Text("${i + 1} • ${s.title}"+if(s.move==Move.APP)" • "+s.component.substringBefore("/") else "", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     TextButton(onClick = { draft = r.copy(steps = r.steps.filterIndexed { j, _ -> i != j }) }) {
                         Text("إزالة", color = vc.danger)
                     }
@@ -363,7 +392,7 @@ class SkillActivity : ComponentActivity() {
                 }
                 Field("بحث في التطبيقات", query) { query = it }
                 val installed = remember { directory() }
-                installed.filter { it.label.contains(query, true) }.take(6).forEach { app ->
+                installed.filter { it.label.contains(query, true) && !PlanSchema.isBlockedPackage(it.pkg) && it.pkg !in book().excluded }.take(6).forEach { app ->
                     TextButton(onClick = {
                         val target = packageManager.getLaunchIntentForPackage(app.pkg)?.component
                         if (target == null) message = "التطبيق مش متاح"
@@ -397,6 +426,11 @@ class SkillActivity : ComponentActivity() {
                     )
                     val error = clean.error(Instant.now(), ZoneId.systemDefault())
                     if (error != null) message = error
+                    else if(editing!=null){
+                        if(live() && SkillClock.revise(this@SkillActivity,requireNotNull(editing),clean.copy(enabled=true))){
+                            editing=null;draft=null;message="اتحفظ التعديل والنسخة السابقة متاحة للمراجعة"
+                        }else message="حالة المهارة اتغيّرت، ارجع وراجعها"
+                    }
                     else if (change(null, clean, "اتحفظت المهارة")) draft = null
                 }
             ) { Text("حفظ وتفعيل") }

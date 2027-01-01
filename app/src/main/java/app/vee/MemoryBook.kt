@@ -39,10 +39,11 @@ data class Tone(val greeting:Greeting,val formal:Boolean,val brief:Boolean,val h
         }
     }
 }
-enum class MemoryType(val title:String){ ALIAS("اسم بديل"),CHOICE("اختيار تطبيق"),ROUTINE("عادة فتح"),TONE("أسلوب كتابة") }
+enum class MemoryType(val title:String){ SEQUENCE("تطبيقين بالترتيب"), ALIAS("اسم بديل"),CHOICE("اختيار تطبيق"),ROUTINE("عادة فتح"),TONE("أسلوب كتابة") }
 enum class Origin(val title:String){ VERIFIED("تعلّم بعد فتح ناجح"), USER("تعليم مباشر"),PICK("اختيارك في المراجعة"),CHANGE("تصحيحك"),OPEN("فتح من Vee"),SAMPLE("مثال اخترته") }
 data class MemoryItem(val type:MemoryType,val key:String,val scope:String,val value:String,val origin:Origin,
                       val count:Int=1,val lastDay:Long=0){
+    val firstApp get()=if(type==MemoryType.SEQUENCE)key.substringBefore('|') else ""
     fun sameSlot(other:MemoryItem)=type==other.type && key==other.key && scope==other.scope
 }
 data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptySet(),val items:List<MemoryItem> = emptyList()){
@@ -51,11 +52,12 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
         if(!enabled || (m.type!=MemoryType.TONE && !canLearn(m.value)))return this
         val rest=items.filterNot{it.sameSlot(m)}
         val merged=listOf(m)+rest
-        return copy(items=merged.filter{it.type!=MemoryType.ROUTINE}+merged.filter{it.type==MemoryType.ROUTINE}.take(80))
+        val habits=setOf(MemoryType.ROUTINE,MemoryType.SEQUENCE)
+        return copy(items=merged.filter{it.type !in habits}+merged.filter{it.type in habits}.take(80))
     }
     fun forget(m:MemoryItem)=copy(items=items.filterNot{it.sameSlot(m)})
     fun wipe()=copy(items=emptyList())
-    fun exclude(pkg:String,block:Boolean)=if(block)copy(excluded=excluded+pkg,items=items.filterNot{it.value==pkg})
+    fun exclude(pkg:String,block:Boolean)=if(block)copy(excluded=excluded+pkg,items=items.filterNot{it.value==pkg || it.firstApp==pkg})
         else copy(excluded=excluded-pkg)
     fun alias(label:String,pkg:String,origin:Origin=Origin.USER,scope:String="*"):MemoryBook {
         if(!validAlias(label))return this
@@ -88,6 +90,17 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
         return put(MemoryItem(MemoryType.ROUTINE,pkg,scope,pkg,Origin.OPEN,(old?.count?:0)+1,day))
     }
     fun suggestions(scope:String)=items.filter {it.type==MemoryType.ROUTINE && it.scope==scope && it.count>=3 && it.value !in excluded}
+    fun verifiedSequence(first:String,second:String,scope:String,day:Long):MemoryBook {
+        if(first==second || listOf(first,second).any { !canLearn(it) || PlanSchema.isBlockedPackage(it) })return this
+        val row=MemoryItem(MemoryType.SEQUENCE,"$first|$second",scope,second,Origin.VERIFIED,lastDay=day)
+        val old=items.find(row::sameSlot)
+        if(old!=null && old.lastDay>=day)return this
+        return put(row.copy(count=(old?.count ?: 0)+1))
+    }
+    fun sequences(scope:String)=items.filter {
+        it.type==MemoryType.SEQUENCE && it.origin==Origin.VERIFIED && it.scope==scope &&
+            it.count>=3 && canLearn(it.firstApp) && canLearn(it.value)
+    }
     fun tone(a:Audience)=items.find{it.type==MemoryType.TONE && it.key==a.name}?.let{Tone.decode(it.value)} ?: Tone.default(a)
     fun learnTone(a:Audience,t:Tone,source:Origin)=put(MemoryItem(MemoryType.TONE,a.name,"*",t.encode(),source))
     fun encode():String {
@@ -116,7 +129,7 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
                     val r=list.getJSONArray(i)
                     MemoryItem(MemoryType.valueOf(r.getString(0)),r.getString(1),r.getString(2),r.getString(3),
                         Origin.valueOf(r.getString(4)),r.getInt(5),r.getLong(6))
-                }.filterNot{it.value in excluded}
+                }.filterNot{it.value in excluded || it.firstApp in excluded}
                 MemoryBook(json.getBoolean("enabled"),excluded,rows)
             }.getOrElse{MemoryBook(enabled=false)}
         }

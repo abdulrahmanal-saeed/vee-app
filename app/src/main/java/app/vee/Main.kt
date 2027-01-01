@@ -991,7 +991,7 @@ class Main : ComponentActivity() {
                                         }
                                         TextButton(
                                             onClick = {
-                                                input = "افتحي واتساب وابعتي لأحمد أنا وصلت وبعدين افتحي نتفلكس ودوري على Dark"
+                                                input = "شوفي من محطة مصر لمكتبة إسكندرية بالعربية كام كيلو وهناخد وقت قد إيه، وجهّزي رسالة لأحمد بالتفاصيل"
                                                 request.requestFocus()
                                             },
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
@@ -1025,6 +1025,15 @@ class Main : ComponentActivity() {
                                 ) {
                                     QuickChip("رسالة واتساب", R.drawable.ic_chat) {
                                         input = "افتحي واتساب وابعتي "; request.requestFocus()
+                                    }
+                                    QuickChip("توقيت القاهرة", R.drawable.ic_alarm) {
+                                        input = "الساعة كام في القاهرة؟"; request.requestFocus()
+                                    }
+                                    QuickChip("بحث على الشاشة", R.drawable.ic_apps) {
+                                        input = "افتحي الإعدادات ودوري على البطارية"; request.requestFocus()
+                                    }
+                                    QuickChip("خطة فتح", R.drawable.ic_star) {
+                                        input = "خططي لفتح "; request.requestFocus()
                                     }
                                     QuickChip("فتح تطبيق ومهمة", R.drawable.ic_apps) {
                                         input = "افتحي "; request.requestFocus()

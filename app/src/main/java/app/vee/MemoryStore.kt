@@ -6,7 +6,10 @@ import java.time.LocalDate
 private const val memoryKey="veeMemory1"
 fun Context.book()=MemoryBook.decode(prefs.getString(memoryKey,null))
 fun Context.changeBook(transform:(MemoryBook)->MemoryBook):MemoryBook {
-    val next=transform(book())
+    val before=book()
+    val next=transform(before)
+    if(!next.enabled || next.items.isEmpty() || before.excluded!=next.excluded || next.items.size<before.items.size)
+        IntentKnowledge.forgetVisit()
     prefs.edit().putString(memoryKey,next.encode()).apply()
     return next
 }
