@@ -16,11 +16,47 @@ object SearchPlan {
         return ScreenFind(app,term,alternative=other)
     }
 
+    private val pickApp=Regex("""^(?:دوري على|ابحثي عن|find) (.{2,60}) (?:في تطبيق من عندي|in an app)$""",RegexOption.IGNORE_CASE)
     private val shortGoal=Regex("""^(?:فين|دوري على|ابحثي عن|find) (.{2,40})$""",RegexOption.IGNORE_CASE)
     fun shortLabel(input:String):String? {
         val text=Spoken.commandText(input).trimEnd('؟','?','.')
+        pickApp.matchEntire(text)?.let {
+            val value=it.groupValues[1].trim()
+            if(Spoken.normalized(value).length<2 || extra.containsMatchIn(value) ||
+                UiLookup.hasSensitiveOrBidi(value) || PlanSchema.hasBlockedContent(value))return null
+            return TabNavigation.key(value) ?: value
+        }
         val term=shortGoal.matchEntire(text)?.groupValues?.get(1) ?: return null
         return TabNavigation.key(term)
+    }
+
+    /** A role affects ordering only. Any permitted launcher app remains selectable. */
+    private fun roles(label:String)=when(label){
+        "Timer","Stopwatch","World clock","Alarm" -> listOf("منبهات ومؤقت")
+        "Downloads","Documents","Files","Folders" -> listOf("ادارة الملفات","تصفح الانترنت")
+        "Music","Audio","Playlists","Artists","Podcasts" -> listOf("تشغيل موسيقى","صوت")
+        "Photos","Albums" -> listOf("عرض الصور","صور")
+        "Videos","Shorts","Subscriptions" -> listOf("مشاهدة فيديو","فيديو")
+        "Settings" -> listOf("ضبط الموبايل")
+        "History" -> listOf("تصفح الانترنت")
+        "News" -> listOf("اخبار")
+        "Games" -> listOf("العاب")
+        "Calendar","Today","Week","Month","Tasks" -> listOf("انتاجية")
+        else -> emptyList()
+    }
+
+    fun options(label:String,apps:List<Installed>,book:MemoryBook):List<Installed> {
+        val priorities=roles(label)
+        return apps.filter { it.pkg!="app.vee" && it.pkg !in book.excluded &&
+            !PlanSchema.isBlockedPackage(it.pkg) && it.label.isNotBlank() && !UiLookup.hasSensitiveOrBidi(it.label)
+        }.distinctBy { it.pkg }.sortedWith(compareBy<Installed> {
+            priorities.indexOf(AppKnowledge.description(it)).takeIf { n -> n>=0 } ?: Int.MAX_VALUE
+        }.thenBy { it.label.lowercase() })
+    }
+
+    fun preferred(label:String,options:List<Installed>):Installed? {
+        val first=roles(label).firstOrNull() ?: return null
+        return options.singleOrNull { AppKnowledge.description(it)==first }
     }
 
     sealed interface Next {

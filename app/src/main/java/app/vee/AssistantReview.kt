@@ -35,6 +35,8 @@ fun Activity.assistantReview(command:String):Boolean {
         val idea=book().searchIdeas(currentStyle().name,java.time.LocalDate.now().toEpochDay())
             .singleOrNull { it.key.substringAfter('|')==label }
         if(idea!=null && reviewSearchIdea(idea))return true
+        startActivity(Intent(this,AssistantReview::class.java).putExtra("command",command))
+        return true
     }
     if(!command.startsWith("خططي ") && ScreenFind.parse(command)==null)return false
     if(TaskClock.unlocked(this))startActivity(Intent(this,AssistantReview::class.java).putExtra("command",command))
@@ -141,7 +143,17 @@ class AssistantReview:ComponentActivity(){
         var plan by remember { mutableStateOf<StructuredPlan?>(null) }
         var proposal by remember { mutableStateOf<ScreenFind?>(null) }
         var proposedPkg by remember { mutableStateOf<String?>(null) }
-        val find=proposal ?: remember { ScreenFind.parse(command) }
+        val short=remember { SearchPlan.shortLabel(command) }
+        val options=remember(short) { if(short==null) emptyList() else SearchPlan.options(short,directory(),book()) }
+        var chosen by remember {
+            val known=if(short==null || Domain.AUTO in SkillClock.off(this@AssistantReview))false
+                else book().searchHistory(currentStyle().name,java.time.LocalDate.now().toEpochDay())
+                    .any { it.key.substringAfter('|')==short }
+            mutableStateOf(if(known)null else short?.let { SearchPlan.preferred(it,options) })
+        }
+        var filter by remember { mutableStateOf("") }
+        val find=if(short!=null)chosen?.let { ScreenFind(it.label,short) }
+            else proposal ?: remember { ScreenFind.parse(command) }
         val until=remember(plan){ SystemClock.elapsedRealtime()+30000 }
         LaunchedEffect(until){ delay((until-SystemClock.elapsedRealtime()).coerceAtLeast(0));finish() }
         fun ready()=active && !isFinishing && TaskClock.unlocked(this) && !PlanRunner.isActive() &&
@@ -154,8 +166,30 @@ class AssistantReview:ComponentActivity(){
                 if(!find.navigate && find.direction.isEmpty())Text(tr("بحث عن ","Find ")+find.term,color=vc.text)
                 if(!find.navigate && find.direction.isNotEmpty())Text(if(find.direction=="up")tr("لفوق","Up") else tr("لتحت","Down"),color=vc.text)
             }
-            if(find!=null){
-                val target=remember { (deviceMatch(find.app) as? AppMatch.Exact)?.app }
+            if(outcome.isNotBlank()){
+                Text(outcome,color=vc.text)
+                Button(onClick={finish()}){Text(tr("تمام","Done"))}
+                return@Column
+            }
+            if(short!=null && chosen==null){
+                Text(tr("أدور في أنهي تطبيق؟","Which app should I check?"),color=vc.text)
+                OutlinedTextField(value=filter,onValueChange={ filter=it.take(50) },singleLine=true,
+                    label={ Text(tr("اسم التطبيق","App name")) },modifier=Modifier.fillMaxWidth())
+                val matches=options.filter { Spoken.normalized(it.label).contains(Spoken.normalized(filter)) ||
+                    it.pkg.contains(filter,true) }
+                if(matches.isEmpty())Text(tr("مفيش تطبيق مطابق متاح","No available app matches"),color=vc.muted)
+                matches.take(8).forEach { app ->
+                    TextButton(onClick={ chosen=app }){
+                        Text(app.label+" • "+app.pkg)
+                    }
+                }
+                if(matches.size>8)Text(tr("اكتب جزء من الاسم عشان تقلل الاختيارات","Type part of the name to narrow the list"),color=vc.muted)
+            }else if(find!=null){
+                val target=remember(find,chosen) { chosen ?: (deviceMatch(find.app) as? AppMatch.Exact)?.app }
+                if(short!=null){
+                    Text(tr("بحث عن ","Find ")+short+" • "+chosen?.pkg.orEmpty(),color=vc.muted)
+                    TextButton(onClick={chosen=null}){Text(tr("اختار تطبيق تاني","Choose another app"))}
+                }
                 if(suggestedPkg!=null)Text(tr("اقترحت التطبيق ده عشان البحث نجح فيه في ٣ أيام مختلفة على الأقل.","Suggested after successful searches on at least three different days."),color=vc.muted)
                 val other=remember { find.alternative.takeIf { it.isNotBlank() }?.let { (deviceMatch(it) as? AppMatch.Exact)?.app } }
                 if(target==null || (proposedPkg!=null && target.pkg!=proposedPkg) || (find.alternative.isNotEmpty() && (other==null || other.pkg==target.pkg))) Text(tr("راجع اسم التطبيق والاستثناءات", "Check the app name and exclusions"),color=vc.text)
@@ -171,12 +205,13 @@ class AssistantReview:ComponentActivity(){
                         tr("بعد التأكد هدور على «"+find.followUp+"» محليًا بتمريرتين بالكتير من غير الضغط على النتائج.",
                             "After verification, I’ll look for “"+find.followUp+"” locally with up to two scrolls and no result taps."),color=vc.muted)
                     Button(onClick={
-                        if(ready() && ideaValid(target.pkg,find.term) && (deviceMatch(find.app) as? AppMatch.Exact)?.app?.pkg==target.pkg &&
+                        val matches=if(short==null)(deviceMatch(find.app) as? AppMatch.Exact)?.app?.pkg==target.pkg
+                            else directory().any { it.pkg==target.pkg && it.label==target.label }
+                        if(ready() && matches && ideaValid(target.pkg,find.term) &&
                             (other==null || (deviceMatch(find.alternative) as? AppMatch.Exact)?.app?.pkg==other.pkg) &&
                             ScreenVisit.begin(this@AssistantReview,target.pkg,find.term,find.navigate,find.direction,find.followUp,other?.pkg))searching=true
                         else message=tr("اتأكد من تفعيل تسهيل الاستخدام والرؤية وإن مفيش طلب تاني شغّال", "Check that accessibility and vision are on and no other request is running")
                     }){Text(if(find.navigate && find.direction.isNotEmpty())tr("اختاري ومرّري مرة","Select and scroll once") else if(find.direction.isNotEmpty())tr("مرّري مرة واحدة","Scroll once") else if(find.navigate)tr("اختاري التبويب مرة واحدة", "Pick the tab once") else tr("السماح بالبحث مرة واحدة", "Allow the search once"))}
-                    if(outcome.isNotBlank())Text(outcome,color=vc.text)
                 }
             }else{
                 val text=command.removePrefix("خططي ").trim()

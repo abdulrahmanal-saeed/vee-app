@@ -132,12 +132,14 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
         return put(slot.copy(count=(old?.count ?: 0)+1))
     }
 
-    fun searchIdeas(scope:String,today:Long)=items.filter {
+    fun searchHistory(scope:String,today:Long)=items.filter {
         val label=it.key.substringAfter('|')
         it.type==MemoryType.SEARCH && it.scope==scope && it.origin==Origin.VERIFIED && it.count>=3 &&
             it.lastDay in (today-14)..today && canLearn(it.value) && !PlanSchema.isBlockedPackage(it.value) &&
             it.key=="${it.value}|$label" && TabNavigation.key(label)==label
-    }.groupBy { it.key.substringAfter('|') }.values.mapNotNull { it.singleOrNull() }
+    }
+    fun searchIdeas(scope:String,today:Long)=searchHistory(scope,today)
+        .groupBy { it.key.substringAfter('|') }.values.mapNotNull { it.singleOrNull() }
 
     fun verifiedTab(pkg:String,term:String,scope:String,day:Long,direction:String=""):MemoryBook {
         if(direction !in setOf("","up","down"))return this
