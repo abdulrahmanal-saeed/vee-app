@@ -34,6 +34,9 @@ object TripDraft {
         return target.isNotEmpty() && (actual.trim().equals(target,true) ||
             actual.trim().replace(tail,"").equals(target,true))
     }
+    fun placeholder(value:String,start:Int,end:Int,mic:Boolean,send:Boolean):Boolean =
+        value in setOf("Message","رسالة","اكتب رسالة") && start in -1..0 && end==start && mic && !send
+
     private fun allowed(c:ChatAccess)=TaskClock.unlocked(c) && !c.busy() && !PlanRunner.isActive() &&
         Handoff.current==null && pkg !in c.book().excluded &&
         SkillClock.off(c).none { it==Domain.CHAT || it==Domain.VISION }
@@ -115,9 +118,9 @@ object TripDraft {
                 val value=n.text?.toString().orEmpty()
                 if(n.isShowingHintText)return ""
                 // Some editors expose a hint as text without setting isShowingHintText.
-                if(value.isNotEmpty() && n.hintText?.toString()==value &&
-                    n.textSelectionStart==0 && n.textSelectionEnd==0 &&
-                    fields("voice_note_btn").size==1 && fields("send").isEmpty())return ""
+                if(n.isFocused && n.className?.toString()=="android.widget.EditText" &&
+                    placeholder(value,n.textSelectionStart,n.textSelectionEnd,
+                        fields("voice_note_btn").size==1,fields("send").isNotEmpty()))return ""
                 return value
             }
             val ready=box!=null && box.isEnabled && box.isEditable &&
@@ -132,7 +135,16 @@ object TripDraft {
             else {
                 val args=Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,r.body) }
                 status="راجع واتساب قبل أي محاولة تانية"
-                val ok=box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args)
+                // A real nonempty editor can select its first character. A hint cannot.
+                val selection=Bundle().apply {
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT,0)
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT,1)
+                }
+                val ambiguous=!box.isShowingHintText && !box.text.isNullOrEmpty()
+                val content=ambiguous && box.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION,selection)
+                val ok=!content && box.refresh() && text(box).isEmpty() && headers.single().refresh() &&
+                    headers.single().text?.toString()==name && allowed(c) && root.windowId==window &&
+                    box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args)
                 if(ok && box.refresh() && text(box)==r.body)"المسودة جاهزة من غير إرسال" else "راجع المسودة في واتساب"
             }
             status=result

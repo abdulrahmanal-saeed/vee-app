@@ -13,6 +13,14 @@ class MapRouteTest {
     private val time=RawUiNode(text="9 min",leftEdge=10,rightEdge=50,pairId=4,pkg="maps")
     private val km=RawUiNode(text="(2.6\u00a0km)",leftEdge=50,rightEdge=110,pairId=4,pkg="maps")
     private fun read(nodes:List<RawUiNode>,plan:TripPlan=trip)=MapRoute.verified(plan,nodes,"maps")
+    @Test fun customHintNeedsEmptyControls(){
+        assertTrue(TripDraft.placeholder("Message",0,0,true,false))
+        assertFalse(TripDraft.placeholder("Message",0,0,true,true))
+        assertFalse(TripDraft.placeholder("Message",0,0,false,false))
+        assertFalse(TripDraft.placeholder("Message",0,7,true,false))
+        assertFalse(TripDraft.placeholder("existing",0,0,true,false))
+        assertFalse(TripDraft.placeholder(" ",0,0,true,false))
+    }
     @Test fun exactEmptyDraftOnly(){
         assertTrue(TripDraft.matches("Test","Test ☀"))
         assertFalse(TripDraft.matches("Test","Test Work"))
