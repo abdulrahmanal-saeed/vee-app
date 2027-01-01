@@ -13,7 +13,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_app_vee_LocalDecoder_open(JNIEnv* env, j
     return reinterpret_cast<jlong>(ctx);
 }
 
-extern "C" JNIEXPORT jbyteArray JNICALL Java_app_vee_LocalDecoder_decode(JNIEnv* env,jobject,jlong handle,jshortArray pcm,jboolean short_context) {
+extern "C" JNIEXPORT jbyteArray JNICALL Java_app_vee_LocalDecoder_decode(JNIEnv* env,jobject,jlong handle,jshortArray pcm,jboolean short_context,jboolean guided) {
     auto* ctx=reinterpret_cast<whisper_context*>(handle);
     if(!ctx || !pcm) return nullptr;
     const auto len=env->GetArrayLength(pcm);
@@ -30,7 +30,12 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_app_vee_LocalDecoder_decode(JNIEnv*
     p.no_context=true;
     p.no_timestamps=true;
     p.single_segment=true;
+    // Static vocabulary only for short, user-reviewed phone commands. No prior audio history.
     p.n_max_text_ctx=0;
+    if(guided && len<=96000) {
+        p.n_max_text_ctx=96;
+        p.initial_prompt="بالمصري، يا في، افتحلي، افتحي، شغلي، خشّي على، واتساب، الكاميرا، كروم، يوتيوب، الإعدادات، الساعة كام؟";
+    }
     p.language="ar";
     p.translate=false;
     p.print_progress=p.print_realtime=p.print_special=p.print_timestamps=false;

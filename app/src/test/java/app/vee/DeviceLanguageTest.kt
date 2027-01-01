@@ -11,7 +11,7 @@ class DeviceLanguageTest {
     private fun resolve(name:String)=AppResolver.resolve(name,apps,MemoryBook())
     private fun parse(s:String,last:String?=null)=DeviceLanguage.parse(s,last,::resolve)
     @Test fun egyptianOpen(){
-        listOf("يا في خشّي على الكاميرا","شغلي الكاميرا يا ڤي","افتح لي تطبيق الكاميرا","ممكن تفتحي الكاميرا".replace("تفتحي","افتحي"),"وديني على الكاميرا","افتحلي الكاميرا ي vee").forEach {
+        listOf("يا في خشّي على الكاميرا","شغلي الكاميرا يا ڤي","افتح لي تطبيق الكاميرا","ممكن تفتحي الكاميرا","وديني على الكاميرا","افتحلي الكاميرا ي vee").forEach {
             assertEquals(it,camera,(resolve((parse(it) as Decision.Run).task.value) as AppMatch.Exact).app)
         }
     }
@@ -30,6 +30,13 @@ class DeviceLanguageTest {
         assertEquals("أحمد",(parse("ابعت لأحمد",chat.pkg) as Decision.Prepare).spec.target)
         assertNull(parse("ابعت لزيكو على واتساب قوله أنا وصلت",work.pkg))
         assertNull(parse("ملاحظة افتح الكاميرا"))
+    }
+    @Test fun mixedLanguageWithoutJoinWord(){
+        val result=parse("افتحي الواتساب ابعتي مسج ل Test Name قولي ليها صباح الخير") as Decision.Prepare
+        assertEquals(ActionSpec(Operation.CHAT,"Test Name","صباح الخير",chat.pkg),result.spec)
+        val short=parse("افتح واتساب ابعت مسج لأحمد قولي له بكرة") as Decision.Prepare
+        assertEquals("بكرة",short.spec.body)
+        assertEquals("أحمد",short.spec.target)
     }
     @Test fun session(){
         val session=AppSession()

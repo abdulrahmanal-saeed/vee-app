@@ -67,7 +67,7 @@ class Main : ComponentActivity() {
     companion object {
         class Heard(val text:String,val until:Long=android.os.SystemClock.elapsedRealtime()+30000)
         var transcript by mutableStateOf<Heard?>(null)
-        var foreground = false
+        @Volatile var foreground = false
             private set
     }
 
@@ -114,9 +114,10 @@ class Main : ComponentActivity() {
 
     override fun onStop() {
         understanding.clear()
+        Handoff.current?.takeIf { it.spec.op==Operation.CHAT }?.let { Handoff.cancel(this,it) }
         voice.stop()
-        transcript=null
         foreground = false
+        transcript=null
         Bubble.running?.keyboardHeight(0)
         super.onStop()
     }
@@ -149,7 +150,7 @@ class Main : ComponentActivity() {
         if (pending || prefs.getBoolean("float", false)) toggle(Settings.canDrawOverlays(this))
         else floating = false
         pending = false
-        if (floating && prefs.getBoolean("wake", false)) setWake(true)
+        if (floating && prefs.getBoolean("wakeOptIn", false)) setWake(true)
         if (assistRequested) {
             // External ASSIST intents only reveal the input UI. Audio needs an in-app action.
             assistRequested = false
@@ -371,7 +372,8 @@ class Main : ComponentActivity() {
         }
 
         fun startManual() {
-            startForegroundService(Intent(this, WakeService::class.java).setAction("manual"))
+            if(prefs.getBoolean("wakeOptIn",false)) startForegroundService(Intent(this, WakeService::class.java).setAction("manual"))
+            else startActivity(Intent(this,TapVoice::class.java))
         }
 
         val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -448,7 +450,7 @@ class Main : ComponentActivity() {
         }
         val latestAudit = remember(logTick, page) { activityLog().firstOrNull()?.let { parseAuditEntry(it) } }
         val installedLabels = installedApps(this@Main).associate { it.pkg to it.label }
-        val cloudOn = Cloud.enabled(this@Main)
+        val cloudOn = Cloud.publicVoice(this@Main)
         val planRunning = PlanRunner.isActive()
 
         Column(Modifier.fillMaxSize()) {
@@ -476,7 +478,7 @@ class Main : ComponentActivity() {
                     )
                     if (page == "home") {
                         StatusPill(
-                            text = "محلي",
+                            text = if(cloudOn) "محلي + صوت" else "محلي",
                             container = if (cloudOn) vc.accentSoft else vc.card,
                             contentColor = if (cloudOn) vc.accent else vc.muted,
                             borderColor = vc.cardBorder,

@@ -385,6 +385,7 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
 
     LaunchedEffect(ticket) {
         while (isActive) {
+            if(ticket.expires==Long.MAX_VALUE){delay(250); continue}
             remaining = ((ticket.expires - SystemClock.elapsedRealtime() + 999) / 1000).toInt().coerceAtLeast(0)
             if (remaining == 0) {
                 Handoff.cancel(c, ticket, "انتهت المهلة")
@@ -428,7 +429,7 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f)
                 )
-                StatusPill(
+                if(op==Operation.APP && initial.choices.size>1) StatusPill(
                     text = "$remaining ث",
                     container = if (urgent) vc.dangerSoft else vc.warningSoft,
                     contentColor = if (urgent) vc.danger else vc.warning
@@ -456,7 +457,7 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
                             scope.launch {
                                 val r = withContext(Dispatchers.IO) { Cloud.ask(c, cloud) }
                                 busy = false
-                                if (Handoff.current !== ticket || SystemClock.elapsedRealtime() >= ticket.expires || !Cloud.enabled(c)) return@launch
+                                if (Handoff.current !== ticket || SystemClock.elapsedRealtime() >= minOf(ticket.expires,cloud.until) || !Cloud.enabled(c)) return@launch
                                 if (r.generated) { autoApology = false; update(draft.copy(body = r.text, authored = true)) } else status = r.text
                             }
                         },
@@ -596,7 +597,7 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
                             TextButton(
                                 enabled = prompt.isNotBlank(),
                                 onClick = {
-                                    offer = CloudPlan.create(tone.writingRequest(audience, prompt), false, SystemClock.elapsedRealtime())?.copy(until = ticket.expires)
+                                    offer = CloudPlan.create(tone.writingRequest(audience, prompt), false, SystemClock.elapsedRealtime())?.copy(until = minOf(ticket.expires,SystemClock.elapsedRealtime()+30000))
                                     if (offer == null) status = "راجع التعليمات واحذف أي أسرار"
                                 }
                             ) { Text("مراجعة طلب الصياغة") }
@@ -702,7 +703,7 @@ fun ActionReview(c: Main, ticket: Ticket, finish: (String) -> Unit) {
             Button(
                 enabled = valid && !busy && offer == null,
                 onClick = {
-                    if (!review) confirmed = draft else finish(Handoff.dispatch(c, ticket, draft, zone))
+                    if (!review) { ticket.review(SystemClock.elapsedRealtime()); confirmed = draft } else finish(Handoff.dispatch(c, ticket, draft, zone))
                 },
                 shape = CircleShape
             ) { Text(if (review) "فتح التطبيق" else "مراجعة") }

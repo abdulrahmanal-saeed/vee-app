@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 
 fun Main.setWake(on: Boolean) {
-    prefs.edit().putBoolean("wake", on).apply()
+    prefs.edit().putBoolean("wakeOptIn", on).apply()
     val intent = Intent(this, WakeService::class.java)
     if (on) startForegroundService(intent) else stopService(intent)
 }
@@ -29,14 +29,14 @@ fun Main.setWake(on: Boolean) {
 @Composable
 fun Main.MotionSettings() {
     val vc = LocalVeeColors.current
-    var on by remember { mutableStateOf(prefs.getBoolean("wake", false)) }
+    var on by remember { mutableStateOf(prefs.getBoolean("wakeOptIn", false)) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         on = ok
         if (ok) setWake(true)
     }
     DisposableEffect(Unit) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { shared, key ->
-            if (key == "wake") on = shared.getBoolean("wake", false)
+            if (key == "wakeOptIn") on = shared.getBoolean("wakeOptIn", false)
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -58,7 +58,7 @@ fun Main.MotionSettings() {
             })
         }
         Text(
-            "النداء بيشغّل الميكروفون محليًا من غير حفظ ملفات صوت. ممكن يزوّد استهلاك البطارية.",
+            "اللمسة على الكرة بتشغّل الميكروفون لأمر واحد. لو فعّلت النداء، الميكروفون هيفضل شغّال محليًا عشان يسمع «يا Vee».",
             style = MaterialTheme.typography.bodySmall,
             color = vc.muted
         )

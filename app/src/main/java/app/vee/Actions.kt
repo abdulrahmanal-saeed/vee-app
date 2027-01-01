@@ -125,8 +125,10 @@ object Actions {
     }.getOrNull()
 }
 
-class Ticket(val spec:ActionSpec,now:Long){
-    val expires=now+30000
+class Ticket(val spec:ActionSpec,now:Long,editing:Boolean=false){
+    var expires=if(editing && spec.op==Operation.CHAT) Long.MAX_VALUE else now+30000
+        private set
+    fun review(now:Long){if(expires==Long.MAX_VALUE)expires=now+30000}
     private var consumed=false
     @Synchronized fun take(now:Long):Boolean {
         if(consumed || now>=expires)return false

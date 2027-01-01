@@ -186,8 +186,8 @@ class WakeService:Service(){
         when(key){
             "lockedWake" -> {allowLocked=prefs.getBoolean("lockedWake",false);if(!allowLocked && locked())end()}
             "voice" -> if(!prefs.getBoolean("voice",true) && phase==Turn.SPEAKING) interrupt()
-            "wake","float" -> {
-                listenForWake=prefs.getBoolean("wake",false) && prefs.getBoolean("float",false)
+            "wakeOptIn","float" -> {
+                listenForWake=prefs.getBoolean("wakeOptIn",false) && prefs.getBoolean("float",false)
                 if(!listenForWake && !conversation.active) stopSelf()
             }
         }
@@ -203,16 +203,16 @@ class WakeService:Service(){
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
         if(intent?.action==PlanRunner.ACTION_CANCEL_PLAN){
             PlanRunner.cancel("المستخدم وقف الخطة من الإشعار")
-            if(!started && !(prefs.getBoolean("wake",false) && prefs.getBoolean("float",false))) stopSelf()
+            if(!started && !(prefs.getBoolean("wakeOptIn",false) && prefs.getBoolean("float",false))) stopSelf()
             return START_NOT_STICKY
         }
         val manual=intent?.action=="manual"
-        listenForWake=prefs.getBoolean("wake",false) && prefs.getBoolean("float",false)
+        listenForWake=prefs.getBoolean("wakeOptIn",false) && prefs.getBoolean("float",false)
         allowLocked=prefs.getBoolean("lockedWake",false)
         if(intent?.action=="stop" || (!manual && !listenForWake) ||
             checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             if(intent?.action=="stop" && PlanRunner.isActive()) PlanRunner.cancel("اتوقفت الخدمة")
-            prefs.edit().putBoolean("wake",false).apply()
+            prefs.edit().putBoolean("wakeOptIn",false).apply()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -231,7 +231,7 @@ class WakeService:Service(){
                     android.util.Log.e("VeeWake","Audio unavailable: "+err.javaClass.simpleName)
                     main.post { if(alive){
                         android.widget.Toast.makeText(this,"الصوت المحلي مش متاح، اكتب طلبك",android.widget.Toast.LENGTH_LONG).show()
-                        prefs.edit().putBoolean("wake",false).apply()
+                        prefs.edit().putBoolean("wakeOptIn",false).apply()
                         stopSelf()
                     } }
                 }
@@ -293,7 +293,7 @@ class WakeService:Service(){
         }.start()
     }
     fun begin(){
-        if(Handoff.current!=null || TaskClock.request!=null)return
+        if(Main.transcript!=null || Handoff.current!=null || TaskClock.request!=null)return
         if(!alive || callInProgress() || (locked() && !allowLocked))return
         voice.stop()
         understanding.clear()
@@ -428,7 +428,7 @@ class WakeService:Service(){
             voiceTicket=ticket
             conversation.decode()
             sync()
-            display("اضغط لمراجعة الطلب في Vee خلال ٣٠ ثانية")
+            display("اضغط عشان تكمّل الطلب")
             fun checkReview(){
                 if(!alive || voiceTicket!==ticket || !conversation.active || phase!=Turn.DECODING)return
                 if(Handoff.current!==ticket){end();return}
@@ -455,10 +455,12 @@ class WakeService:Service(){
     }
     private fun handleAudio(token:Int,pcm:ShortArray,decoder:LocalDecoder,afterWake:Boolean=false){
         // Decode off the main thread. UI cancellation or locking invalidates the token.
-        val result=try { decoder.transcribe(pcm,live=true) } catch(_:Exception){""} catch(_:UnsatisfiedLinkError){""}
+        val guided=Main.foreground && !afterWake && !beganLocked
+        val result=try { decoder.transcribe(pcm,live=true,guided=guided) } catch(_:Exception){""} catch(_:UnsatisfiedLinkError){""}
         main.post {
             if(!alive || generation!=token || phase!=Turn.DECODING)return@post
             if(callInProgress() || (locked() && !beganLocked)){ end();return@post }
+            if(guided && !Main.foreground){end();return@post}
             measurement?.recognized=now()
             if(afterWake && !Spoken.addressed(result)){end();return@post}
             if(afterWake && Spoken.afterCall(result).isBlank()) begin()
@@ -483,7 +485,7 @@ class WakeService:Service(){
         }
         return base.absolutePath
     }
-    private fun canListen()=alive && !paused && !callInProgress() &&
+    private fun canListen()=alive && Main.transcript==null && !paused && !callInProgress() &&
         (!locked() || (allowLocked && listenForWake)) &&
         (captureTurn!=Turn.IDLE || listenForWake && Bubble.running!=null)
 

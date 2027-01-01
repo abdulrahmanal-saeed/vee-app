@@ -11,7 +11,7 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
-    <queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
+    <queries><intent><action android:name="android.speech.RecognitionService"/></intent><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
         <intent>
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="android.intent.category.LAUNCHER"/>
@@ -22,6 +22,8 @@
     </queries>
     <application android:usesCleartextTraffic="false" android:label="Vee" android:icon="@drawable/vee" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar" android:supportsRtl="true">
+        <activity android:name=".TapVoice" android:exported="false" android:excludeFromRecents="true"
+            android:taskAffinity="app.vee.voice" android:launchMode="singleTask" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
         <activity android:name=".Main" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

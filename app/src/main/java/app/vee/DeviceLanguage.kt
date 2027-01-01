@@ -5,17 +5,18 @@ object DeviceLanguage {
     private val opening = Regex("""(?i)^(?:افتح(?:ي)?(?:لي)?|شغل(?:ي)?(?:لي)?|خش(?:ي)? +عل[ىي]|ادخل(?:ي)? +عل[ىي]|وديني +عل[ىي]|open|launch)(?: +(?:لي |ل[ىي] )?|$)""")
     private val address = Regex("""(?i)[\s،,]+(?:يا|ي|hey)\s*(?:vee|v|ڤي+|في+)[.!؟،,\s]*$""")
     private val lead = Regex("""(?i)^(?:ممكن|لو سمحت[يى]?|بعد اذنك|من فضلك|عايزك|عاوزك|please)[،, ]+""")
-    private val join = Regex("""(?i)[،, ]+(?:(?:وبعدين|بعدين|وبعدها|بعدها|ثم|بعد كده|وبعد كده|and then|then|and)\s+|و\s*)(?=(?:افتح|إفتح|شغل|خش|وديني|ادخل|ابعت|إبعت|ابعتي|ارسل|أرسل|جهز|open|launch|send))""")
-    private val send = Regex("""(?i)^(?:[اإ]بعت[يى]?|[اأ]رسل[يى]?|جهز[يى]?|send)\s+(?:(?:رسال[هة]|message)\s+)?(?:لـ?\s*|[اإ]ل[ىي]\s+|to\s+)?(.+)$""")
-    private val separator = Regex("""(?i)(?:\s*[:،,]\s*|\s+(?:بالنص|قوليله|قوليلها|قوله|قولها|قول له|قول لها|saying|text)[:،, ]+|\s+(?=[إا]ن[يا]?\s))""")
+    private val join = Regex("""(?i)[،, ]+(?:(?:وبعدين|بعدين|وبعدها|بعدها|ثم|بعد كده|وبعد كده|and then|then|and)\s+|و\s*|(?=(?:[اإ]بعت[يى]?|[اأ]رسل[يى]?)\s+))(?=(?:افتح|إفتح|شغل|خش|وديني|ادخل|ابعت|إبعت|ابعتي|ارسل|أرسل|جهز|open|launch|send))""")
+    private val send = Regex("""(?i)^(?:[اإ]بعت[يى]?|[اأ]رسل[يى]?|جهز[يى]?|send)\s+(?:(?:رسال[هة]|مسج|مسيج|ميسج|message)\s+)?(?:لـ?\s*|[اإ]ل[ىي]\s+|to\s+)?(.+)$""")
+    private val separator = Regex("""(?i)(?:\s*[:،,]\s*|\s+(?:بالنص|قوليله|قوليلها|قوله|قولها|قول[يى]? +(?:ليها|ليه|له|لها)|saying|text)[:،, ]+|\s+(?=[إا]ن[يا]?\s))""")
     private val implicitBody = Regex("""\s+(?=(?:[أا]نا|[إا]نت|سلام|صباح|مساء|هتأخر|وصلت|تمام|فينك|عامل|ازيك|إزيك|معلش|متنساش|كلمني|تعالى|تعالي)(?:\s|$))""")
     private val explicitWhatsapp = Regex("""(?i)(?:^|\s)(?:ال)?(?:واتس\s*[اآأ]?ب?|whatsapp)(?:\s|[:،]|$)""")
 
     fun clean(raw:String):String {
         val line = Spoken.commandText(raw).trim()
-        val polite = lead.replaceFirst(line,"")
+        val polite = lead.replaceFirst(line,"").replaceFirst(
+            Regex("""^ت(?=فتحي|فتحلي|فتحيلي)"""),"ا").replaceFirst(Regex("""^ت(?=شغلي|شغللي)"""),"")
         // Never strip an address that belongs to dictated content.
-        return if (opening.containsMatchIn(Normalizer.normalize(polite)) && !join.containsMatchIn(polite))
+        return if ((opening.containsMatchIn(Normalizer.normalize(polite)) || Regex("""^(?:الساعة كام|الساعه كام|ازيك|أهلا|اهلا|عايز |عاوز )""").containsMatchIn(polite)) && !join.containsMatchIn(polite))
             address.replace(polite,"").trimEnd('،',',',' ','!','؟','?','.')
         else polite
     }
@@ -67,6 +68,7 @@ object DeviceLanguage {
         if (Regex("""(?i)^(?:ايميل|إيميل|بريد|email|sms|واتس|whatsapp)(?:\s|$)""").containsMatchIn(rest)) return null
         val split=separator.find(rest) ?: implicitBody.find(rest)
         val who=rest.take(split?.range?.first ?: rest.length).trim()
+        if(who.length>80 || (split==null && who.split(" ").size>4)) return Decision.Prepare(ActionSpec(Operation.CHAT,body=rest,app=pkg))
         if(who.isBlank()) return null
         val body=split?.let { rest.drop(it.range.last+1) }.orEmpty()
         return Decision.Prepare(ActionSpec(Operation.CHAT,who,body,pkg))

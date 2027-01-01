@@ -20,9 +20,10 @@ object Handoff {
     private fun now()=SystemClock.elapsedRealtime()
     fun begin(c:Context,spec:ActionSpec){
         current?.let {cancel(c,it)}
-        val ticket=Ticket(c.withPreferences(spec),now())
+        val ticket=Ticket(c.withPreferences(spec),now(),editing=spec.op==Operation.CHAT)
         current=ticket
-        c.recordAction(spec.op.title,"بانتظار المراجعة • إلغاء خلال ٣٠ ثانية")
+        c.recordAction(spec.op.title,if(spec.op==Operation.CHAT)"تجهيز مسودة" else "بانتظار الاختيار")
+        if(spec.op==Operation.CHAT)return
         val app=c.applicationContext
         main.postDelayed({
             if(current===ticket){
@@ -113,7 +114,11 @@ fun Context.handle(decision:Decision):Reply {
         if(decision.spec.op==Operation.CHAT && Messenger.entries.none { m -> m.pkg !in book().excluded && directory().any { it.pkg==m.pkg } })
             return Reply("مفيش نسخة واتساب متاحة. راجع تطبيقاتك والاستثناءات.",Mood.Confused)
         Handoff.begin(this,decision.spec)
-        return Reply("راجع الطلب في Vee خلال ٣٠ ثانية",Mood.Listening)
+        return Reply(when(decision.spec.op){
+            Operation.APP -> "أنهي تطبيق تقصد؟"
+            Operation.CHAT -> "جهزت مسودة واتساب"
+            else -> "كمّل التفاصيل"
+        },Mood.Listening)
     }
     val result=respond(decision)
     if(decision is Decision.Run && Handoff.current==null){

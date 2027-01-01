@@ -153,12 +153,13 @@ class Bubble:Service(){
                 PlanRunner.cancel("المستخدم وقف الخطة من الكرة")
                 return@setOnClickListener
             }
-            if(WakeService.phase!=Turn.IDLE) WakeService.current?.interrupt()
-            else if(WakeService.current!=null && prefs.getBoolean("wake",false))WakeService.current?.begin()
-            else if(stage==Stage.TUCK || stage==Stage.PEEK || stage==Stage.CHARGE || stage==Stage.SLEEPY) wake()
-            else {
-                reset()
-                startActivity(Intent(this,Main::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setAction("app.vee.ask"))
+            if(TapVoice.active!=null){TapVoice.active?.finish();return@setOnClickListener}
+            if(WakeService.phase!=Turn.IDLE) WakeService.current?.end()
+            else if(WakeService.current!=null && prefs.getBoolean("wakeOptIn",false)) WakeService.current?.begin()
+            else if(!getSystemService(KeyguardManager::class.java).isDeviceLocked){
+                wake()
+                val target=if(Handoff.current!=null) Main::class.java else TapVoice::class.java
+                startActivity(Intent(this,target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }
         view.setOnTouchListener { _,ev -> touch(ev) }
