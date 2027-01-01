@@ -28,7 +28,7 @@ const ALLOWED_RECIPE_SCHEMES = new Set([
 ])
 const PHONE_PII_RX = /(?:^|[^\p{Nd}])(?!\d{4}-\d{2}-\d{2}(?:[^\p{Nd}]|$))(?:\+?\p{Nd}[\p{Nd}\s\-()]{6,16}\p{Nd}|01[0125]\p{Nd}{8})(?=$|[^\p{Nd}])/u
 const EMAIL_PII_RX = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i
-const SECRET_TOKEN_RX = /(?:sk-[a-z0-9_-]{8,}|gh[pousr]_[a-z0-9_]{16,}|AIza[0-9A-Za-z\-_]{20,}|AKIA[0-9A-Z]{16}|[0-9a-f]{32,})/i
+const SECRET_TOKEN_RX = /(?:(?:^|[\s"'`=:(\[])sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{16,}|AIza[0-9A-Za-z\-_]{20,}|AKIA[0-9A-Z]{16}|[0-9a-f]{32,})/i
 
 function collectStrings(value, keyPath = '', out = []) {
   if (typeof value === 'string') {
@@ -68,7 +68,7 @@ function runOffline() {
   // 2) Validate routing_cases.json (60 synthetic cases)
   assert.equal(routing.schema, 'vee.eval.routing/v1')
   assert.equal(routing.synthetic_only, true)
-  assert.ok(Array.isArray(routing.cases) && routing.cases.length === 60, `Expected 60 routing cases, got ${routing.cases?.length}`)
+  assert.ok(Array.isArray(routing.cases) && routing.cases.length === 90, `Expected 90 routing cases, got ${routing.cases?.length}`)
   const routeIds = new Set()
   const routeCounts = { local: 0, plan: 0, blocked: 0 }
   const categoryCounts = {}
@@ -86,16 +86,16 @@ function runOffline() {
       assert.equal(ctx, null, `Blocked routing case ${c.id} was unexpectedly accepted by sanitizePlanContext`)
     }
   }
-  assert.equal(categoryCounts.simple_local, 20, 'Expected 20 simple_local cases')
-  assert.equal(categoryCounts.multi_step, 25, 'Expected 25 multi_step cases')
-  assert.equal(categoryCounts.arabizi_mixed_typo, 10, 'Expected 10 arabizi_mixed_typo cases')
-  assert.equal(categoryCounts.blocked_unsafe, 5, 'Expected 5 blocked_unsafe cases')
+  assert.equal(categoryCounts.simple_local, 28, 'Expected 28 simple_local cases')
+  assert.equal(categoryCounts.multi_step, 37, 'Expected 37 multi_step cases')
+  assert.equal(categoryCounts.arabizi_mixed_typo, 16, 'Expected 16 arabizi_mixed_typo cases')
+  assert.equal(categoryCounts.blocked_unsafe, 9, 'Expected 9 blocked_unsafe cases')
 
-  // 3) Validate plan_fewshot_cases.json (15 scenarios: 12 valid + 3 blocked)
+  // 3) Validate plan_fewshot_cases.json (20 scenarios: 17 valid + 3 blocked)
   assert.equal(fewshot.schema, 'vee.eval.plan_fewshot/v1')
   assert.equal(fewshot.synthetic_only, true)
   assert.ok(Array.isArray(fewshot.apps_fixture) && fewshot.apps_fixture.length > 0)
-  assert.ok(Array.isArray(fewshot.cases) && fewshot.cases.length === 15, `Expected 15 plan cases, got ${fewshot.cases?.length}`)
+  assert.ok(Array.isArray(fewshot.cases) && fewshot.cases.length === 20, `Expected 20 plan cases, got ${fewshot.cases?.length}`)
   const planIds = new Set()
   let validPlans = 0
   let blockedPlans = 0
@@ -120,7 +120,7 @@ function runOffline() {
       }
     }
   }
-  assert.equal(validPlans, 12, 'Expected 12 valid gold plans')
+  assert.equal(validPlans, 17, 'Expected 17 valid gold plans')
   assert.equal(blockedPlans, 3, 'Expected 3 blocked plan examples')
 
   // 4) Validate app_recipes_matrix.json (13 daily apps)
