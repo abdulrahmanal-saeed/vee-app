@@ -64,6 +64,7 @@
         <activity android:name=".AssistantReview" android:exported="false"/>
         <activity android:name=".TripActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
         <activity android:name=".SkillActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+        <activity android:name=".GuideActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
         <activity android:name=".Vision" android:exported="true" android:label="Vee • فهم المحتوى" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.SEND"/>

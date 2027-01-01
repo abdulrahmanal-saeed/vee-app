@@ -11,6 +11,7 @@ fun Context.changeBook(transform:(MemoryBook)->MemoryBook):MemoryBook {
     if(!next.enabled || next.items.isEmpty() || before.excluded!=next.excluded || next.items.size<before.items.size)
         IntentKnowledge.forgetVisit()
     prefs.edit().putString(memoryKey,next.encode()).apply()
+    GuideStore.observe(this,next)
     return next
 }
 

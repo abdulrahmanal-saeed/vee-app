@@ -66,6 +66,8 @@ fun Context.localControl(command:String):Reply? {
         LocalControl.STORAGE -> "device_storage_status"
         LocalControl.VOLUME -> "volume_status"
         LocalControl.LOUDER,LocalControl.QUIETER -> "volume_adjust_stream"
+        LocalControl.LOCATION -> "system_settings_open_location_entry"
+        LocalControl.BATTERY -> "system_settings_open_battery_saver_settings"
         else -> "system_panel_open"
     }
     return guarded(id,command){ performControl(op) }

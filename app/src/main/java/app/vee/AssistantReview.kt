@@ -140,6 +140,10 @@ class AssistantReview:ComponentActivity(){
         val scope=rememberCoroutineScope()
         var message by remember { mutableStateOf("") }
         var busy by remember { mutableStateOf(false) }
+        val goal=command.removePrefix("خططي ").trim()
+        val guide=remember { GuideStore.match(this@AssistantReview,goal) }
+        var include by remember { mutableStateOf(false) }
+        val prompt=if(include && guide!=null)goal+"\nOptional guidance only. Preserve the user goal and named apps.\n"+guide.guide.markdown else goal
         var plan by remember { mutableStateOf<StructuredPlan?>(null) }
         var proposal by remember { mutableStateOf<ScreenFind?>(null) }
         var proposedPkg by remember { mutableStateOf<String?>(null) }
@@ -156,12 +160,40 @@ class AssistantReview:ComponentActivity(){
             else proposal ?: remember { ScreenFind.parse(command) }
         val until=remember(plan){ SystemClock.elapsedRealtime()+30000 }
         LaunchedEffect(until){ delay((until-SystemClock.elapsedRealtime()).coerceAtLeast(0));finish() }
-        fun ready()=active && !isFinishing && TaskClock.unlocked(this) && !PlanRunner.isActive() &&
+        fun ready()=(!include || GuideStore.match(this,goal)==guide) && active && !isFinishing && TaskClock.unlocked(this) && !PlanRunner.isActive() &&
             SystemClock.elapsedRealtime()<until && Handoff.current==null && ChatAccess.current?.busy()==false
         Column(Modifier.fillMaxSize().background(vc.backgroundBrush).safeDrawingPadding()
             .verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
             Text(if(find==null)tr("مراجعة خطة التطبيقات", "Review app plan") else if(find.navigate && find.direction.isNotEmpty())tr("اختيار تبويب وتمرير","Select a tab and scroll") else if(find.direction.isNotEmpty())tr("تمرير مرة واحدة","Scroll once") else if(find.navigate)tr("اختيار تبويب", "Pick a tab") else tr("بحث محلي على الشاشة", "On-screen search on the phone"),style=MaterialTheme.typography.headlineSmall,color=vc.text)
             Text(command,color=vc.text)
+            if(guide!=null && plan==null && proposal==null){
+                Text("مهارة مناسبة • "+guide.guide.name+" • "+guide.guide.description,color=vc.text)
+                var expanded by remember{mutableStateOf(false)}
+                TextButton(onClick={expanded=!expanded}){Text(if(expanded)"إخفاء التعليمات" else "مراجعة التعليمات")}
+                if(expanded)Text(guide.guide.markdown,color=vc.text)
+                if(guide.pkg.isNotBlank()){
+                    Text(guide.pkg,color=vc.muted)
+                    if(find==null && GuideStore.learned(this@AssistantReview,guide)!=null){
+                        Button(onClick={
+                            val item=GuideStore.learned(this@AssistantReview,guide)
+                            if(item==null || GuideStore.match(this@AssistantReview,goal)!=guide)return@Button
+                            if(item.type==MemoryType.SEARCH)reviewSearchIdea(item)
+                            else{
+                                val label=directory().singleOrNull{it.pkg==item.value}?.label ?: return@Button
+                                val request=item.tabRequest()!!.copy(app=label)
+                                val suffix=if(request.direction.isEmpty())"" else " then scroll "+request.direction
+                                val cmd="open "+label+" and select "+request.term+suffix
+                                if(ScreenFind.parse(cmd)==request && (deviceMatch(label) as? AppMatch.Exact)?.app?.pkg==item.value)
+                                    assistantReview(cmd)
+                            }
+                        }){Text("راجعي الخطوات اللي اتعلمتيها")}
+                    }
+                }
+                for(id in guide.guide.tools)if(id in ExtraRequests.labels)
+                    TextButton(enabled=!busy,onClick={
+                        if(GuideStore.match(this@AssistantReview,goal)==guide)extraTool(id)
+                    }){Text("مراجعة محلية • "+ExtraRequests.labels[id])}
+            }
             if(proposal!=null && find!=null){
                 if(!find.navigate && find.direction.isEmpty())Text(tr("بحث عن ","Find ")+find.term,color=vc.text)
                 if(!find.navigate && find.direction.isNotEmpty())Text(if(find.direction=="up")tr("لفوق","Up") else tr("لتحت","Down"),color=vc.text)
@@ -222,18 +254,37 @@ class AssistantReview:ComponentActivity(){
                     }.map { it.copy(aliases=emptyList()) }
                 }
                 val current=plan
+                if(current==null && !busy){
+                    val forms=remember(text){PlanAccess.forms(text)}
+                    if(forms.isNotEmpty()){
+                        Text("خطة محلية • راجع كل خطوة بنفسك وارجع هنا بعد التنفيذ",color=vc.text)
+                        forms.forEachIndexed{index,id->
+                            Button(enabled=ToolCatalog.available(this@AssistantReview,id),onClick={extraTool(id)}){
+                                Text("${index+1} • "+ExtraRequests.labels[id])
+                            }
+                        }
+                        return@Column
+                    }
+                }
                 if(hints.isEmpty() || PlanSchema.hasSensitiveData(text) || PlanSchema.hasBlockedContent(text))
                     Text(tr("اكتب طلب فتح بأسماء التطبيقات زي ما هي على الموبايل ومن غير بيانات خاصة.", "Write an open request with app names as they are on the phone and no private data."),color=vc.text)
                 else if(current==null){
                     Text(tr("لو وافقت، هبعت الطلب لخادم Vee وOpenAI مع أسماء وحزم التطبيقات دي بس، ضمن سقف الاستخدام. مفيش صور أو أسماء بديلة.", "If you approve, I'll send the request to Vee's server and OpenAI with only these app names and packages, within the usage cap. No pictures or other names."),color=vc.muted)
+                    if(guide!=null && guide.pkg.isEmpty() && "launch_app" in guide.guide.tools){
+                        TextButton(enabled=!busy,onClick={include=!include}){Text(if(include)"إلغاء إرفاق المهارة" else "إرفاق تعليمات المهارة بالطلب السحابي ده")}
+                        if(include)Text("النص اللي هيتبعت بعد الموافقة\n"+prompt,color=vc.text)
+                    }
                     Text(hints.joinToString("\n"){it.label+" • "+it.pkg},color=vc.text)
                     Button(enabled=!busy,onClick={
                         if(!ready() || !Cloud.enabled(this@AssistantReview)){message=tr("راجع الربط السحابي وتسهيل الاستخدام أو استخدم الفتح المباشر", "Check the cloud link and accessibility, or open directly");return@Button}
                         busy=true
                         scope.launch {
-                            val result=withContext(Dispatchers.IO){Cloud.requestPlan(this@AssistantReview,text,true,hints)}
+                            val result=withContext(Dispatchers.IO){Cloud.requestPlan(this@AssistantReview,prompt,true,hints)}
                             if(!ready())return@launch
                             busy=false
+                            if(include && guide!=null && result.plan!=null && !GuideStore.permits(guide,result.plan.steps)){
+                                message="الخطة خرجت عن أدوات المهارة";return@launch
+                            }
                             plan=result.plan?.let { LaunchReview.checked(it,hints.map{a->a.pkg}.toSet()) }
                             if(plan==null && result.plan!=null){
                                 proposal=ScreenProposal.checked(result.plan,text,hints)

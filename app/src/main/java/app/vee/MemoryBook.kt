@@ -39,7 +39,7 @@ data class Tone(val greeting:Greeting,val formal:Boolean,val brief:Boolean,val h
         }
     }
 }
-enum class MemoryType(val title:String){ SEARCH("بحث مؤكد"), TAB("تبويب متكرر"), SEQUENCE("تطبيقين بالترتيب"), ALIAS("اسم بديل"),CHOICE("اختيار تطبيق"),ROUTINE("عادة فتح"),TONE("أسلوب كتابة") }
+enum class MemoryType(val title:String){ TOOL("أداة محلية"), SEARCH("بحث مؤكد"), TAB("تبويب متكرر"), SEQUENCE("تطبيقين بالترتيب"), ALIAS("اسم بديل"),CHOICE("اختيار تطبيق"),ROUTINE("عادة فتح"),TONE("أسلوب كتابة") }
 enum class Origin(val title:String){ VERIFIED("تعلّم بعد فتح ناجح"), USER("تعليم مباشر"),PICK("اختيارك في المراجعة"),CHANGE("تصحيحك"),OPEN("فتح من Vee"),SAMPLE("مثال اخترته") }
 data class MemoryItem(val type:MemoryType,val key:String,val scope:String,val value:String,val origin:Origin,
                       val count:Int=1,val lastDay:Long=0,val previousPkg:String=""){
@@ -70,7 +70,7 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
         if(!enabled || (m.type!=MemoryType.TONE && !canLearn(m.value)))return this
         val rest=items.filterNot{it.sameSlot(m)}
         val merged=listOf(m)+rest
-        val habits=setOf(MemoryType.SEARCH,MemoryType.ROUTINE,MemoryType.SEQUENCE,MemoryType.TAB)
+        val habits=setOf(MemoryType.TOOL,MemoryType.SEARCH,MemoryType.ROUTINE,MemoryType.SEQUENCE,MemoryType.TAB)
         return copy(items=merged.filter{it.type !in habits}+merged.filter{it.type in habits}.take(80))
     }
     fun forget(m:MemoryItem)=copy(items=items.filterNot{it.sameSlot(m)})
@@ -151,6 +151,15 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
         if(old!=null && day<=old.lastDay)return this
         return put(slot.copy(count=(old?.count ?: 0)+1))
     }
+    fun verifiedTool(id:String,scope:String,day:Long):MemoryBook {
+        if(id !in learnableTools || !canLearn("app.vee"))return this
+        val slot=MemoryItem(MemoryType.TOOL,id,scope,"app.vee",Origin.VERIFIED,lastDay=day)
+        val old=items.find(slot::sameSlot)
+        if(old!=null && day<=old.lastDay)return this
+        return put(slot.copy(count=(old?.count ?: 0)+1))
+    }
+    fun tools(scope:String)=items.filter{it.type==MemoryType.TOOL && it.origin==Origin.VERIFIED &&
+        it.scope==scope && it.count>=3 && it.key in learnableTools && it.value=="app.vee" && canLearn(it.value)}
     fun tabs(scope:String)=items.filter {
         it.type==MemoryType.TAB && it.scope==scope && it.origin==Origin.VERIFIED && it.count>=3 &&
             canLearn(it.value) && !PlanSchema.isBlockedPackage(it.value) && it.tabRequest()!=null
@@ -167,6 +176,8 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
         return JSONObject().put("enabled",enabled).put("blocked",JSONArray(excluded.toList())).put("items",list).toString()
     }
     companion object{
+        val learnableTools=setOf("travel_plan_create","travel_plan_list","travel_plan_update","travel_plan_append_days",
+            "calendar_local_events","system_settings_set_user_rotation","device_app_sensitive_audit")
         private val protectedPackage=Regex("vault|securefolder|password|authenticator|bitwarden|keepass|lastpass|dashlane",RegexOption.IGNORE_CASE)
         fun isProtected(pkg:String)=protectedPackage.containsMatchIn(pkg)
         fun safe(text:String):Boolean {

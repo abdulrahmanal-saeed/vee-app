@@ -121,9 +121,9 @@ fun Context.systemTool(command: String): Reply? {
 
     // فتح صفحات إعدادات
     if (line.contains("راحة العين") || line.contains("وضع القراءة") || line.contains("الفلتر الازرق")) return guarded("system_settings_set_eye_comfort", command) { openSystemSetting(Settings.ACTION_DISPLAY_SETTINGS, tr("فتحت إعدادات الشاشة لراحة العين", "Opened display settings for eye comfort")) }
-    if (line.contains("نقطة الاتصال") || line.contains("هوت سبوت") || line.contains("هوتسبوت")) return guarded("system_panel_open", command) { openSystemSetting("android.settings.TETHER_SETTINGS", tr("فتحت إعدادات نقطة الاتصال", "Opened hotspot settings")) }
-    if (line.contains("اعدادات الوقت") || line.contains("اعدادات التاريخ")) return guarded("system_panel_open", command) { openSystemSetting(Settings.ACTION_DATE_SETTINGS, tr("فتحت إعدادات الوقت", "Opened date & time settings")) }
-    if (line.contains("تحسين البطاريه") || line.contains("تحسين البطارية") || line.contains("استثناء البطاريه")) return guarded("system_panel_open", command) { openSystemSetting(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS, tr("فتحت إعدادات تحسين البطارية", "Opened battery optimization settings")) }
+    if (line.contains("نقطة الاتصال") || line.contains("هوت سبوت") || line.contains("هوتسبوت")) return guarded("system_settings_open_hotspot_entry", command) { openSystemSetting("android.settings.TETHER_SETTINGS", tr("فتحت إعدادات نقطة الاتصال", "Opened hotspot settings")) }
+    if (line.contains("اعدادات الوقت") || line.contains("اعدادات التاريخ")) return guarded("system_settings_open_date_time_settings", command) { openSystemSetting(Settings.ACTION_DATE_SETTINGS, tr("فتحت إعدادات الوقت", "Opened date & time settings")) }
+    if (line.contains("تحسين البطاريه") || line.contains("تحسين البطارية") || line.contains("استثناء البطاريه")) return guarded("system_settings_open_battery_optimization_entry", command) { openSystemSetting(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS, tr("فتحت إعدادات تحسين البطارية", "Opened battery optimization settings")) }
 
     return null
 }

@@ -32,8 +32,10 @@ object ExtraRequests {
         "travel_plan_list" to "خطط السفر","travel_plan_create" to "اعملي خطة سفر",
         "travel_plan_update" to "عدلي خطة السفر","voice_memo_read" to "شغلي مذكرة صوتية",
         "voice_memo_update" to "عدلي مذكرة صوتية"
-    )
+    ) + MoreTools.labels
     fun match(text:String):String?{
+        if(text.trim() in labels)return text.trim()
+        if(Spoken.normalized(text)==Spoken.normalized("قائمة المهارات"))return "list_skills"
         val n=Spoken.normalized(Spoken.commandText(text))
         return labels.entries.singleOrNull { n==Spoken.normalized(it.value) || n==it.key }?.key
     }
@@ -47,7 +49,12 @@ object ExtraRequests {
 
 fun Context.extraTool(id:String):Reply {
     if(!ToolCatalog.available(this,id) || !TaskClock.unlocked(this))return Reply("الأداة مقفولة",Mood.Confused)
-    startActivity(Intent(this,ToolForm::class.java).putExtra("id",id))
+    val screen=when{
+        id in MoreTools.guides->GuideActivity::class.java
+        id.startsWith("scheduled_task_")->SkillActivity::class.java
+        else->ToolForm::class.java
+    }
+    startActivity(Intent(this,screen).putExtra("id",id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     return Reply("راجع التفاصيل",Mood.Wink)
 }
 
@@ -104,6 +111,10 @@ class ToolForm:ComponentActivity(){
     @Volatile private var epoch=0
     private fun valid()=active && !isFinishing && TaskClock.unlocked(this) && ToolCatalog.available(this,id) &&
         !PlanRunner.isActive() && Handoff.current==null
+    private fun recordSuccess(){
+        if(id !in MemoryBook.learnableTools || !valid() || Domain.AUTO in SkillClock.off(this))return
+        runCatching{changeBook{it.verifiedTool(id,currentStyle().name,java.time.LocalDate.now().toEpochDay())}}
+    }
     private val radio by lazy { RadioRequest(this,::valid){status=it} }
     private val audio=registerForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         if(uri!=null && TaskClock.unlocked(this) && ToolCatalog.available(this,id)){
@@ -194,7 +205,22 @@ class ToolForm:ComponentActivity(){
                 }
                 id.startsWith("travel") && id!="travel_plan_list" -> {
                     field("اسم الرحلة",a){a=it}
-                    field("تفاصيل الخطة الجديدة",b){b=it}
+                    if(id!="travel_plan_read" && id!="travel_plan_exists")
+                        field(if(id=="travel_plan_append_days")"أيام جديدة" else "تفاصيل الخطة الجديدة",b){b=it}
+                }
+                id in MoreTools.labels -> {
+                    MoreTools.fields[id]?.let{field(it,a){a=it}}
+                    if(id.startsWith("shortcut_save_")){
+                        field(if(id.endsWith("prompt"))"طلب تخطيط" else "معرّف أداة لها نموذج",b){b=it}
+                        Text("اختصارات داخل Vee • اختار اسم جديد",color=vc.muted)
+                        val keys=JSONObject(prefs.getString(id,"{}")!!)
+                        for(key in keys.keys())TextButton(onClick={
+                            if(valid())runCatching {
+                                val value=JSONObject(prefs.getString(id,"{}")!!).getString(key)
+                                if(id.endsWith("prompt"))assistantReview("خططي "+value) else extraTool(value)
+                            }.onFailure{status="الاختصار غير متاح"}
+                        }){Text("مراجعة • "+key)}
+                    }
                 }
                 id=="voice_memo_update" -> Text("اختار تسجيل صوتي موجود. الاختيار الجديد هيحل محل رابط المذكرة السابقة من غير مسح الملف.",color=vc.text)
             }
@@ -219,6 +245,22 @@ class ToolForm:ComponentActivity(){
                 val generation=epoch
                 runCatching {
                     when(id){
+                        in MoreTools.labels -> {
+                            if(id in MoreTools.background){
+                                running=true
+                                scope.launch {
+                                    val result=withContext(Dispatchers.IO){runCatching{MoreTools.run(this@ToolForm,id,a.trim(),b.trim())}}
+                                    if(valid() && generation==epoch){
+                                        status=result.getOrElse{"راجع الصلاحيات والمدخلات"}
+                                        if(result.isSuccess)recordSuccess()
+                                    }
+                                    running=false
+                                }
+                            }else {
+                                status=MoreTools.run(this@ToolForm,id,a.trim(),b.trim())
+                                if(id in MemoryBook.learnableTools)recordSuccess()
+                            }
+                        }
                         "send_to_sms_message" -> {
                             require(a.matches(Regex("""[+]?[0-9]{7,15}""")) && b.isNotBlank())
                             startActivity(Intent(Intent.ACTION_SENDTO,android.net.Uri.fromParts("smsto",a,null)).putExtra("sms_body",b))
@@ -267,6 +309,7 @@ class ToolForm:ComponentActivity(){
                                 prefs.edit().putString("travelPlans",updated).apply()
                                 status="حفظت الخطة"
                             }
+                            recordSuccess()
                         }
                         "voice_memo_update" -> audio.launch(arrayOf("audio/*"))
                         "voice_memo_read" -> {

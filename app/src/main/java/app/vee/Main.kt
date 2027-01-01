@@ -267,7 +267,7 @@ class Main : ComponentActivity() {
                     "directSend" -> directSend = shared.getBoolean("directSend", false)
                     "displayName" -> name = shared.getString("displayName", "Vee") ?: "Vee"
                     "activity" -> logTick++
-                    "veeMemory1" -> memoryTick++
+                    "veeMemory1",GuideStore.KEY -> memoryTick++
                 }
             }
             prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -880,6 +880,12 @@ class Main : ComponentActivity() {
                                         subtitle = tr("فعّل/عطّل الأدوات واضبط موافقتها", "Enable tools and set their approval"),
                                         iconRes = R.drawable.ic_eye
                                     ) { page = "tools" }
+                                    val growth=remember(memoryTick, resumeTick){
+                                        runCatching { if(ToolCatalog.available(this@Main,"list_skill_proposals"))GuideStore.load(this@Main).proposals.count { GuideStore.relevant(this@Main,it) } else 0 }.getOrDefault(0)
+                                    }
+                                    LinkRow(tr("إدارة المهارات","Skill management"),tr("تعليمات ومراجعات • $growth اقتراح","Guides and revisions • $growth proposals"),R.drawable.ic_eye){
+                                        extraTool("list_skills")
+                                    }
                                 }
 
                                 SectionHeader(

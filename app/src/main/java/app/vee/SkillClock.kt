@@ -92,6 +92,7 @@ object SkillClock{
             wake=minOf(at,wake?:at)
             if(!allowed(c)){warning="روتينات الوقت والطاقة محتاجة إذن التنبيهات والقناة";return@map r}
             val token=r.trigger(now,battery.isCharging,battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
+            if(!ToolCatalog.available(c,"scheduled_task_run_now") || !PlanAccess.moveAllowed(c,r.next?.move))return@map r
             val result=r.automatic(token,off,true){local(c,it)}
             if(token.isNotEmpty() && result!=r)notify.add(result)
             result

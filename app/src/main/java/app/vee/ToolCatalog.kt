@@ -73,11 +73,33 @@ object ToolCatalog {
         "system_settings_set_eye_comfort","camera_take_photo","play_store_install","play_store_open_app_page",
         "send_to_sms_message","phone_dial","contacts_create","calendar_create_event","calendar_update_event",
         "calendar_delete_event","mail_send","web_fetch","web_search","shopping_compare","map_navigate",
-        "alarm_modify_alarm","alarm_set_alarm","screenshot_open","screenshot_open_latest","location_search_nearby_place")
-    private val unchecked=setOf("list_skills","add_skill","update_skill","remove_skill","enable_skill","disable_skill","device_app_sensitive_audit","system_settings_set_user_rotation",
-        "sysinfo_thread","scheduled_task_list","scheduled_task_create","scheduled_task_delete",
-        "shortcut_save_agent_prompt","shortcut_save_direct_tool","play_store_check_app")
+        "alarm_modify_alarm","alarm_set_alarm","screenshot_open","screenshot_open_latest","location_search_nearby_place",
+        "calendar_open_event","system_settings_open_battery_optimization_entry","system_settings_open_battery_saver_settings","system_settings_open_date_time_settings","system_settings_open_hotspot_entry","system_settings_open_location_entry","play_store_check_app")
     val all: List<Tool> = listOf(
+        s("accept_skill_proposal", "قبول اقتراح مهارة", "Accept skill proposal", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
+        s("reject_skill_proposal", "رفض اقتراح مهارة", "Reject skill proposal", ToolRisk.DESTRUCTIVE, ToolDomain.SKILLS),
+        s("list_skill_proposals", "اقتراحات المهارات", "List skill proposals", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
+        s("load_skill_detail", "تفاصيل مهارة", "Load skill detail", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
+        s("preview_skill_import", "معاينة استيراد مهارة", "Preview skill import", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
+        s("rollback_skill", "استرجاع مهارة", "Rollback skill", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
+        s("save_skill_draft", "حفظ مسودة مهارة", "Save skill draft", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
+        s("plugin_search", "بحث الإضافات المحلية", "Plugin search", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
+        s("plugin_request_install", "تثبيت إضافة محلية", "Plugin request install", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
+        s("calendar_local_events", "أحداث التقويم المحلي", "Calendar local events", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.READ_CALENDAR"),
+        s("calendar_open_event", "فتح حدث بالرقم", "Calendar open event", ToolRisk.SENSITIVE, ToolDomain.CALENDAR, "android.permission.READ_CALENDAR"),
+        s("travel_plan_append_days", "زودي أيام للرحلة", "Travel plan append days", ToolRisk.SENSITIVE, ToolDomain.NOTES),
+        s("travel_plan_read", "اقري خطة سفر", "Travel plan read", ToolRisk.SENSITIVE, ToolDomain.NOTES),
+        s("travel_plan_exists", "تحققي من خطة سفر", "Travel plan exists", ToolRisk.SENSITIVE, ToolDomain.NOTES),
+        s("scheduled_task_run_now", "تشغيل مهمة دلوقتي", "Scheduled task run now", ToolRisk.SENSITIVE, ToolDomain.NOTES),
+        s("scheduled_task_set_enabled", "تفعيل أو إيقاف مهمة", "Scheduled task set enabled", ToolRisk.SENSITIVE, ToolDomain.NOTES),
+        s("scheduled_task_update", "تعديل مهمة مجدولة", "Scheduled task update", ToolRisk.SENSITIVE, ToolDomain.NOTES),
+        s("system_settings_open_battery_optimization_entry", "افتحي تحسين البطارية", "System settings open battery optimization entry", ToolRisk.SENSITIVE, ToolDomain.SYSTEM),
+        s("system_settings_open_battery_saver_settings", "افتحي توفير الطاقة", "System settings open battery saver settings", ToolRisk.SENSITIVE, ToolDomain.SYSTEM),
+        s("system_settings_open_date_time_settings", "افتحي التاريخ والوقت", "System settings open date time settings", ToolRisk.SENSITIVE, ToolDomain.SYSTEM),
+        s("system_settings_open_hotspot_entry", "افتحي نقطة الاتصال", "System settings open hotspot entry", ToolRisk.SENSITIVE, ToolDomain.SYSTEM),
+        s("system_settings_open_location_entry", "افتحي إعدادات الموقع", "System settings open location entry", ToolRisk.SENSITIVE, ToolDomain.SYSTEM),
+        s("purchase_query", "استعلام ميزانية المحاكاة", "Purchase query", ToolRisk.SENSITIVE, ToolDomain.DEVICE),
+        s("purchase_recommendations", "اقتراحات ميزانية المحاكاة", "Purchase recommendations", ToolRisk.SENSITIVE, ToolDomain.DEVICE),
         // ── حالة الجهاز (موجود جزئيًا) ──────────────────────────────
         s("device_battery_status", "حالة البطارية", "Battery status", ToolRisk.SAFE, ToolDomain.DEVICE),
         s("device_storage_status", "مساحة التخزين", "Storage space", ToolRisk.SAFE, ToolDomain.DEVICE),
@@ -199,7 +221,7 @@ object ToolCatalog {
         s("memo_update", "تعديل مذكرة", "Update memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
         s("memo_mark_done", "إتمام مذكرة", "Complete memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
         s("memo_delete", "حذف مذكرة", "Delete memo", ToolRisk.DESTRUCTIVE, ToolDomain.NOTES),
-        s("scheduled_task_list", "المهام المجدولة", "Scheduled tasks", ToolRisk.SAFE, ToolDomain.NOTES),
+        s("scheduled_task_list", "المهام المجدولة", "Scheduled tasks", ToolRisk.SENSITIVE, ToolDomain.NOTES),
         s("scheduled_task_create", "إنشاء مهمة مجدولة", "Create scheduled task", ToolRisk.SENSITIVE, ToolDomain.NOTES),
         s("scheduled_task_delete", "حذف مهمة مجدولة", "Delete scheduled task", ToolRisk.DESTRUCTIVE, ToolDomain.NOTES),
         s("workflow_save", "حفظ أتمتة", "Save workflow", ToolRisk.SENSITIVE, ToolDomain.NOTES),
@@ -228,7 +250,7 @@ object ToolCatalog {
         s("shopping_compare", "مقارنة أسعار", "Compare prices", ToolRisk.SENSITIVE, ToolDomain.WEB, "android.permission.INTERNET"),
 
         // ── المهارات ────────────────────────────────────────────────
-        s("list_skills", "قائمة المهارات", "List skills", ToolRisk.SAFE, ToolDomain.SKILLS),
+        s("list_skills", "قائمة المهارات", "List skills", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
         s("add_skill", "إضافة مهارة", "Add skill", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
         s("update_skill", "تعديل مهارة", "Update skill", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
         s("remove_skill", "حذف مهارة", "Remove skill", ToolRisk.DESTRUCTIVE, ToolDomain.SKILLS),
@@ -239,16 +261,18 @@ object ToolCatalog {
     ).map { tool ->
         when(tool.id){
             in delegated -> tool.copy(status=ToolStatus.HANDOFF)
-            in unchecked -> tool.copy(status=ToolStatus.UNVERIFIED)
             else -> tool
         }
     }
 
     fun available(ctx:Context,id:String):Boolean {
         val tool=byId(id) ?: return false
-        return tool.status in setOf(ToolStatus.LIVE,ToolStatus.HANDOFF) && isEnabled(ctx,id) && policyFor(ctx,tool)!=ToolPolicy.DENY
+        return tool.status in setOf(ToolStatus.LIVE,ToolStatus.HANDOFF) && isEnabled(ctx,tool.id) && policyFor(ctx,tool)!=ToolPolicy.DENY
     }
-    fun byId(id: String): Tool? = all.firstOrNull { it.id == id }
+    fun byId(id: String): Tool? {
+        val key=if(id=="foneclaw_permission_status")"device_permission_status" else id
+        return all.firstOrNull { it.id == key }
+    }
     fun byDomain(domain: ToolDomain): List<Tool> = all.filter { it.domain == domain }
     fun domains(): List<ToolDomain> = ToolDomain.entries.filter { d -> all.any { it.domain == d } }
     fun live(): List<Tool> = all.filter { it.status in setOf(ToolStatus.LIVE,ToolStatus.HANDOFF) }

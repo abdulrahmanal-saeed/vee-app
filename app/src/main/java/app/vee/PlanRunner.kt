@@ -800,7 +800,7 @@ object PlanRunner {
             override fun isUnlocked(): Boolean = isDeviceUnlocked(ctx)
             override fun resolveApp(hint: String): AppMatch = ctx.resolveApp(hint)
             override fun resolveContactLocal(query: String): List<Person> =
-                runCatching { ctx.searchPeople(query) }.getOrDefault(emptyList())
+                if(ToolCatalog.available(ctx,"contacts_list"))runCatching { ctx.searchPeople(query) }.getOrDefault(emptyList()) else emptyList()
 
             override fun executeRecipe(
                 step: PlanStep,
@@ -808,11 +808,13 @@ object PlanRunner {
                 localPhone: String?,
                 localEmail: String?
             ): RecipeOutcome {
+                if(!PlanAccess.allowed(ctx,step.op))return RecipeOutcome.Failed("tool_disabled")
                 val spec = AppRecipes.build(step, resolvedPkg, localPhone, localEmail)
                 return AppRecipes.execute(ctx, spec)
             }
 
             override fun captureSnapshot(pkg: String): Pair<UiSnapshot?, String> {
+                if(!ToolCatalog.available(ctx,"get_screen_info"))return null to ""
                 val tree = ChatAccess.current?.captureCurrent(pkg) ?: return null to ""
                 val snap = UiLookup.buildRedactedSnapshot(
                     pkg = pkg,
@@ -824,6 +826,8 @@ object PlanRunner {
             }
 
             override fun performUiStep(step: PlanStep, pkg: String, localPerson: Person?): UiExecResult {
+                if(!PlanAccess.allowed(ctx,step.op) || !ToolCatalog.available(ctx,"get_screen_info"))
+                    return UiExecResult.Failed("tool_disabled")
                 val svc = ChatAccess.current ?: return UiExecResult.Failed("accessibility_disabled")
                 if (step.op == PlanOp.UI_BACK) return if (UiDriver.back(svc)) UiExecResult.Ok else UiExecResult.Failed("back_failed")
                 if (step.op == PlanOp.UI_HOME) return if (UiDriver.home(svc)) UiExecResult.Ok else UiExecResult.Failed("home_failed")
@@ -877,6 +881,14 @@ object PlanRunner {
             }
 
             override fun performRecoveryAction(action: StepAction, pkg: String): UiExecResult {
+                val tool=when(action.action){
+                    StepActionType.TYPE -> "input_text"
+                    StepActionType.TAP -> "tap_node"
+                    StepActionType.SCROLL -> "scroll"
+                    else -> "screen_run_segment"
+                }
+                if(!ToolCatalog.available(ctx,tool) || !ToolCatalog.available(ctx,"get_screen_info"))
+                    return UiExecResult.Failed("tool_disabled")
                 val svc = ChatAccess.current ?: return UiExecResult.Failed("accessibility_disabled")
                 if (action.action == StepActionType.BACK) {
                     return if (UiDriver.back(svc)) UiExecResult.Ok else UiExecResult.Failed("back_failed")

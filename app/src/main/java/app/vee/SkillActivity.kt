@@ -41,7 +41,7 @@ class SkillActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        if (state == null && TaskClock.unlocked(this)) draft = Skills.proposal(intent.getStringExtra("command").orEmpty())
+        if (state == null && TaskClock.unlocked(this)) draft = if(intent.getStringExtra("id")=="scheduled_task_create")Routine("",emptyList()) else Skills.proposal(intent.getStringExtra("command").orEmpty())
         setIntent(Intent())
         setContent {
             VeeTheme(accentColor = accent, themeMode = themeMode) {
@@ -63,7 +63,13 @@ class SkillActivity : ComponentActivity() {
     }
 
     private fun change(old: Routine?, new: Routine?, success: String): Boolean {
-        val ok = live() && SkillClock.update(this, old, new)
+        val operation=when{
+            old==null -> "create"
+            new==null -> "delete"
+            old.enabled!=new.enabled -> "set_enabled"
+            else -> "run_now"
+        }
+        val ok = live() && ToolCatalog.available(this,"scheduled_task_"+operation) && SkillClock.update(this, old, new)
         message = if (ok) success else tr("الحالة اتغيّرت أو الحفظ فشل. راجع المهارة", "Something changed or saving failed. Check the skill")
         return ok
     }
@@ -114,7 +120,8 @@ class SkillActivity : ComponentActivity() {
     }
 
     private fun checkStep(r: Routine): Boolean {
-        if (!live() || r !in SkillClock.load(this)) { message = tr("الحالة اتغيّرت. راجع المهارة", "Something changed. Check the skill"); return false }
+        if (!live() || !ToolCatalog.available(this,"scheduled_task_run_now") || r !in SkillClock.load(this)) { message = tr("الحالة اتغيّرت. راجع المهارة", "Something changed. Check the skill"); return false }
+        if(!PlanAccess.moveAllowed(this,r.next?.move)){message="الأداة المطلوبة للخطوة مقفولة";return false}
         val reason = r.block(SkillClock.off(this), TaskClock.allowed(this), ZoneId.systemDefault())
         if (reason != null) { message = reason; return false }
         return true
@@ -167,7 +174,7 @@ class SkillActivity : ComponentActivity() {
         val vc = LocalVeeColors.current
         val c = this
         val version = SkillClock.revision
-        val rows = remember(version) { SkillClock.load(c) }
+        val rows = remember(version) { if(ToolCatalog.available(c,"scheduled_task_list"))SkillClock.load(c) else emptyList() }
         val off = remember(version) { SkillClock.off(c) }
         val edit = draft
         val req = review
@@ -459,7 +466,7 @@ class SkillActivity : ComponentActivity() {
                     val error = clean.error(Instant.now(), ZoneId.systemDefault())
                     if (error != null) message = error
                     else if(editing!=null){
-                        if(live() && SkillClock.revise(this@SkillActivity,requireNotNull(editing),clean.copy(enabled=true))){
+                        if(live() && ToolCatalog.available(this@SkillActivity,"scheduled_task_update") && SkillClock.revise(this@SkillActivity,requireNotNull(editing),clean.copy(enabled=true))){
                             editing=null;draft=null;message=tr("اتحفظ التعديل والنسخة السابقة متاحة للمراجعة", "Edit saved. The previous version is there to review")
                         }else message=tr("حالة المهارة اتغيّرت، ارجع وراجعها", "The skill changed, go back and check it")
                     }
