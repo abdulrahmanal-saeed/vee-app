@@ -181,7 +181,7 @@ object ToolCatalog {
         planned("mail_account_save", "حفظ حساب بريد", "Save mail account", ToolRisk.SENSITIVE, ToolDomain.MAIL),
         planned("mail_list", "قائمة الرسائل", "Mail list", ToolRisk.SAFE, ToolDomain.MAIL),
         planned("mail_read", "قراءة رسالة", "Read mail", ToolRisk.SENSITIVE, ToolDomain.MAIL),
-        planned("mail_send", "إرسال بريد", "Send mail", ToolRisk.SENSITIVE, ToolDomain.MAIL),
+        s("mail_send", "إرسال بريد", "Send mail", ToolRisk.SENSITIVE, ToolDomain.MAIL),
         planned("mail_delete", "حذف رسالة", "Delete mail", ToolRisk.DESTRUCTIVE, ToolDomain.MAIL),
 
         // ── المذكرات والمهام ────────────────────────────────────────
@@ -194,9 +194,9 @@ object ToolCatalog {
         planned("scheduled_task_list", "المهام المجدولة", "Scheduled tasks", ToolRisk.SAFE, ToolDomain.NOTES),
         planned("scheduled_task_create", "إنشاء مهمة مجدولة", "Create scheduled task", ToolRisk.SENSITIVE, ToolDomain.NOTES),
         planned("scheduled_task_delete", "حذف مهمة مجدولة", "Delete scheduled task", ToolRisk.DESTRUCTIVE, ToolDomain.NOTES),
-        planned("workflow_save", "حفظ أتمتة", "Save workflow", ToolRisk.SENSITIVE, ToolDomain.NOTES),
-        planned("workflow_list", "قائمة الأتمتة", "List workflows", ToolRisk.SENSITIVE, ToolDomain.NOTES),
-        planned("workflow_delete", "حذف أتمتة", "Delete workflow", ToolRisk.DESTRUCTIVE, ToolDomain.NOTES),
+        s("workflow_save", "حفظ أتمتة", "Save workflow", ToolRisk.SENSITIVE, ToolDomain.NOTES),
+        s("workflow_list", "قائمة الأتمتة", "List workflows", ToolRisk.SENSITIVE, ToolDomain.NOTES),
+        s("workflow_delete", "حذف أتمتة", "Delete workflow", ToolRisk.DESTRUCTIVE, ToolDomain.NOTES),
         planned("voice_memo_read", "قراءة مذكرة صوتية", "Read voice memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
         planned("voice_memo_update", "تعديل مذكرة صوتية", "Update voice memo", ToolRisk.SENSITIVE, ToolDomain.NOTES),
 
@@ -215,9 +215,9 @@ object ToolCatalog {
         planned("sysinfo_delete", "حذف إشعار", "Delete notification", ToolRisk.DESTRUCTIVE, ToolDomain.NOTIFY),
 
         // ── الويب ───────────────────────────────────────────────────
-        planned("web_search", "بحث ويب", "Web search", ToolRisk.SAFE, ToolDomain.WEB, "android.permission.INTERNET"),
-        planned("web_fetch", "جلب صفحة", "Fetch page", ToolRisk.SAFE, ToolDomain.WEB, "android.permission.INTERNET"),
-        planned("shopping_compare", "مقارنة أسعار", "Compare prices", ToolRisk.SAFE, ToolDomain.WEB, "android.permission.INTERNET"),
+        s("web_search", "بحث ويب", "Web search", ToolRisk.SAFE, ToolDomain.WEB, "android.permission.INTERNET"),
+        s("web_fetch", "جلب صفحة", "Fetch page", ToolRisk.SAFE, ToolDomain.WEB, "android.permission.INTERNET"),
+        s("shopping_compare", "مقارنة أسعار", "Compare prices", ToolRisk.SAFE, ToolDomain.WEB, "android.permission.INTERNET"),
 
         // ── المهارات ────────────────────────────────────────────────
         planned("list_skills", "قائمة المهارات", "List skills", ToolRisk.SAFE, ToolDomain.SKILLS),
@@ -226,8 +226,8 @@ object ToolCatalog {
         planned("remove_skill", "حذف مهارة", "Remove skill", ToolRisk.DESTRUCTIVE, ToolDomain.SKILLS),
         planned("enable_skill", "تفعيل مهارة", "Enable skill", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
         planned("disable_skill", "تعطيل مهارة", "Disable skill", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
-        planned("shortcut_save_agent_prompt", "اختصار بطلب وكيل", "Save agent shortcut", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
-        planned("shortcut_save_direct_tool", "اختصار أداة مباشرة", "Save tool shortcut", ToolRisk.SENSITIVE, ToolDomain.SKILLS)
+        s("shortcut_save_agent_prompt", "اختصار بطلب وكيل", "Save agent shortcut", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
+        s("shortcut_save_direct_tool", "اختصار أداة مباشرة", "Save tool shortcut", ToolRisk.SENSITIVE, ToolDomain.SKILLS)
     )
 
     fun byId(id: String): Tool? = all.firstOrNull { it.id == id }
