@@ -738,6 +738,12 @@ class Main : ComponentActivity() {
                             }
                         }
 
+                        "tools" -> {
+                            Box(Modifier.fillMaxSize().padding(top = 6.dp)) {
+                                ToolSettings()
+                            }
+                        }
+
                         "studio" -> {
                             Column(
                                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 24.dp),
@@ -867,6 +873,12 @@ class Main : ComponentActivity() {
                                         subtitle = if (Cloud.enabled(this@Main)) tr("متصل", "Connected") else tr("محلي بس", "On the phone only"),
                                         iconRes = R.drawable.ic_spark
                                     ) { page = "intelligence" }
+                                    HorizontalDivider(color = vc.cardBorder)
+                                    LinkRow(
+                                        title = tr("إدارة الأدوات", "Tool management"),
+                                        subtitle = tr("فعّل/عطّل الأدوات واضبط موافقتها", "Enable tools and set their approval"),
+                                        iconRes = R.drawable.ic_eye
+                                    ) { page = "tools" }
                                 }
 
                                 SectionHeader(

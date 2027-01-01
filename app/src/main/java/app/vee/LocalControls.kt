@@ -42,6 +42,8 @@ enum class LocalControl(val panel:String?=null) {
 }
 
 fun Context.localControl(command:String):Reply? {
+    deviceTool(command)?.let { return it }
+    screenTool(command)?.let { return it }
     val op=LocalControl.parse(command) ?: return null
     fun failed(text:String)=Reply(text,Mood.Confused)
     if(!TaskClock.unlocked(this) || PlanRunner.isActive() || Handoff.current!=null)

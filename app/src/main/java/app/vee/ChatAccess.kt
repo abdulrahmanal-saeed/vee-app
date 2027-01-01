@@ -79,6 +79,17 @@ class ChatAccess : AccessibilityService() {
         return runCatching { UiDriver.collectTree(root, targetPkg) }.getOrNull()
     }
 
+    /** قراءة الشاشة الحالية لأي تطبيق، بأمان: مفتوح + غير محظور + غير مستبعد. */
+    fun captureForeground(): Pair<String, UiDriver.CollectedTree>? {
+        if (!PlanRunner.isDeviceUnlocked(this)) return null
+        val root = rootInActiveWindow ?: return null
+        val pkg = root.packageName?.toString().orEmpty()
+        if (pkg.isEmpty() || PlanSchema.isBlockedPackage(pkg)) return null
+        if (pkg in book().excluded) return null
+        val tree = runCatching { UiDriver.collectTree(root, pkg) }.getOrNull() ?: return null
+        return pkg to tree
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val eventPkg = event?.packageName?.toString().orEmpty()
         if(event!=null && event.eventType in listOf(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,

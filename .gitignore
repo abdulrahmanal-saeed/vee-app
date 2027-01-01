@@ -4,6 +4,7 @@
 local.properties
 *.log
 *.apk
+*.idsig
 *.png
 !app/src/main/res/**/*.png
 
