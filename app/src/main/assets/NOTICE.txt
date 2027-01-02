@@ -14,5 +14,5 @@ Arabic and English tessdata_fast models, tesseract-ocr/tessdata_fast commit
 88169441a5a6de8aa40939d709b3db1ab4270774. License in tessdata/LICENSE.
 
 
-Vee 3D model (vee.glb), face drawing and motion rig: design "Main Character" and "Claude Duet" in the vee-character repo by the app owner.
+Vee 2D drawing (body, wardrobe, face) and motion rig: design "Main Character" and "Claude Duet" in the vee-character repo by the app owner.
 https://github.com/abdulrahmanal-saeed/vee-character/tree/main/Claude%20Duet/3d

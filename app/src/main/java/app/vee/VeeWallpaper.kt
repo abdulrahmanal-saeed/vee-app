@@ -2,6 +2,8 @@ package app.vee
 
 import android.graphics.*
 import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
 import android.view.MotionEvent
@@ -40,25 +42,30 @@ object WallpaperArt {
 }
 
 /**
- * Vee's live wallpaper: the colour gradient as before, with the 3D Vee floating on it.
+ * Vee's live wallpaper: the colour gradient as before, with the 2D Vee floating on it.
  * She breathes and blinks, turns her head when you swipe between home pages, looks where you tap,
- * and wears what you chose in the studio. Drawn at 20 fps only while the wallpaper is visible.
+ * and wears what you chose in the studio. Drawn with Canvas about 15 times a second, only while the
+ * wallpaper is visible; the gradient is drawn once into a bitmap and reused.
  */
 class VeeWallpaper:WallpaperService(){
     override fun onCreateEngine()=VeeEngine()
     inner class VeeEngine:Engine(),SharedPreferences.OnSharedPreferenceChangeListener {
-        private var loop:VeeLoop?=null
+        private val handler=Handler(Looper.getMainLooper())
         private val director=VeeDirector()
-        private val cam=VeeCamera().apply { clear=false }
-        @Volatile private var backChanged=true
-        @Volatile private var lookChanged=true
-        @Volatile private var pageX=.5f
-        @Volatile private var tapX=0f
-        @Volatile private var tapY=0f
-        @Volatile private var tapAt=0L
-        private val lookListener={ lookChanged=true; tiltFor(isVisible) }
+        private val art=VeeArt()
+        private var back:Bitmap?=null
+        private var backChanged=true
+        private var visible=false
+        private var w=0
+        private var h=0
+        private var pageX=.5f
+        private var tapX=0f
+        private var tapY=0f
+        private var tapAt=0L
+        private val lookListener={ tiltFor(visible) }
         private val motion by lazy { VeeMotion(this@VeeWallpaper,null) }
         private fun tiltFor(shown:Boolean){ if(shown && VeeLook.tilt) motion.start(true) else motion.stop() }
+        private val frame=Runnable { drawFrame() }
 
         override fun onCreate(holder:SurfaceHolder){
             super.onCreate(holder)
@@ -67,60 +74,75 @@ class VeeWallpaper:WallpaperService(){
             VeeLook.listen(lookListener)
             prefs.registerOnSharedPreferenceChangeListener(this)
         }
-        override fun onVisibilityChanged(value:Boolean){ loop?.visible=value; tiltFor(value) }
+        override fun onVisibilityChanged(value:Boolean){
+            visible=value; tiltFor(value)
+            handler.removeCallbacks(frame)
+            if(value) handler.post(frame)
+        }
         override fun onSurfaceChanged(holder:SurfaceHolder,format:Int,width:Int,height:Int){
-            backChanged=true
-            val l=loop
-            if(l==null) start(holder,width,height) else l.resize(width,height)
+            w=width; h=height; backChanged=true
+            handler.removeCallbacks(frame); handler.post(frame)
         }
         override fun onSurfaceDestroyed(holder:SurfaceHolder){
-            loop?.finish(); loop=null
+            visible=false; handler.removeCallbacks(frame)
             super.onSurfaceDestroyed(holder)
         }
         override fun onSharedPreferenceChanged(shared:SharedPreferences,key:String?){
-            if(key=="accent" || key=="darkWall"){ backChanged=true; lookChanged=true }
+            if(key=="accent" || key=="darkWall") backChanged=true
         }
         override fun onOffsetsChanged(xOffset:Float,yOffset:Float,xStep:Float,yStep:Float,xPixels:Int,yPixels:Int){ pageX=xOffset }
         override fun onTouchEvent(event:MotionEvent){
-            if(event.actionMasked==MotionEvent.ACTION_UP){
-                val holder=surfaceHolder.surfaceFrame
-                tapX=(event.x/holder.width().coerceAtLeast(1)-WallpaperArt.VEE_X)*2
-                tapY=(event.y/holder.height().coerceAtLeast(1)-WallpaperArt.VEE_Y)*2
+            if(event.actionMasked==MotionEvent.ACTION_UP && w>0 && h>0){
+                tapX=(event.x/w-WallpaperArt.VEE_X)*2
+                tapY=(event.y/h-WallpaperArt.VEE_Y)*2
                 tapAt=SystemClock.uptimeMillis()
             }
         }
 
-        private fun start(holder:SurfaceHolder,width:Int,height:Int){
+        private fun drawFrame(){
+            handler.removeCallbacks(frame)
+            if(!visible || w<=0 || h<=0) return
             val app=this@VeeWallpaper
-            loop=VeeLoop(app,holder.surface,width,height,frameMs=66,samples=0,onDemand=false){ scene,w,h,now ->
-                val tone=app.accent
-                if(backChanged){
-                    backChanged=false
-                    val bw=min(w,720); val bh=(h.toFloat()*bw/w.coerceAtLeast(1)).roundToInt().coerceAtLeast(1)
-                    val bmp=Bitmap.createBitmap(bw,bh,Bitmap.Config.ARGB_8888)
-                    WallpaperArt.draw(Canvas(bmp),bw.toFloat(),bh.toFloat(),tone,app.prefs.getBoolean("darkWall",false))
-                    scene.background(bmp); bmp.recycle()
+            val tone=app.accent
+            if(backChanged || back==null){
+                backChanged=false
+                back?.recycle()
+                val bw=min(w,720); val bh=(h.toFloat()*bw/w).roundToInt().coerceAtLeast(1)
+                back=Bitmap.createBitmap(bw,bh,Bitmap.Config.ARGB_8888).also {
+                    WallpaperArt.draw(Canvas(it),bw.toFloat(),bh.toFloat(),tone,app.prefs.getBoolean("darkWall",false))
                 }
-                if(lookChanged){ lookChanged=false; scene.look(tone,VeeLook.ear) }
-                scene.drawBackground(w,h)
-                val p=director.pose(now)
-                // she looks toward a tap for a couple of seconds, and turns a little with the home pages
-                val tap=((2500-(now-tapAt))/2500f).coerceIn(0f,1f)
-                p.lookX+=tapX*.5f*tap; p.lookY+=tapY*.4f*tap
-                p.weatherAt(VeeLook.weather.ifEmpty { null },now/1000f,tone)
-                // gyro parallax, as in the behaviours lab
-                p.x+=motion.tx*24; p.y+=motion.ty*16; p.ringTilt-=motion.tx*8
-                val size=(w*WallpaperArt.VEE_SIZE).roundToInt()
-                cam.w=size; cam.h=size
-                cam.x=(w*WallpaperArt.VEE_X-size/2f).roundToInt()
-                cam.y=(h-(h*WallpaperArt.VEE_Y+size/2f)).roundToInt()
-                cam.yaw=(pageX-.5f)*.5f
-                scene.draw(p,tone,VeeLook.worn,cam,now/1000f)
-            }.also { it.visible=isVisible; it.start() }
+            }
+            val canvas=runCatching { surfaceHolder.lockHardwareCanvas() }.getOrNull() ?: runCatching { surfaceHolder.lockCanvas() }.getOrNull()
+            if(canvas!=null){
+                try {
+                    back?.let { canvas.drawBitmap(it,null,Rect(0,0,w,h),paint) }
+                    val now=SystemClock.uptimeMillis()
+                    val p=director.pose(now)
+                    // she looks toward a tap for a couple of seconds, and turns a little with the home pages
+                    val tap=((2500-(now-tapAt))/2500f).coerceIn(0f,1f)
+                    p.lookX+=tapX*.5f*tap+(pageX-.5f)*.5f; p.lookY+=tapY*.4f*tap
+                    p.weatherAt(VeeLook.weather.ifEmpty { null },now/1000f,tone)
+                    // gyro parallax, as in the behaviours lab
+                    p.x+=motion.tx*24; p.y+=motion.ty*16; p.ringTilt-=motion.tx*8
+                    val size=w*WallpaperArt.VEE_SIZE
+                    canvas.save()
+                    canvas.translate(w*WallpaperArt.VEE_X-size/2,h*WallpaperArt.VEE_Y-size/2)
+                    VeeArt.frame(canvas,size,size,VeeArt.FULL)
+                    art.draw(canvas,p,tone,VeeLook.worn,VeeLook.ear,now/1000f)
+                    canvas.restore()
+                } finally {
+                    runCatching { surfaceHolder.unlockCanvasAndPost(canvas) }
+                }
+            }
+            handler.postDelayed(frame,66L)
         }
+        private val paint=Paint(Paint.FILTER_BITMAP_FLAG)
+
         override fun onDestroy(){
-            loop?.finish(); loop=null
+            visible=false
+            handler.removeCallbacks(frame)
             motion.stop()
+            back?.recycle(); back=null
             VeeLook.unlisten(lookListener)
             prefs.unregisterOnSharedPreferenceChangeListener(this)
             super.onDestroy()

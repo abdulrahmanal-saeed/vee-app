@@ -137,7 +137,7 @@ fun Main.Designer(tone: Color) {
             }
             var visible by remember { mutableStateOf(true) }
             AndroidView(
-                factory = { Vee3DView(it,settleOnIdle=true) },
+                factory = { VeeView(it,settleOnIdle=true) },
                 modifier = Modifier.align(Alignment.TopCenter)
                     .offset(y = (254 * WallpaperArt.VEE_Y - 138 * WallpaperArt.VEE_SIZE / 2).dp)
                     .size((138 * WallpaperArt.VEE_SIZE).dp)

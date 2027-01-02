@@ -3,7 +3,7 @@ package app.vee
 import android.content.Context
 import org.json.JSONObject
 
-/** One piece of Vee's 3D wardrobe. Face pieces are drawn on her screen; the rest are 3D meshes. */
+/** One piece of Vee's wardrobe. Face pieces are drawn on her screen; the rest on and around her body. */
 class VeeItem(val id:String,val slot:String,val title:String)
 
 /** A ready look: the pieces, an optional ear colour and the face she makes in it. */
@@ -18,7 +18,7 @@ object VeeSignals {
     fun voice(now:Long)=if(now-at<300) level else 0f
 }
 
-/** What Vee wears and her ear colour, kept in the app's settings and shared by every 3D Vee on screen. */
+/** What Vee wears and her ear colour, kept in the app's settings and shared by every Vee on screen. */
 object VeeLook {
     /** All 21 pieces of the wardrobe page, in its slot order: head, ears, face, body, charm. */
     val ITEMS=listOf(

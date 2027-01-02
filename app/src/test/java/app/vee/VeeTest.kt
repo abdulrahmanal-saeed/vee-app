@@ -4,40 +4,9 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
 import kotlin.math.abs
-import kotlin.math.sqrt
 
-class Vee3DTest {
-    private val glb by lazy {
-        val f=listOf("src/main/assets/vee.glb","app/src/main/assets/vee.glb").map(::File).first { it.exists() }
-        Glb.parse(f.readBytes())
-    }
-
-    @Test fun modelHasTheNamedParts(){
-        for(n in listOf("Vee","shadow","body","head","shell","shell_slot","screen","ear_L","ear_R","ear_L_cap","ear_R_cap",
-            "ring_1","ring_2","ring_1_spin","ring_2_spin","ring_1_tube","ring_2_tube","comet_1","comet_2"))
-            assertTrue("missing $n",glb.node(n)>=0)
-        assertEquals(listOf("ears_silver","ears_gold","ears_copper","ears_ice"),glb.variants)
-        assertEquals(2,glb.images.size)
-        // PNG signature on both embedded images
-        for(img in glb.images) assertEquals(0x89.toByte(),img[0])
-    }
-
-    @Test fun meshesAreValid(){
-        for(prims in glb.meshes) for(m in prims){
-            val n=m.positions.size/3
-            assertEquals(n*3,m.normals.size); assertEquals(n*2,m.uvs.size)
-            assertEquals(0,m.indices.size%3)
-            assertTrue(m.indices.all { (it.toInt() and 0xffff)<n })
-        }
-        val ear=glb.meshes[glb.nodes[glb.node("ear_L")].mesh!!][0]
-        assertEquals(4,ear.variants.size)
-        assertEquals("ear_ice",glb.materials[ear.variants[glb.variant("ears_ice")]!!].name)
-        // the screen sits just in front of the shell, so it never sinks into it
-        val screen=glb.meshes[glb.nodes[glb.node("screen")].mesh!!][0]
-        var maxZ=0f; for(i in 2 until screen.positions.size step 3) maxZ=maxOf(maxZ,screen.positions[i])
-        assertTrue(maxZ>1f)
-    }
-
+/** The 2D Vee: rig timings and poses, the wardrobe data, the shape reader and the drawing's geometry. */
+class VeeTest {
     @Test fun rigListsMatchThePages(){
         assertEquals(listOf("Idle","Happy","Wink","Curious","Worried","Surprised","Focus","Love","StarStruck","Sleepy","Charging","Listening"),
             VeeRig.EXPRESSIONS.map { it.id })
@@ -102,34 +71,70 @@ class Vee3DTest {
         assertTrue(d.pose(3300).y < VeeRig.held("Happy",3.3f).y)
     }
 
-    @Test fun mathMatchesHandResults(){
-        val m=M4.trs(floatArrayOf(1f,2f,3f),Quat.axis(0f,0f,1f,(Math.PI/2).toFloat()),floatArrayOf(2f,2f,2f))
-        val p=M4.apply(m,1f,0f,0f)
-        assertEquals(1f,p[0],1e-5f); assertEquals(4f,p[1],1e-5f); assertEquals(3f,p[2],1e-5f)
-        // three.js Euler XYZ: rotation.x tips the face (+Z) down
-        val q=Quat.euler(.3f,0f,0f)
-        val f=M4.apply(M4.trs(floatArrayOf(0f,0f,0f),q,floatArrayOf(1f,1f,1f)),0f,0f,1f)
-        assertTrue(f[1]<0f)
-        // normal matrix of a non-uniform scale keeps normals perpendicular
-        val n=M4.normal(M4.trs(floatArrayOf(0f,0f,0f),Quat.ID,floatArrayOf(1f,4f,1f)))
-        assertEquals(.25f,n[4],1e-5f)
-        val c=M4.apply(M4.mul(M4.perspective(30f,1f,1.5f,40f),M4.lookAt(floatArrayOf(0f,0f,7f),floatArrayOf(0f,0f,0f))),0f,0f,0f)
-        assertEquals(0f,c[0]/c[3],1e-5f); assertEquals(0f,c[1]/c[3],1e-5f)
+    private class Recorder:PathSink {
+        val ops=ArrayList<String>(); var x=0f; var y=0f
+        override fun moveTo(x:Float,y:Float){ ops+="M"; this.x=x; this.y=y }
+        override fun lineTo(x:Float,y:Float){ ops+="L"; this.x=x; this.y=y }
+        override fun quadTo(x1:Float,y1:Float,x:Float,y:Float){ ops+="Q"; this.x=x; this.y=y }
+        override fun cubicTo(x1:Float,y1:Float,x2:Float,y2:Float,x:Float,y:Float){ ops+="C"; this.x=x; this.y=y }
+        override fun close(){ ops+="Z" }
     }
 
-    @Test fun wardrobeShapesAreClean(){
-        val shapes=listOf(Shapes.sphere(1f,24,12),Shapes.sphere(1.045f,48,24,0f,6.283f,0f,.93f),Shapes.torus(1f,.1f,12,32),
-            Shapes.torus(1.1f,.06f,16,64,3.1416f),Shapes.cylinder(.43f,.47f,.2f,48,open=true),Shapes.cone(.3f,.75f,40),Shapes.box(1f,2f,3f))
-        for(s in shapes){
-            val n=s.positions.size/3
-            assertTrue(s.indices.all { (it.toInt() and 0xffff)<n })
-            for(i in 0 until n){
-                val l=sqrt(s.normals[i*3]*s.normals[i*3]+s.normals[i*3+1]*s.normals[i*3+1]+s.normals[i*3+2]*s.normals[i*3+2])
-                assertEquals(1f,l,1e-3f)
-            }
-        }
-        assertEquals(VeeColor.mix(VeeColor.ACCENT,VeeColor.WHITE,.55f),0xFFB8B0DB.toInt())
-        assertTrue(abs(VeeRig.gestureAt("Dance",.0f).beat-1f)<1e-4f)
+    @Test fun shapeReaderFollowsTheRigsPaths(){
+        assertEquals(listOf(-36f,-58f,20f,.5f,1e-3f),SvgPath.tokens("-36-58 20 .5 1e-3"))
+        // relative commands, lines after a move, and close
+        val r=Recorder(); SvgPath.parse("M650,880 l8,30 M668,882 l6,30 M686,880 l6,28",r)
+        assertEquals(listOf("M","L","M","L","M","L"),r.ops); assertEquals(692f,r.x,1e-3f); assertEquals(908f,r.y,1e-3f)
+        val q=Recorder(); SvgPath.parse("M470,190 Q507,168 470,190 Z M-30,10 q7.5,-12 15,0 t15,0 t15,0",q)
+        assertEquals(listOf("M","Q","Z","M","Q","Q","Q"),q.ops); assertEquals(15f,q.x,1e-3f); assertEquals(10f,q.y,1e-3f)
+        // an arc ends exactly where it says, as cubic curves
+        val a=Recorder(); SvgPath.parse("M470,190 A220,130 0 0 1 910,190",a)
+        assertTrue(a.ops.drop(1).all { it=="C" }); assertEquals(910f,a.x,1e-3f); assertEquals(190f,a.y,1e-3f)
+        val h=Recorder(); SvgPath.parse("M280,650 A282,282 0 0 0 720,650",h)
+        assertEquals(720f,h.x,1e-3f)
+        val l=Recorder(); SvgPath.parse("M-36,-58 a20,20 0 1 0 16,34 a15,15 0 1 1 -16,-34 Z",l)
+        assertEquals(-36f,l.x,1e-3f); assertEquals(-58f,l.y,1e-3f); assertEquals("Z",l.ops.last())
+    }
+
+    @Test fun everyShapeInTheDrawingParses(){
+        val src=listOf("src/main/java/app/vee/VeeArt.kt","app/src/main/java/app/vee/VeeArt.kt").map(::File).first { it.exists() }.readText()
+        val paths=Regex("\"(M[-0-9., MLHVCSQTAZmlhvcsqtaz]+)\"").findAll(src).map { it.groupValues[1] }.toList()
+        assertTrue(paths.size>40)
+        for(d in paths){ val r=Recorder(); SvgPath.parse(d,r); assertEquals(d,"M",r.ops.first()); assertTrue(d,r.ops.size>1) }
+        // every wardrobe piece is drawn: body pieces in VeeArt, face pieces on the screen in VeeFace
+        val face=File(File(listOf("src/main/java/app/vee","app/src/main/java/app/vee").first { File(it).exists() }),"VeeFace.kt").readText()
+        for(it in VeeLook.ITEMS) assertTrue(it.id,"\"${it.id}\" ->" in (if(it.slot=="face") face else src))
+    }
+
+    @Test fun earsAndRingsMatchTheRig(){
+        val p=VeePose()
+        val l=VeeRig.earPos(p,"L"); val r=VeeRig.earPos(p,"R")
+        assertEquals(228f,l.cx,1e-3f); assertEquals(772f,r.cx,1e-3f); assertEquals(1f,l.k,1e-3f)
+        // looking right: the right ear narrows and everything shifts right
+        p.lookX=.5f
+        val r2=VeeRig.earPos(p,"R"); val l2=VeeRig.earPos(p,"L")
+        assertEquals(.775f,r2.k,1e-3f); assertEquals(500+272*1.03f+12,r2.cx,1e-3f); assertEquals(500-272*.94f+12,l2.cx,1e-3f)
+        // a quarter turn: the right ear goes behind her, the left comes to the front
+        assertTrue(VeeRig.earPos(VeePose().apply { spin=.25f },"R").z<0f); assertTrue(VeeRig.earPos(VeePose().apply { spin=.25f },"L").z>0f)
+        // the rings cross in front of her at the bottom (angle pi/2) and behind at the top
+        val front=VeeRig.ringPoint(VeeRig.RINGS[0],(Math.PI/2).toFloat(),0f,1f)
+        assertTrue(front[2]>0f && front[1]>552f)
+        val back=VeeRig.ringPoint(VeeRig.RINGS[0],(Math.PI*1.5).toFloat(),0f,1f)
+        assertTrue(back[2]<0f && back[1]<552f)
+        val tip=VeeRig.ringPoint(VeeRig.RINGS[0],0f,0f,1f)
+        assertEquals(500+392*Math.cos(Math.toRadians(15.0)).toFloat(),tip[0],1e-2f)
+    }
+
+    @Test fun screenFollowsTheLookAndHidesWhenSheTurnsAway(){
+        val still=VeeRig.screenAt(VeePose())
+        assertArrayEquals(floatArrayOf(0f,0f,1f,1f,0f),still,1e-4f)
+        val look=VeeRig.screenAt(VeePose().apply { lookX=-.5f; lookY=.5f })
+        assertEquals(-36f,look[0],1e-3f); assertEquals(26f,look[1],1e-3f); assertEquals(.94f,look[2],1e-3f)
+        assertEquals(1f,VeeRig.screenAt(VeePose().apply { spin=.5f })[4],0f)
+        assertEquals(0f,VeeRig.screenAt(VeePose().apply { spin=.02f })[4],0f)
+        // the Spin gesture turns her all the way round
+        val mid=VeeRig.gestureAt("Spin",.41f)
+        assertTrue(abs(mid.spin!!-.5f)<.2f)
     }
 
     @Test fun wardrobeHasEveryPieceAndLook(){
