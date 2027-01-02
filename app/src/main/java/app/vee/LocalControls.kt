@@ -42,6 +42,11 @@ enum class LocalControl(val panel:String?=null) {
 }
 
 fun Context.localControl(command:String):Reply? {
+    if(this !is ToolProbe && CrossPlan.parse(command)!=null){
+        if(!TaskClock.unlocked(this) || PlanRunner.isActive() || Handoff.current!=null)return Reply("في طلب شغال أو الجهاز مقفول",Mood.Confused)
+        startActivity(Intent(this,CrossReview::class.java).putExtra("goal",command))
+        return Reply("براجع التطبيقات بالترتيب",Mood.Idle)
+    }
     if(this !is ToolProbe && ScreenFind.parse(command)!=null)return null
     if(this !is ToolProbe && TaskClock.unlocked(this) && !PlanRunner.isActive() && Handoff.current==null &&
         (command.startsWith("خططي ") || OpenTools.separator.containsMatchIn(command) || ToolCatalog.byId(command.substringBefore(':').trim())!=null)){

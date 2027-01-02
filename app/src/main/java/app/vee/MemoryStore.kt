@@ -4,10 +4,23 @@ import android.content.Context
 import java.time.LocalDate
 
 private const val memoryKey="veeMemory1"
-fun Context.book()=MemoryBook.decode(prefs.getString(memoryKey,null))
+// Hot path for accessibility events. The decoded book is immutable.
+private val memoryCache=object{
+    var raw:String?=null
+    var value=MemoryBook()
+}
+fun Context.book():MemoryBook=synchronized(memoryCache){
+    val raw=prefs.getString(memoryKey,null)
+    if(raw!=memoryCache.raw){
+        memoryCache.value=MemoryBook.decode(raw)
+        memoryCache.raw=raw
+    }
+    memoryCache.value
+}
 fun Context.changeBook(transform:(MemoryBook)->MemoryBook):MemoryBook {
     val before=book()
     val next=transform(before)
+    if(next==before)return before
     if(!next.enabled || next.items.isEmpty() || before.excluded!=next.excluded || next.items.size<before.items.size)
         IntentKnowledge.forgetVisit()
     prefs.edit().putString(memoryKey,next.encode()).apply()

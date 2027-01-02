@@ -28,6 +28,8 @@ class PlanRunnerTest {
         var recipeCalls = mutableListOf<String>()
         var uiCalls = mutableListOf<String>()
         var recoveryCalls = 0
+        var foreground=""
+        override fun foregroundMatches(pkg:String)=foreground==pkg
         var auditLogs = mutableListOf<Pair<String, String>>()
         val scheduled = mutableListOf<Pair<Long, () -> Unit>>()
         var lastStatus: PlanStatus? = null
@@ -201,6 +203,35 @@ class PlanRunnerTest {
         assertEquals(PlanState.STEP_WAIT,machine.state)
         machine.onAccessibilityFrame(pkg,UiSnapshot(pkg,"",emptyList()),"","")
         assertEquals(PlanState.DONE,machine.state)
+    }
+
+    @Test
+    fun missedLaunchEventDoesNotReopenTheApp(){
+        val env=FakeEnv()
+        val pkg="com.example.reader"
+        val sm=PlanStateMachine(env)
+        env.snapshotProvider={error("no screen text")}
+        sm.start(StructuredPlan(PlanSchema.VERSION,"launch","",PlanRisk.SAFE,true,listOf(
+            PlanStep("open",PlanOp.APP_OPEN,pkg,expect=PlanExpect(ExpectType.PACKAGE_ANY,listOf(pkg)))
+        )))
+        env.foreground=pkg
+        env.drainScheduled()
+        assertEquals(PlanState.DONE,sm.state)
+        assertEquals(listOf("open"),env.recipeCalls)
+    }
+
+    @Test
+    fun disabledToolDoesNotRetryOrRequestRecovery(){
+        val env=FakeEnv()
+        env.recipeHandler={_,_,_,_->RecipeOutcome.Failed("tool_disabled")}
+        val sm=PlanStateMachine(env)
+        sm.start(StructuredPlan(PlanSchema.VERSION,"off","",PlanRisk.SAFE,true,listOf(
+            PlanStep("s",PlanOp.UI_TAP_NAV,"com.example.reader",onFail=OnFailPolicy.FALLBACK_UI)
+        )))
+        env.drainScheduled()
+        assertEquals(PlanState.PAUSED_ERROR,sm.state)
+        assertEquals(listOf("s"),env.recipeCalls)
+        assertEquals(0,env.recoveryCalls)
     }
 
     @Test

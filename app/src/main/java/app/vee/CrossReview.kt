@@ -1,0 +1,143 @@
+package app.vee
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.*
+
+data class CrossStep(val request:ScreenFind,val pkg:String,val alternative:String?){
+    val tools get()=buildSet {
+        add("launch_app")
+        if(request.term.isBlank() && request.direction.isBlank())return@buildSet
+        add("get_screen_info")
+        if(request.navigate)add("tap_node")
+        if(!request.navigate || request.direction.isNotBlank() || request.followUp.isNotBlank())add("scroll")
+        if(request.navigate && (request.direction.isNotBlank() || request.followUp.isNotBlank()))add("screen_run_segment")
+    }
+    fun summary()=buildString{
+        append(request.app+" • "+pkg)
+        if(request.navigate)append(" • اختاري تبويب "+request.term)
+        else if(request.term.isNotBlank())append(" • دوري على "+request.term)
+        if(request.followUp.isNotBlank())append(" • دوري على "+request.followUp)
+        if(request.direction.isNotBlank())append(if(request.direction=="up")" • لفوق" else " • لتحت")
+        if(alternative!=null)append(" • لو ملقتش النتيجة جرّبي "+alternative)
+    }
+}
+
+object CrossPlan {
+    private val launch=Regex("""^(?:افتحي?|open) (.{1,44})$""",RegexOption.IGNORE_CASE)
+    private val split=Regex("""\s+(?:وبعدين|وبعدها|وبعد كده|ثم|then)\s+(?=افتحي? |دوري |ابحثي |فين |open |find |look for )""",RegexOption.IGNORE_CASE)
+    fun parse(command:String):List<ScreenFind>?{
+        if(command.length>1400)return null
+        val parts=Spoken.commandText(command).removePrefix("خططي ").replace('،',' ').replace(Regex("""\s+""")," ").split(split)
+        if(parts.size !in 2..6)return null
+        return parts.map{part->
+            val found=ScreenFind.parse(part)
+            if(found!=null){
+                if(listOf(found.term,found.app,found.followUp,found.alternative).any{OpenTools.separator.containsMatchIn(it)})return null
+                found
+            }else{
+                val label=launch.matchEntire(part)?.groupValues?.get(1)?.trim() ?: return null
+                if(label.isBlank() || OpenTools.separator.containsMatchIn(label) || UiLookup.hasSensitiveOrBidi(label) ||
+                    PlanSchema.hasBlockedContent(label))return null
+                ScreenFind(label,"")
+            }
+        }
+    }
+    fun permitted(pkg:String)=pkg.isNotBlank() && pkg !in setOf("app.vee","android","com.android.systemui","com.android.settings") &&
+        !pkg.contains("permissioncontroller") && !PlanSchema.isBlockedPackage(pkg)
+    fun resolve(input:List<ScreenFind>,lookup:(String)->String?):List<CrossStep>?{
+        if(input.size !in 2..6)return null
+        return input.map{r->
+            val pkg=lookup(r.app)?.takeIf(::permitted) ?: return null
+            val other=if(r.alternative.isBlank())null else lookup(r.alternative)?.takeIf{permitted(it) && it!=pkg} ?: return null
+            CrossStep(r,pkg,other)
+        }
+    }
+    fun allowed(c:Context,steps:List<CrossStep>):Boolean{
+        if(!TaskClock.unlocked(c) || PlanRunner.isActive() || Handoff.current!=null || ChatAccess.current?.busy()!=false)return false
+        val off=SkillClock.off(c)
+        if(Domain.AUTO in off || Domain.VISION in off)return false
+        val excluded=c.book().excluded
+        return steps.isNotEmpty() && steps.all{step->
+            step.tools.all{ToolCatalog.available(c,it)} && listOfNotNull(step.pkg,step.alternative).all{
+                permitted(it) && it !in excluded && c.packageManager.getLaunchIntentForPackage(it)?.component?.packageName==it
+            }
+        }
+    }
+}
+
+class CrossReview:ComponentActivity(){
+    private var active by mutableStateOf(false)
+    private var started=false
+    private var result by mutableStateOf("")
+    private var deadline=0L
+    private var steps by mutableStateOf<List<CrossStep>?>(null)
+    private var scopeName=""
+    override fun onResume(){
+        super.onResume()
+        active=TaskClock.unlocked(this)
+        if(!active){finish();return}
+        if(started){
+            result=ScreenVisit.takeResult() ?: "رجعت قبل تأكيد النتيجة. وقفت باقي الخطة."
+            ScreenVisit.cancel()
+        }
+    }
+    override fun onPause(){active=false;super.onPause()}
+    override fun onCreate(savedInstanceState:Bundle?){
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if(savedInstanceState!=null || !TaskClock.unlocked(this)){finish();return}
+        val goal=intent.getStringExtra("goal").orEmpty()
+        setIntent(Intent())
+        val parsed=CrossPlan.parse(goal) ?: run{finish();return}
+        scopeName=currentStyle().name
+        deadline=SystemClock.elapsedRealtime()+60000
+        setContent { VeeTheme(accentColor=accent,themeMode=themeMode){
+            if(active){
+                val vc=LocalVeeColors.current
+                LaunchedEffect(Unit){
+                    if(!started){
+                        steps=withContext(Dispatchers.Default){
+                            runCatching{CrossPlan.resolve(parsed){(resolveApp(it) as? AppMatch.Exact)?.app?.pkg}}.getOrNull()
+                        }
+                        if(steps==null)result="مش قادرة أحدد كل التطبيقات بدقة. راجع الأسماء والاستبعادات."
+                    }
+                }
+                Column(Modifier.fillMaxSize().background(vc.backgroundBrush).safeDrawingPadding()
+                    .verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+                    Text("خطة بين التطبيقات",color=vc.text,style=MaterialTheme.typography.headlineSmall)
+                    Text(goal,color=vc.muted)
+                    val list=steps
+                    list?.forEachIndexed{i,s->Text("${i+1} • "+s.summary(),color=vc.text)}
+                    if(result.isNotEmpty())Text(result,color=vc.text)
+                    else if(list!=null){
+                        Text("هراجع ظهور كل تطبيق ونتيجة كل خطوة قبل اللي بعدها. البحث محلي بحد أقصى تمريرتين لكل تطبيق. الرجوع لـ Vee بيوقف الخطة.",color=vc.muted)
+                        Button(onClick={
+                            if(started)return@Button
+                            if(SystemClock.elapsedRealtime()>=deadline || currentStyle().name!=scopeName || !CrossPlan.allowed(this@CrossReview,list)){
+                                result="راجع تفعيل الأدوات وتسهيل الاستخدام وأسماء التطبيقات أو اطلب الخطة من جديد."
+                            }else{
+                                started=true
+                                if(!ScreenVisit.chain(this@CrossReview,list))result="مقدرتش أبدأ الخطة."
+                            }
+                        }){Text("موافقة مرة واحدة على الخطوات المعروضة")}
+                    }else Text("براجع التطبيقات…",color=vc.text)
+                    TextButton(onClick={if(started)ScreenVisit.cancel();finish()}){Text("إغلاق")}
+                }
+            }
+        }}
+    }
+}

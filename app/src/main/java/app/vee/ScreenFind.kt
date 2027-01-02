@@ -81,6 +81,9 @@ object ScreenVisit {
     fun takeResult():String?=outcome.also { outcome=null }
     private val handler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
     private class Visit(var pkg:String,val term:String,val until:Long,val navigate:Boolean,val scope:String,val direction:String,val followUp:String,var alternative:String?){
+        var route:Route?=null
+        var probes=0
+        var emptyChecks=0
         var switched=false
         var searchDirection=""
         var lastPage:Int?=null
@@ -95,6 +98,64 @@ object ScreenVisit {
         var scheduled=false
         var pages=0
 
+    }
+    private class Route(val steps:List<CrossStep>,val scope:String,val expires:Long,var index:Int=0)
+    fun chain(c:Activity,steps:List<CrossStep>):Boolean{
+        if(session!=null || !CrossPlan.allowed(c,steps))return false
+        outcome=null
+        return nextApp(c,Route(steps,c.currentStyle().name,SystemClock.elapsedRealtime()+72000))
+    }
+    private fun nextApp(c:android.content.Context,route:Route):Boolean{
+        val now=SystemClock.elapsedRealtime()
+        if(now>=route.expires || route.scope!=c.currentStyle().name || !CrossPlan.allowed(c,route.steps.drop(route.index)))return false
+        val step=route.steps[route.index]
+        val r=step.request
+        val intent=c.packageManager.getLaunchIntentForPackage(step.pkg) ?: return false
+        if(intent.component?.packageName!=step.pkg)return false
+        val v=Visit(step.pkg,r.term,minOf(now+12000,route.expires),r.navigate,route.scope,r.direction,r.followUp,step.alternative)
+        v.route=route
+        session=v
+        handler.postDelayed({if(session===v)cancel()},v.until-now)
+        return runCatching{
+            c.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            probe(v)
+            true
+        }.getOrElse {cancel();false}
+    }
+    private fun probe(v:Visit){
+        val pkg=v.pkg
+        handler.postDelayed({
+            if(session!==v || v.pkg!=pkg || v.window!=null || v.scheduled)return@postDelayed
+            val c=ChatAccess.current ?: return@postDelayed cancel()
+            if(!TaskClock.unlocked(c) || SystemClock.elapsedRealtime()>=v.until)return@postDelayed cancel()
+            val root=runCatching{c.rootInActiveWindow}.getOrNull()
+            if(root?.packageName?.toString()==pkg){
+                v.window=root.windowId
+                v.scheduled=true
+                handler.postDelayed(scan,180)
+            }else if(++v.probes<4)probe(v)
+        },if(v.probes==0)500L else 900L)
+    }
+    private fun complete(c:ChatAccess,v:Visit,ok:Boolean):Boolean{
+        val route=v.route ?: return false
+        cancel()
+        if(!TaskClock.unlocked(c) || route.scope!=c.currentStyle().name)return true
+        if(ok){
+            if(v.pkg !in c.book().excluded && c.book().canLearn(v.pkg)){
+                c.observeSuccess("launch_app")
+                if(v.attempted)c.observeSuccess("tap_node")
+                if(v.scrolled)c.observeSuccess("scroll")
+            }
+            route.index++
+            if(route.index<route.steps.size && nextApp(c,route))return true
+        }
+        outcome="اتأكدت من "+route.index+" من "+route.steps.size+" خطوات."+
+            if(route.index==route.steps.size)" خلصت الخطة." else " وقفت عند الخطوة "+(route.index+1)+" من غير تكرار."
+        val review=c.getSystemService(android.app.ActivityManager::class.java).appTasks.singleOrNull{
+            it.taskInfo.topActivity?.className==CrossReview::class.java.name
+        }
+        if(review!=null)review.moveToFront() else Toast.makeText(c,outcome,Toast.LENGTH_LONG).show()
+        return true
     }
     fun cancel(){session=null;handler.removeCallbacksAndMessages(null)}
     private fun enabled(c:android.content.Context,navigate:Boolean,direction:String,followUp:String):Boolean {
@@ -118,7 +179,7 @@ object ScreenVisit {
         val visit=Visit(pkg,term,SystemClock.elapsedRealtime()+12_000,navigate,c.currentStyle().name,direction,followUp,alternative)
         session=visit
         handler.postDelayed({if(session===visit)cancel()},12_000)
-        return runCatching {c.startActivity(intent);true}.getOrElse {cancel();false}
+        return runCatching {c.startActivity(intent);probe(visit);true}.getOrElse {cancel();false}
     }
     fun observe(c:ChatAccess,pkg:String,event:AccessibilityEvent){
         val type=event.eventType
@@ -127,6 +188,7 @@ object ScreenVisit {
             if(v.window!=null && type==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)cancel()
             return
         }
+        if(v.scheduled && !v.scrollAttempted && type==AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)return
         if(!TaskClock.unlocked(c) || SystemClock.elapsedRealtime()>=v.until || v.pkg in c.book().excluded)return cancel()
         if(v.window==null)v.window=c.rootInActiveWindow?.takeIf { it.packageName?.toString()==pkg }?.windowId ?: return
         if(v.scrollAttempted && v.direction.isNotEmpty() && type==AccessibilityEvent.TYPE_VIEW_SCROLLED &&
@@ -142,14 +204,29 @@ object ScreenVisit {
         val c=ChatAccess.current ?: return@Runnable cancel()
         runCatching {
             val now=SystemClock.elapsedRealtime()
-            if(!enabled(c,v.navigate,v.direction,v.followUp))return@Runnable cancel()
+            val current=v.route?.let{it.steps[it.index]}
+            if(current!=null){
+                if(Domain.AUTO in SkillClock.off(c) || !current.tools.all{ToolCatalog.available(c,it)})return@Runnable cancel()
+            }else if(!enabled(c,v.navigate,v.direction,v.followUp))return@Runnable cancel()
             if(now>=v.until || v.scope!=c.currentStyle().name || !TaskClock.unlocked(c) || c.busy() || PlanRunner.isActive() ||
                 v.pkg in c.book().excluded || Domain.VISION in SkillClock.off(c))return@Runnable cancel()
-            val root=c.rootInActiveWindow ?: return@Runnable cancel()
+            val root=c.rootInActiveWindow
+            if(root==null){
+                if(v.emptyChecks++<2)scheduleRescan() else cancel()
+                return@Runnable
+            }
             if(root.packageName?.toString()!=v.pkg || root.windowId!=v.window)return@Runnable cancel()
+            if(current!=null && v.term.isBlank() && v.direction.isEmpty()){
+                complete(c,v,true)
+                return@Runnable
+            }
             val tree=UiDriver.collectTree(root,v.pkg)
             val rows=tree.rawNodes.filter { it.pkg==v.pkg && it.visible && !it.password }
             if(tree.hasPassword)return@Runnable cancel()
+            if(rows.isEmpty() && !v.attempted && !v.scrollAttempted && v.emptyChecks++<2){
+                scheduleRescan()
+                return@Runnable
+            }
             if(v.tabConfirmed && TabNavigation.target(v.pkg,v.term,rows)?.selected!=true){
                 cancel()
                 outcome=tr("التبويب اتغيّر، وقفت باقي الخطوات","The tab changed. Remaining steps stopped.")
@@ -189,6 +266,7 @@ object ScreenVisit {
                     scheduleRescan()
                     return@Runnable
                 }
+                if(complete(c,v,verified))return@Runnable
                 cancel()
                 outcome=when {
                     verified && v.attempted -> tr("اتأكدت إن التبويب المطلوب اتفتح","Tab selection confirmed")
@@ -218,6 +296,7 @@ object ScreenVisit {
                     val day=java.time.LocalDate.now().toEpochDay()
                     c.changeBook { it.verifiedTab(v.pkg,v.term,v.scope,day,v.direction) }
                 }
+                if(complete(c,v,v.scrolled))return@Runnable
                 cancel()
                 outcome=(if(v.tabConfirmed)tr("اتأكدت من التبويب • ","Tab confirmed • ") else "")+when {
                     !v.scrollAttempted -> tr("ملقتش قائمة واحدة واضحة للتمرير", "No single scrollable list found")
@@ -262,7 +341,7 @@ object ScreenVisit {
                         v.pages=0
                         v.lastPage=null
                         v.searchDirection=""
-                        if(runCatching { c.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess)
+                        if(runCatching { c.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));v.probes=0;probe(v) }.isSuccess)
                             return@Runnable
                     }
                     tr("مقدرتش أفتح التطبيق التاني","Could not open the second app")
@@ -278,6 +357,7 @@ object ScreenVisit {
                 val day=java.time.LocalDate.now().toEpochDay()
                 c.changeBook { it.verifiedSearch(v.pkg,v.term,v.scope,day,next.count) }
             }
+            if(complete(c,v,next is SearchPlan.Next.Found && next.count==1))return@Runnable
             outcome=prefix+result
             val review=c.getSystemService(android.app.ActivityManager::class.java).appTasks.singleOrNull {
                 it.taskInfo.topActivity?.className==AssistantReview::class.java.name

@@ -99,6 +99,10 @@ interface PlanEnvironment {
     fun performUiStep(step: PlanStep, pkg: String, localPerson: Person?): UiExecResult
     fun performRecoveryAction(action: StepAction, pkg: String): UiExecResult
     fun requestPlanStep(step: PlanStep, goal: String, snapshot: UiSnapshot): StepActionReply
+    fun recovery(step:PlanStep,goal:String,snapshot:UiSnapshot,done:(StepActionReply)->Unit){
+        done(requestPlanStep(step,goal,snapshot))
+    }
+    fun foregroundMatches(pkg:String):Boolean=false
     fun onArmPackage(pkg: String)
     fun onDisarm()
     fun onAudit(kind: String, status: String)
@@ -136,6 +140,8 @@ class PlanStateMachine(
     private var armedPkg: String? = null
     private var generation: Long = 0L
 
+    var frameToken:Any=Any()
+        private set
     private var waitingSinceMs: Long = 0L
     private var waitTimeoutMs: Long = 0L
     private var screenHashBefore: String = ""
@@ -320,7 +326,10 @@ class PlanStateMachine(
             return
         }
         if (env.nowMs() - waitingSinceMs >= waitTimeoutMs) {
-            handleStepFailure(step, "step_timeout")
+            val pkg=armedPkg
+            if(acceptsPackageOnly() && pkg!=null && env.foregroundMatches(pkg)){
+                onAccessibilityFrame(pkg,UiSnapshot(pkg,"",emptyList()),"","")
+            }else handleStepFailure(step, "step_timeout")
         }
     }
 
@@ -574,11 +583,13 @@ class PlanStateMachine(
     }
 
     private fun enterWait(step: PlanStep) {
+        frameToken=Any()
+        val token=frameToken
         waitingSinceMs = env.nowMs()
         waitTimeoutMs = step.timeoutMs.coerceIn(PlanSchema.MIN_TIMEOUT_MS, PlanSchema.MAX_TIMEOUT_MS).toLong()
         val gen = generation
         transition(PlanState.STEP_WAIT, stepLabel(step))
-        env.schedule(waitTimeoutMs) { onTimeoutTick(gen) }
+        env.schedule(waitTimeoutMs) { if(frameToken===token)onTimeoutTick(gen) }
     }
 
     private fun onStepSucceeded(step: PlanStep, detail: String = "") {
@@ -613,16 +624,30 @@ class PlanStateMachine(
         }
 
 
+        if(reason in setOf("tool_disabled","blocked_package","unmet_dependency","permission_denied","app_not_found","contact_not_found")){
+            env.onAuditStep(step.op.wire,currentResolvedPkg,reason,elapsedStepMs())
+            finish(if(completedSteps.isEmpty())PlanState.PAUSED_ERROR else PlanState.PARTIAL,"راجع صلاحيات الخطوة أو التطبيق المطلوب")
+            return
+        }
+        if(reason in setOf("timeout_expect","step_timeout") && step.op !in setOf(PlanOp.APP_OPEN,PlanOp.WAIT_FOR)){
+            stopUnconfirmed(step)
+            return
+        }
         // Retry with bounded backoff (300ms -> 800ms)
         val attempts = stepRetries.getOrDefault(step.id, 0)
-        if (attempts < MAX_RETRIES && reason !in setOf("blocked_package", "app_not_found", "contact_not_found")) {
+        if (attempts < MAX_RETRIES) {
             val delay = RETRY_BACKOFF_MS.getOrElse(attempts) { 800L }
             stepRetries[step.id] = attempts + 1
             retriesForStep = attempts + 1
             val gen = generation
             transition(PlanState.RECOVERING, "بجرّب تاني ${stepLabel(step)}")
             env.schedule(delay) {
-                if (gen == generation && state == PlanState.RECOVERING) {
+                if (gen == generation && state == PlanState.RECOVERING && activePlan?.steps?.getOrNull(stepIndex)==step) {
+                    if(!env.isUnlocked()){cancel("اتقفل الجهاز");return@schedule}
+                    if(acceptsPackageOnly() && currentResolvedPkg.isNotEmpty() && env.foregroundMatches(currentResolvedPkg)){
+                        onStepSucceeded(step)
+                        return@schedule
+                    }
                     executeCurrentStep(bypassJitGate = true)
                 }
             }
@@ -641,38 +666,38 @@ class PlanStateMachine(
             if (snap != null && snap.nodes.isNotEmpty()) {
                 recoveryCallsUsed++
                 transition(PlanState.RECOVERING, "بسترجع ${stepLabel(step)}")
-                val reply = env.requestPlanStep(step, stepLabel(step), snap)
-                val action = reply.action
-                if (action != null && isSafeRecoveryAction(action, snap)) {
-                    when (action.action) {
-                        StepActionType.DONE -> {
-                            onStepSucceeded(step)
-                            return
-                        }
-                        StepActionType.ASK_USER -> {
-                            disarm()
-                            finish(
-                                if (completedSteps.isNotEmpty()) PlanState.PARTIAL else PlanState.PAUSED_ERROR,
-                                action.reasonAr.ifBlank { "محتاج تدخل منك" }
-                            )
-                            return
-                        }
-                        StepActionType.TAP, StepActionType.TYPE, StepActionType.SCROLL, StepActionType.BACK -> {
-                            if (!env.isUnlocked()) {
-                                cancel("اتقفل الجهاز أثناء الاسترجاع")
-                                return
-                            }
-                            val exec = env.performRecoveryAction(action, currentResolvedPkg)
-                            if (exec is UiExecResult.Ok) {
-                                enterWait(step)
-                                return
-                            }
+                val gen=generation
+                val index=stepIndex
+                val until=env.nowMs()+12000
+                fun pending()=gen==generation && index==stepIndex && state==PlanState.RECOVERING
+                env.recovery(step,stepLabel(step),snap){reply->
+                    if(!pending())return@recovery
+                    if(!env.isUnlocked()){cancel("اتقفل الجهاز أثناء الاسترجاع");return@recovery}
+                    val action=reply.action
+                    if(env.nowMs()>=until || action==null || !isSafeRecoveryAction(action,snap)){
+                        failStep(step,reason)
+                        return@recovery
+                    }
+                    when(action.action){
+                        StepActionType.DONE -> enterWait(step)
+                        StepActionType.ASK_USER -> finish(if(completedSteps.isEmpty())PlanState.PAUSED_ERROR else PlanState.PARTIAL,
+                            action.reasonAr.ifBlank{"محتاج تدخل منك"})
+                        else -> {
+                            if(env.captureSnapshot(currentResolvedPkg).first!=snap){
+                                failStep(step,"screen_changed")
+                            }else if(env.performRecoveryAction(action,currentResolvedPkg) is UiExecResult.Ok)enterWait(step)
+                            else failStep(step,reason)
                         }
                     }
                 }
+                if(pending())env.schedule(12000){if(pending())failStep(step,"recovery_timeout")}
+                return
             }
         }
+        failStep(step,reason)
+    }
 
+    private fun failStep(step:PlanStep,reason:String){
         disarm()
         env.onAuditStep(step.op.wire, currentResolvedPkg, reason, elapsedStepMs())
         stepStartedAtMs = 0L
@@ -755,6 +780,7 @@ object PlanRunner {
     private var machine: PlanStateMachine? = null
     @Volatile
     private var activeCommandId: String = ""
+    private val recoveryWorker by lazy{java.util.concurrent.Executors.newSingleThreadExecutor()}
 
     fun isDeviceUnlocked(context: Context): Boolean {
         val km = context.getSystemService(KeyguardManager::class.java) ?: return false
@@ -769,6 +795,7 @@ object PlanRunner {
     fun isActive(): Boolean = machine?.isActive() == true
 
     fun armedPackage(): String? = machine?.armedPackage()
+    fun frameToken(pkg:String):Any?=machine?.takeIf{it.state==PlanState.STEP_WAIT && it.armedPackage()==pkg}?.frameToken
     fun acceptPackageOnly(pkg:String):Boolean {
         val m=machine ?: return false
         if(m.armedPackage()!=pkg || !m.acceptsPackageOnly())return false
@@ -782,6 +809,7 @@ object PlanRunner {
         approvalMode: ApprovalMode = ApprovalMode.UPFRONT_BATCH,
         commandId: String = ""
     ) {
+        if(isActive())return
         val ctx = context.applicationContext
         appContext = ctx
         activeCommandId = commandId.ifBlank { plan.planId }
@@ -815,7 +843,9 @@ object PlanRunner {
 
             override fun captureSnapshot(pkg: String): Pair<UiSnapshot?, String> {
                 if(!ToolCatalog.available(ctx,"get_screen_info"))return null to ""
+                if(pkg in ctx.book().excluded)return null to ""
                 val tree = ChatAccess.current?.captureCurrent(pkg) ?: return null to ""
+                if(tree.hasPassword)return null to ""
                 val snap = UiLookup.buildRedactedSnapshot(
                     pkg = pkg,
                     screenHint = tree.headerText,
@@ -915,6 +945,22 @@ object PlanRunner {
             override fun requestPlanStep(step: PlanStep, goal: String, snapshot: UiSnapshot): StepActionReply =
                 Cloud.requestPlanStep(ctx, step, goal, snapshot, isDeviceUnlocked(ctx), activeCommandId)
 
+            override fun recovery(step:PlanStep,goal:String,snapshot:UiSnapshot,done:(StepActionReply)->Unit){
+                val owner=machine
+                recoveryWorker.execute{
+                    val reply=if(machine===owner && activeCommandId==executionId && isUnlocked() &&
+                        ToolCatalog.available(ctx,"get_screen_info") && PlanAccess.allowed(ctx,step.op) &&
+                        snapshot.pkg !in ctx.book().excluded)
+                        Cloud.requestPlanStep(ctx,step,goal,snapshot,true,executionId)
+                    else StepActionReply()
+                    main.post{if(machine===owner)done(reply)}
+                }
+            }
+            override fun foregroundMatches(pkg:String):Boolean{
+                if(!isUnlocked() || pkg in ctx.book().excluded || PlanSchema.isBlockedPackage(pkg) ||
+                    !ToolCatalog.available(ctx,"launch_app"))return false
+                return runCatching{ChatAccess.current?.rootInActiveWindow?.packageName?.toString()==pkg}.getOrDefault(false)
+            }
             override fun onArmPackage(pkg: String) {
                 // Strict gate is read via PlanRunner.armedPackage() inside ChatAccess.onAccessibilityEvent()
             }

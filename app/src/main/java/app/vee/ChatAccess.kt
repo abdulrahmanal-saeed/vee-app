@@ -27,6 +27,8 @@ class ChatAccess : AccessibilityService() {
     }
 
     private val main = Handler(Looper.getMainLooper())
+    private val frames=FrameBatch()
+    private val frameHandler=Handler(Looper.getMainLooper())
     private data class Request(val d: Dictation, val person: Person, val until: Long, val callback: (Boolean) -> Unit)
     private var request: Request? = null
 
@@ -55,6 +57,8 @@ class ChatAccess : AccessibilityService() {
 
     fun cancel() {
         request = null
+        frames.clear()
+        frameHandler.removeCallbacksAndMessages(null)
         main.removeCallbacksAndMessages(null)
     }
 
@@ -142,6 +146,15 @@ class ChatAccess : AccessibilityService() {
         // 2. PlanRunner strict programmatic lock: ignore EVERY package unless explicitly armed
         val armedPkg = PlanRunner.armedPackage() ?: return
         if (eventPkg != armedPkg) return
+        val token=PlanRunner.frameToken(armedPkg) ?: return
+        if(!frames.offer(token))return
+        frameHandler.postDelayed({
+            if(frames.consume(token) && current===this && PlanRunner.frameToken(armedPkg)===token)
+                processFrame(armedPkg)
+        },80)
+    }
+
+    private fun processFrame(armedPkg:String) {
         if (PlanSchema.isBlockedPackage(armedPkg) || !PlanRunner.isDeviceUnlocked(this)) {
             PlanRunner.cancel("اتقفل الجهاز أو التطبيق محظور")
             return
@@ -155,7 +168,9 @@ class ChatAccess : AccessibilityService() {
             val root = rootInActiveWindow ?: return
             if (root.packageName?.toString() != armedPkg) return
             if(PlanRunner.acceptPackageOnly(armedPkg))return
+            if(!ToolCatalog.available(this,"get_screen_info")){PlanRunner.cancel("قراءة الشاشة مقفولة");return}
             val tree = UiDriver.collectTree(root, armedPkg)
+            if(tree.hasPassword){PlanRunner.cancel("شاشة خاصة");return}
             val snapshot = UiLookup.buildRedactedSnapshot(
                 pkg = armedPkg,
                 screenHint = tree.headerText,
@@ -182,4 +197,20 @@ fun Context.openDictation(d: Dictation, p: Person, callback: (Boolean) -> Unit):
     } catch (_: Exception) {
         false
     }
+}
+
+/** Main-thread, leading-edge scheduling with one fresh read per wait token. */
+internal class FrameBatch {
+    private var pending:Any?=null
+    fun offer(token:Any):Boolean{
+        if(pending===token)return false
+        pending=token
+        return true
+    }
+    fun consume(token:Any):Boolean{
+        if(pending!==token)return false
+        clear()
+        return true
+    }
+    fun clear(){pending=null}
 }
