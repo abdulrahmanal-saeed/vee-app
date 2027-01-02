@@ -61,7 +61,7 @@ class GuideActivity:ComponentActivity(){
                 text={Text("تأكد التغيير ده؟ المهارة الجديدة بتتحفظ معطّلة، والتعديل بيحافظ على حالة التفعيل.")},
                 confirmButton={Button(onClick={
                     pending=null
-                    runCatching{check(ok(entry)&&ok(id));lib=GuideStore.change(this,fn);home();message="تم الحفظ"}
+                    runCatching{check(ok(entry)&&ok(id));lib=GuideStore.change(this,fn);observeSuccess(id);lib=GuideStore.load(this);home();message="تم الحفظ"}
                         .onFailure{message="راجع التفعيل والإصدار الحالي وافتح المكتبة من جديد"}
                 }){Text("تأكيد")}},dismissButton={TextButton(onClick={pending=null}){Text("إلغاء")}})
         }
@@ -114,6 +114,8 @@ class GuideActivity:ComponentActivity(){
                     item {
                         SelectionContainer{Text(current.guide.markdown,color=vc.text)}
                         Button(onClick={ask(if(current.enabled)"disable_skill" else "enable_skill"){it.toggle(current,!current.enabled)}}){Text(if(current.enabled)"تعطيل" else "تفعيل")}
+                        if(current.enabled && GuideStore.allowed(this@GuideActivity,current))
+                            Button(onClick={if(GuideStore.allowed(this@GuideActivity,current))reviewTools(current.guide.tools.joinToString(" ثم "))}){Text("مراجعة أدوات المهارة بالترتيب")}
                         for(id in current.guide.tools)if(id in ExtraRequests.labels)
                             TextButton(enabled=GuideStore.allowed(this@GuideActivity,current),onClick={
                                 if(GuideStore.load(this@GuideActivity).find(current.guide.name)==current && GuideStore.allowed(this@GuideActivity,current))extraTool(id)

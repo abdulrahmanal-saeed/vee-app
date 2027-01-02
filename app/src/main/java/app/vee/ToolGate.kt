@@ -32,10 +32,17 @@ object ToolGate {
         val now=SystemClock.elapsedRealtime()
         val scope=a.currentStyle().name
         val slot=scope+"|"+id
+        fun invokeAction():Reply {
+            val before=Evidence.snapshot(a,id)
+            val result=runCatching(action).getOrElse { stopped() }
+            if(live() && Evidence.classify(id,result.mood,tool.status==ToolStatus.HANDOFF,
+                before!=Evidence.snapshot(a,id))==ToolOutcome.VERIFIED)a.observeSuccess(id)
+            return result
+        }
         val decision=decide(tool,true,policy,grants[a]?.get(slot) ?: 0,now)
         if(decision==Gate.STOP)return stopped()
         if(decision==Gate.RUN){
-            val result=runCatching(action).getOrElse { stopped() }
+            val result=invokeAction()
             return if(tool.risk==ToolRisk.SENSITIVE && result.mood==Mood.Speaking)
                 Reply(result.text,Mood.Idle) else result
         }
@@ -62,7 +69,7 @@ object ToolGate {
                     if(policy==ToolPolicy.ASK_ONCE && tool.risk!=ToolRisk.DESTRUCTIVE)
                         grants.getOrPut(a){mutableMapOf()}[slot]=SystemClock.elapsedRealtime()+60_000
                     current.dismiss()
-                    val result=runCatching(action).getOrElse { stopped() }
+                    val result=invokeAction()
                     if(live() && pending[a]==null)show(AlertDialog.Builder(a).setTitle(name)
                         .setMessage(result.text).setPositiveButton(tr("تمام","Done"),null).create())
                 }.create()
@@ -72,4 +79,4 @@ object ToolGate {
         return Reply(tr("راجع طلب الأداة","Review the tool request"),Mood.Thinking)
     }
 }
-fun Context.guarded(id:String,command:String,action:()->Reply)=ToolGate.run(this,id,command,action)
+fun Context.guarded(id:String,command:String,action:()->Reply)=if(this is ToolProbe)capture(id,command,action) else ToolGate.run(this,id,command,action)

@@ -94,7 +94,7 @@ class GuideLibraryTest {
         book=MemoryBook.decode(book.verifiedTool("travel_plan_list","HOME",3).encode())
         val tool=book.tools("HOME").single()
         assertTrue(book.tools("WORK").isEmpty())
-        assertEquals(book,book.verifiedTool("sms_list","HOME",3))
+        assertEquals(book,book.verifiedTool("unknown_tool","HOME",3))
         val p=GuideLibrary().suggest(tool).proposals.single()
         assertEquals(listOf(tool.key),GuideFormat.parse(p.markdown).tools)
         assertTrue(book.forget(tool).tools("HOME").isEmpty())

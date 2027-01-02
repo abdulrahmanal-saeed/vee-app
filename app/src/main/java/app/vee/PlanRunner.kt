@@ -929,6 +929,12 @@ object PlanRunner {
 
             override fun onAuditStep(op: String, pkg: String, result: String, durationMs: Long) {
                 ctx.recordAction(op = op, pkg = pkg, result = result, durationMs = durationMs)
+                if(result=="ok" && pkg !in ctx.book().excluded && !PlanSchema.isBlockedPackage(pkg)){
+                    val operation=PlanOp.entries.singleOrNull{it.wire==op}
+                    if(operation!=null)PlanAccess.tools(operation).singleOrNull()?.let{id->
+                        if(id in OpenTools.reads || operation==PlanOp.APP_OPEN)ctx.observeSuccess(id)
+                    }
+                }
             }
 
             override fun onStatus(status: PlanStatus) {

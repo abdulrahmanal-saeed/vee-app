@@ -254,6 +254,7 @@ class AssistantReview:ComponentActivity(){
                     }.map { it.copy(aliases=emptyList()) }
                 }
                 val current=plan
+                if(current==null && !busy)SelectTools(text)
                 if(current==null && !busy){
                     val forms=remember(text){PlanAccess.forms(text)}
                     if(forms.isNotEmpty()){

@@ -128,13 +128,23 @@ data class GuideLibrary(val rows:List<GuideRow> = GuideFormat.builtIns,val seria
     }
     fun suggest(item:MemoryItem):GuideLibrary {
         if(item.type==MemoryType.TOOL){
-            if(item.key !in MemoryBook.learnableTools || item.value!="app.vee" || item.origin!=Origin.VERIFIED || item.count<3)return this
+            val ids=item.key.split("+")
+            if(ids.size !in 1..8 || ids.distinct()!=ids || !MemoryBook.learnableTools.containsAll(ids) || item.value!="app.vee" || item.origin!=Origin.VERIFIED || item.count<3)return this
             val name="routine_"+(item.scope+"|"+item.key).hashCode().toUInt().toString(16)
-            val title=requireNotNull(ToolCatalog.byId(item.key)).nameAr
-            val raw=GuideFormat.make(name,"مراجعة أداة $title","device_control",item.key,title,
-                "افتحي نموذج $title وراجعي المدخلات مع المستخدم كل مرة.","اعرضي النتيجة بعد التنفيذ الفعلي.")
-            val p=Growth(name,0,raw,"استخدمت $title بنجاح في ${item.count} أيام مختلفة",item.scope,item.value,item.key,listOf(item.key))
-            if(find(name)!=null || p.id in ignored || proposals.any{it.target==name})return this
+            if(find(name)!=null || proposals.any{it.target==name})return this
+            val title=ids.joinToString(" ثم "){requireNotNull(ToolCatalog.byId(it)).nameAr}
+            val profile=when(ToolCatalog.byId(ids.first())!!.domain){
+                ToolDomain.SKILLS->"capability_admin"
+                ToolDomain.WEB->"web_research"
+                ToolDomain.COMM,ToolDomain.MAIL,ToolDomain.NOTIFY->"communication"
+                ToolDomain.LOCATION->"navigation"
+                ToolDomain.APPS,ToolDomain.SCREEN,ToolDomain.CAMERA->"app_gui"
+                else->"device_control"
+            }
+            val raw=GuideFormat.make(name,"مراجعة أداة $title",profile,ids.joinToString(", "),title.take(64),
+                "راجعي الأداة $title والمدخلات المطلوبة من جديد. التزمي بسياسة الأداة.","اتأكدي من النتيجة أو اطلبي مراجعة التسليم.")
+            val p=Growth(name,0,raw,"استخدمت $title بنجاح في ${item.count} أيام مختلفة",item.scope,item.value,item.key,ids)
+            if(p.id in ignored)return this
             return copy(proposals=(listOf(p)+proposals).take(24))
         }
         if(PlanSchema.isBlockedPackage(item.value) || item.count<3 || item.origin!=Origin.VERIFIED || item.type !in setOf(MemoryType.TAB,MemoryType.SEARCH))return this
@@ -234,7 +244,7 @@ object GuideStore {
         if(!TaskClock.unlocked(c))return
         val scope=c.currentStyle().name
         val off=SkillClock.off(c)
-        val evidence=if(Domain.AUTO in off)emptyList() else memory.tools(scope).filter{ToolCatalog.available(c,it.key)} +
+        val evidence=if(Domain.AUTO in off)emptyList() else memory.tools(scope).filter{item->item.key.split("+").all{ToolCatalog.available(c,it)}} +
             if(Domain.VISION in off)emptyList() else memory.tabs(scope)+memory.searchIdeas(scope,java.time.LocalDate.now().toEpochDay())
         runCatching {
             change(c){lib->
@@ -259,7 +269,7 @@ object GuideStore {
         return TaskClock.unlocked(c) && row.enabled && (row.scope=="*" || row.scope==c.currentStyle().name) &&
             (row.pkg.isEmpty() || (memory.canLearn(row.pkg) && !PlanSchema.isBlockedPackage(row.pkg))) &&
             (row.source!="growth" || memory.items.any { it.scope==row.scope && it.value==row.pkg &&
-                (if(it.type==MemoryType.TOOL)it.key in row.guide.tools else it.key.substringAfter('|').substringBefore('|') in row.guide.triggers) && it.origin==Origin.VERIFIED && it.count>=3 }) &&
+                (if(it.type==MemoryType.TOOL)it.key.split("+")==row.guide.tools else it.key.substringAfter('|').substringBefore('|') in row.guide.triggers) && it.origin==Origin.VERIFIED && it.count>=3 }) &&
             row.guide.tools.all { ToolCatalog.available(c,it) }
     }
     fun permits(row:GuideRow,steps:List<PlanStep>)=steps.isNotEmpty() && steps.all{step->

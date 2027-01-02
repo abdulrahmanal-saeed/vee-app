@@ -48,6 +48,7 @@ object ExtraRequests {
 }
 
 fun Context.extraTool(id:String):Reply {
+    if(this is ToolProbe)return capture(id,id,null)
     if(!ToolCatalog.available(this,id) || !TaskClock.unlocked(this))return Reply("الأداة مقفولة",Mood.Confused)
     val screen=when{
         id in MoreTools.guides->GuideActivity::class.java
@@ -258,7 +259,7 @@ class ToolForm:ComponentActivity(){
                                 }
                             }else {
                                 status=MoreTools.run(this@ToolForm,id,a.trim(),b.trim())
-                                if(id in MemoryBook.learnableTools)recordSuccess()
+                                if(id in setOf("travel_plan_read","travel_plan_exists","travel_plan_append_days","system_settings_set_user_rotation","sysinfo_thread","shortcut_save_agent_prompt","shortcut_save_direct_tool"))recordSuccess()
                             }
                         }
                         "send_to_sms_message" -> {
@@ -293,7 +294,7 @@ class ToolForm:ComponentActivity(){
                             job=scope.launch {
                                 try{
                                     val result=MailBox.inbox(a,b,secret,key?.last(),key?.first(),id=="mail_delete"){generation==epoch && valid()}
-                                    if(valid() && generation==epoch)status=result
+                                    if(valid() && generation==epoch){status=result;if(id!="mail_delete")recordSuccess()}
                                 }catch(e:CancellationException){throw e}
                                 catch(_:Exception){status="تعذّر تأكيد النتيجة. راجع الحساب ورقم الرسالة قبل أي محاولة تانية."}
                                 finally {running=false}

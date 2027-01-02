@@ -75,6 +75,9 @@ private fun ToolRow(tool: Tool, onChanged: () -> Unit) {
                     )
                 }
             }
+            if(enabled && policy!=ToolPolicy.DENY && !planned && tool.id !in ExtraRequests.labels){
+                TextButton(onClick={ctx.reviewTools(tool.id)}){Text(tr("خططي","Plan"))}
+            }
             if(tool.id in ExtraRequests.labels && enabled && policy!=ToolPolicy.DENY){
                 TextButton(onClick={ctx.extraTool(tool.id)}){ Text(tr("فتح","Open")) }
             }

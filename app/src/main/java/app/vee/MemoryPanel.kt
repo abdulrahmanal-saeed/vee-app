@@ -122,7 +122,7 @@ fun Main.MemoryPanel() {
                         val name = when (m.type) {
                             MemoryType.ALIAS -> "${m.key} ← ${label(m.value)}"
                             MemoryType.CHOICE -> "${shown(Operation.valueOf(m.key).title)} ← ${label(m.value)}"
-                            MemoryType.TOOL -> (ToolCatalog.byId(m.key)?.nameAr ?: m.key)+" • "+m.count+tr(" أيام"," days")
+                            MemoryType.TOOL -> m.key.split("+").joinToString(" ← "){ToolCatalog.byId(it)?.nameAr ?: it}+" • "+m.count+tr(" أيام"," days")
                             MemoryType.SEARCH -> tr("بحث عن ","Search for ")+m.key.substringAfter('|')+" • "+label(m.value)+" • "+m.count+tr(" أيام"," days")
                             MemoryType.TAB -> label(m.value)+" • "+m.tabDescription()+" • "+m.count+tr(" أيام", " days")
                             MemoryType.SEQUENCE -> tr("${label(m.firstApp)} ثم ${label(m.value)} • ${m.count} أيام", "${label(m.firstApp)} then ${label(m.value)} • ${m.count} days")

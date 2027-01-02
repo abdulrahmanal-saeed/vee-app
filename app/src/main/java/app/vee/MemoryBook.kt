@@ -151,15 +151,23 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
         if(old!=null && day<=old.lastDay)return this
         return put(slot.copy(count=(old?.count ?: 0)+1))
     }
+    fun verifiedChain(ids:List<String>,scope:String,day:Long):MemoryBook {
+        if(ids.size !in 2..8 || ids.distinct().size!=ids.size || !learnableTools.containsAll(ids))return this
+        return recordTool(ids.joinToString("+"),scope,day)
+    }
     fun verifiedTool(id:String,scope:String,day:Long):MemoryBook {
-        if(id !in learnableTools || !canLearn("app.vee"))return this
+        if(id !in learnableTools)return this
+        return recordTool(id,scope,day)
+    }
+    private fun recordTool(id:String,scope:String,day:Long):MemoryBook {
+        if(!canLearn("app.vee"))return this
         val slot=MemoryItem(MemoryType.TOOL,id,scope,"app.vee",Origin.VERIFIED,lastDay=day)
         val old=items.find(slot::sameSlot)
         if(old!=null && day<=old.lastDay)return this
         return put(slot.copy(count=(old?.count ?: 0)+1))
     }
     fun tools(scope:String)=items.filter{it.type==MemoryType.TOOL && it.origin==Origin.VERIFIED &&
-        it.scope==scope && it.count>=3 && it.key in learnableTools && it.value=="app.vee" && canLearn(it.value)}
+        it.scope==scope && it.count>=3 && learnableTools.containsAll(it.key.split("+")) && it.value=="app.vee" && canLearn(it.value)}
     fun tabs(scope:String)=items.filter {
         it.type==MemoryType.TAB && it.scope==scope && it.origin==Origin.VERIFIED && it.count>=3 &&
             canLearn(it.value) && !PlanSchema.isBlockedPackage(it.value) && it.tabRequest()!=null
@@ -176,8 +184,7 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
         return JSONObject().put("enabled",enabled).put("blocked",JSONArray(excluded.toList())).put("items",list).toString()
     }
     companion object{
-        val learnableTools=setOf("travel_plan_create","travel_plan_list","travel_plan_update","travel_plan_append_days",
-            "calendar_local_events","system_settings_set_user_rotation","device_app_sensitive_audit")
+        val learnableTools by lazy { ToolCatalog.live().map{it.id}.toSet() }
         private val protectedPackage=Regex("vault|securefolder|password|authenticator|bitwarden|keepass|lastpass|dashlane",RegexOption.IGNORE_CASE)
         fun isProtected(pkg:String)=protectedPackage.containsMatchIn(pkg)
         fun safe(text:String):Boolean {

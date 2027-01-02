@@ -20,7 +20,7 @@ enum class LocalControl(val panel:String?=null) {
             val line=Spoken.normalized(Spoken.commandText(raw))
             when(line){
                 "البطارية كام","البطاريه كام","الشحن كام","فاضل كام في البطارية","حالة البطارية" -> return POWER
-                "المساحة الفاضية","فاضل مساحة قد ايه","المساحة المتاحة" -> return STORAGE
+                "المساحه الفاضيه","المساحة الفاضية","فاضل مساحة قد ايه","المساحة المتاحة" -> return STORAGE
                 "صوت الميديا كام","مستوي صوت الميديا" -> return VOLUME
                 "علي صوت الميديا","زودي صوت الميديا","ارفع صوت الميديا" -> return LOUDER
                 "وطي صوت الميديا","قللي صوت الميديا","خفض صوت الميديا" -> return QUIETER
@@ -42,6 +42,17 @@ enum class LocalControl(val panel:String?=null) {
 }
 
 fun Context.localControl(command:String):Reply? {
+    if(this !is ToolProbe && ScreenFind.parse(command)!=null)return null
+    if(this !is ToolProbe && TaskClock.unlocked(this) && !PlanRunner.isActive() && Handoff.current==null &&
+        (command.startsWith("خططي ") || OpenTools.separator.containsMatchIn(command) || ToolCatalog.byId(command.substringBefore(':').trim())!=null)){
+        val goal=command.removePrefix("خططي ").trim()
+        val planned=if(this is android.app.Activity)runCatching{OpenTools.bindAll(this,goal)}.getOrNull() else null
+        if(planned!=null || OpenTools.separator.containsMatchIn(goal) || ToolCatalog.byId(goal.substringBefore(':').trim())!=null){
+            startActivity(Intent(this,OpenExecution::class.java).putExtra("goal",goal))
+            return Reply("براجع الخطوات",Mood.Idle)
+        }
+        return null
+    }
     ExtraRequests.match(command)?.let { id -> return extraTool(id) }
     if(Spoken.normalized(Spoken.commandText(command)) in setOf("خدي لقطه شاشه","خدي لقطة شاشة","صوري الشاشه","صوري الشاشة","take screenshot"))
         return guarded("screenshot_take",command){
@@ -50,13 +61,13 @@ fun Context.localControl(command:String):Reply? {
         }
     if(ScreenFind.parse(command)!=null || command.startsWith("خططي "))return null
     complexTool(command)?.let { return it }
+    notesTool(command)?.let { return it }
     deviceTool(command)?.let { return it }
     screenTool(command)?.let { return it }
     systemTool(command)?.let { return it }
     networkTool(command)?.let { return it }
     appTool(command)?.let { return it }
     personalTool(command)?.let { return it }
-    notesTool(command)?.let { return it }
     webTool(command)?.let { return it }
     automationTool(command)?.let { return it }
     quickTool(command)?.let { return it }
