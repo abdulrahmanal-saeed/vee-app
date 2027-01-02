@@ -5,6 +5,21 @@ import android.graphics.Bitmap
 import kotlin.math.roundToInt
 
 object LocalFrame {
+    fun fingerprint(bitmap:Bitmap):List<Byte>{
+        val digest=java.security.MessageDigest.getInstance("SHA-256")
+        val strip=IntArray(bitmap.width*32)
+        val bytes=java.nio.ByteBuffer.allocate(strip.size*4)
+        val view=bytes.asIntBuffer()
+        for(y in 0 until bitmap.height step 32){
+            val lines=minOf(32,bitmap.height-y)
+            val n=lines*bitmap.width
+            bitmap.getPixels(strip,0,bitmap.width,0,y,bitmap.width,lines)
+            view.position(0)
+            view.put(strip,0,n)
+            digest.update(bytes.array(),0,n*4)
+        }
+        return digest.digest().toList()
+    }
     private fun scaled(src:Bitmap,w:Int,h:Int):Bitmap{
         val scale=minOf(1f,w.toFloat()/src.width,h.toFloat()/src.height)
         return if(scale==1f)src else Bitmap.createScaledBitmap(src,(src.width*scale).roundToInt().coerceAtLeast(1),

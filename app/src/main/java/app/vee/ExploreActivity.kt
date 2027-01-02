@@ -21,6 +21,7 @@ class ExploreActivity:ComponentActivity(){
     private var status by mutableStateOf("")
     private var guides by mutableStateOf<List<Pair<String,String>>>(emptyList())
     private var guiding=false
+    private var canvas=false
     private var reading=false
     private var visual by mutableStateOf(false)
     private var received=false
@@ -37,7 +38,7 @@ class ExploreActivity:ComponentActivity(){
         super.onResume()
         if(!live()){finish();return}
         if(reading){
-            if(guiding){guiding=false;ScreenVisit.cancel();status="رجعت للاستكشاف. مفيش ضغطة تلقائية."}
+            if(guiding){guiding=false;ScreenVisit.cancel();status=if(canvas)"راجع نتيجة الطلب في التطبيق. مش هكرر الضغطة." else "رجعت للاستكشاف. مفيش ضغطة تلقائية.";canvas=false}
             else if(!received){ScreenVisit.cancel();status="القراءة ما اكتملتش. جرّب تاني بعد تحميل الشاشة."}
             reading=false
         }
@@ -91,6 +92,7 @@ class ExploreActivity:ComponentActivity(){
                             OutlinedButton(onClick={
                                 if(live() && active && !reading && !navigating){
                                     received=false
+                                    canvas=false
                                     guiding=ScreenVisit.explore(this@ExploreActivity,pkg,true,name)
                                     reading=guiding
                                     guides=emptyList()
@@ -98,6 +100,20 @@ class ExploreActivity:ComponentActivity(){
                                     if(!reading)status="تعذّر تحديد الرمز"
                                 }
                             }){Text("ورّيني مكان "+title)}
+                            if(name in CanvasAction.names && ToolCatalog.available(this@ExploreActivity,"tap_node")){
+                                Text("لو الرمز في شريط واضح وثابت في لقطتين جديدتين هضغط عليه مرة واحدة. شكل الرمز مش ضمان لوظيفته.",color=vc.muted)
+                                OutlinedButton(onClick={
+                                    if(live() && active && !reading && !navigating){
+                                        received=false
+                                        canvas=true
+                                        guiding=ScreenVisit.explore(this@ExploreActivity,pkg,true,name,true)
+                                        reading=guiding
+                                        guides=emptyList()
+                                        visual=false
+                                        if(!reading)status="تعذّر بدء الطلب"
+                                    }
+                                }){Text("اسمحي بضغطة واحدة على "+title)}
+                            }
                         }
                     }
                     tabs.forEach{(name,selected)->

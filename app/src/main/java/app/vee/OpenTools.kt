@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.*
 import android.net.Uri
 import android.provider.AlarmClock
-import android.provider.MediaStore
 import org.json.JSONObject
 
 // Build a plan using the same command handlers as a single spoken request.
@@ -25,8 +24,8 @@ data class BoundTool(val tool:Tool,val command:String,val action:(()->Reply)?){
 
 object OpenTools {
     val external=setOf("system_panel_open","system_panel_open_notifications","system_panel_open_quick_settings",
-        "launch_app","camera_open_photo","camera_open_latest_photo","screenshot_take","dnd_open_policy_access_settings","screen_run_segment")
-    val reads=setOf("device_time_status","device_battery_status","device_memory_status","device_storage_status",
+        "launch_app","camera_open_photo","screenshot_take","dnd_open_policy_access_settings","screen_run_segment")
+    val reads=setOf(LocalAgenda.OPEN,"device_time_status","device_battery_status","device_memory_status","device_storage_status",
         "device_network_status","device_health_check","device_permission_status","device_app_permission_audit",
         "device_app_activity_snapshot","device_hidden_app_check","wifi_status","wifi_configured_networks","bluetooth_state",
         "bluetooth_connected_devices","bluetooth_paired_devices","volume_status","dnd_status","system_settings_status",
@@ -92,6 +91,16 @@ object OpenTools {
                 else->step("device_time_status"){Reply(java.time.LocalTime.now().withNano(0).toString(),Mood.Idle)}
             }
         }
+        if(id==ContactInsert.ID && arg.isNotBlank()){
+            if(!ReviewedWrite.valid(id,arg))return null
+            return step(id){Reply("راجع إضافة جهة الاتصال داخل الخطة",Mood.Confused)}
+        }
+        if(id!=null && (id in LocalAgenda.writes || id==LocalAgenda.OPEN) && arg.isNotBlank()){
+            if(id==LocalAgenda.OPEN){
+                if((arg.toLongOrNull() ?: 0)<=0)return null
+            }else if(runCatching{LocalAgenda.parse(arg)}.isFailure)return null
+            return step(id){Reply(LocalAgenda.execute(c,id,arg){!c.isFinishing && !c.isDestroyed},Mood.Idle)}
+        }
         if(id!=null && id in ExtraRequests.labels){
             if(arg.isBlank())return BoundTool(named,part,null)
             val (a,b)=fields(id,arg) ?: return null
@@ -137,20 +146,9 @@ object OpenTools {
         if(id=="screen_run_segment" && ScreenFind.parse(arg)!=null)return step(id){
             check(c.assistantReview(arg));Reply("راجع خطة الشاشة",Mood.Wink)
         }
-        if(id=="screenshot_open" && (arg.toLongOrNull() ?: 0)<=0)return null
-        if(id=="screenshot_open" || id=="screenshot_open_latest")return step(id){
-            val uri=MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-            val target=c.contentResolver.query(uri,arrayOf("_id"),"bucket_display_name=?",
-                arrayOf("Screenshots"),"date_added DESC")!!.use { cursor->
-                var match:Uri?=null
-                while(cursor.moveToNext()){
-                    val value=cursor.getLong(0)
-                    if(id=="screenshot_open_latest" || value.toString()==arg){match=ContentUris.withAppendedId(uri,value);break}
-                }
-                requireNotNull(match)
-            }
-            c.startActivity(Intent(Intent.ACTION_VIEW,target).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-            Reply("طلبت عرض اللقطة",Mood.Wink)
+        if(id!=null && id in ReviewedMedia.ids){
+            if(!ReviewedMedia.accepts(id,arg))return null
+            return step(id){Reply("عرض الصور متاح داخل مراجعة الخطة",Mood.Confused)}
         }
         val cmd=when{
             id==null->part

@@ -71,10 +71,10 @@ object ToolCatalog {
 
     private val delegated=setOf("wifi_forget","wifi_set_enabled","wifi_disconnect","open_bluetooth","close_bluetooth",
         "system_settings_set_eye_comfort","camera_take_photo","play_store_install","play_store_open_app_page",
-        "send_to_sms_message","phone_dial","contacts_create","calendar_create_event","calendar_update_event",
-        "calendar_delete_event","mail_send","web_fetch","web_search","shopping_compare","map_navigate",
-        "alarm_modify_alarm","alarm_set_alarm","screenshot_open","screenshot_open_latest","location_search_nearby_place",
-        "calendar_open_event","system_settings_open_battery_optimization_entry","system_settings_open_battery_saver_settings","system_settings_open_date_time_settings","system_settings_open_hotspot_entry","system_settings_open_location_entry","play_store_check_app")
+        "send_to_sms_message","phone_dial",
+        "mail_send","web_fetch","web_search","shopping_compare","map_navigate",
+        "alarm_modify_alarm","alarm_set_alarm","location_search_nearby_place",
+        "system_settings_open_battery_optimization_entry","system_settings_open_battery_saver_settings","system_settings_open_date_time_settings","system_settings_open_hotspot_entry","system_settings_open_location_entry","play_store_check_app")
     val all: List<Tool> = listOf(
         s("accept_skill_proposal", "قبول اقتراح مهارة", "Accept skill proposal", ToolRisk.SENSITIVE, ToolDomain.SKILLS),
         s("reject_skill_proposal", "رفض اقتراح مهارة", "Reject skill proposal", ToolRisk.DESTRUCTIVE, ToolDomain.SKILLS),
@@ -260,6 +260,7 @@ object ToolCatalog {
         s("shortcut_save_direct_tool", "اختصار أداة مباشرة", "Save tool shortcut", ToolRisk.SENSITIVE, ToolDomain.SKILLS)
     ).map { tool ->
         when(tool.id){
+            in ReviewedWrite.ids,LocalAgenda.OPEN,in ReviewedMedia.ids -> tool.copy(status=ToolStatus.LIVE)
             in delegated -> tool.copy(status=ToolStatus.HANDOFF)
             else -> tool
         }

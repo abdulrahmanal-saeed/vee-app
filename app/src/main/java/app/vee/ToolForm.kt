@@ -133,6 +133,7 @@ class ToolForm:ComponentActivity(){
     }
     override fun onResume(){super.onResume();active=TaskClock.unlocked(this)}
     override fun onPause(){
+        if(::id.isInitialized && id in ReviewedWrite.ids){active=false;epoch++}
         if(recording)stopRecording(false)
         super.onPause()
     }
@@ -210,6 +211,7 @@ class ToolForm:ComponentActivity(){
                         field(if(id=="travel_plan_append_days")"أيام جديدة" else "تفاصيل الخطة الجديدة",b){b=it}
                 }
                 id in MoreTools.labels -> {
+                    if(id==ContactInsert.ID)Text(ContactInsert.warning,color=vc.muted)
                     MoreTools.fields[id]?.let{field(it,a){a=it}}
                     if(id.startsWith("shortcut_save_")){
                         field(if(id.endsWith("prompt"))"طلب تخطيط" else "معرّف أداة لها نموذج",b){b=it}
@@ -235,6 +237,18 @@ class ToolForm:ComponentActivity(){
             }
             Button(enabled=!running && !used && !recording,onClick={
                 if(used || !valid()){status="راجع تفعيل الأداة والقفل";return@Button}
+                if(id in ReviewedWrite.ids){
+                    if(!ReviewedWrite.valid(id,a.trim())){
+                        status=MoreTools.fields[id].orEmpty()
+                        return@Button
+                    }
+                    if(confirm!=a+"!"+epoch || SystemClock.elapsedRealtime()>=deadline){
+                        deadline=SystemClock.elapsedRealtime()+30000
+                        confirm=a+"!"+epoch
+                        status=(if(id==ContactInsert.ID)ContactInsert.warning+" • " else "تقويم محلي فقط • ")+ToolCatalog.byId(id)?.nameAr+" • "+a+" • اضغط تاني للتأكيد"
+                        return@Button
+                    }
+                }
                 if(id=="mail_delete" && (confirm!=msg+"!" || SystemClock.elapsedRealtime()>=deadline)){
                     deadline=SystemClock.elapsedRealtime()+30000
                     confirm=msg+"!"
@@ -250,9 +264,15 @@ class ToolForm:ComponentActivity(){
                             if(id in MoreTools.background){
                                 running=true
                                 scope.launch {
-                                    val result=withContext(Dispatchers.IO){runCatching{MoreTools.run(this@ToolForm,id,a.trim(),b.trim())}}
+                                    val input=a.trim()
+                                    val extra=b.trim()
+                                    if(id in ReviewedWrite.ids)used=true
+                                    val result=withContext(Dispatchers.IO){runCatching{
+                                        if(id in ReviewedWrite.ids)ReviewedWrite.execute(this@ToolForm,id,input){generation==epoch && valid()}
+                                        else MoreTools.run(this@ToolForm,id,input,extra)
+                                    }}
                                     if(valid() && generation==epoch){
-                                        status=result.getOrElse{"راجع الصلاحيات والمدخلات"}
+                                        status=result.getOrElse{if(id in ReviewedWrite.ids)"اتعذّر تأكيد النتيجة. راجع البيانات قبل طلب جديد." else "راجع الصلاحيات والمدخلات"}
                                         if(result.isSuccess)recordSuccess()
                                     }
                                     running=false
@@ -326,6 +346,7 @@ class ToolForm:ComponentActivity(){
                     }
                 }.onFailure {status="راجع المدخلات والصلاحيات وتوافق الجهاز. مقدرتش أؤكد التنفيذ"}
             }){Text(when{
+                confirm.isNotBlank() && id in ReviewedWrite.ids -> "تأكيد "+tool.nameAr
                 confirm.isNotBlank() -> "تأكيد التعليم للحذف"
                 selected.isNotBlank() -> "ابدأ الاقتران"
                 id.startsWith("bluetooth") -> "بحث عن أجهزة"

@@ -83,16 +83,7 @@ private fun Context.contactsList(): Reply {
     }
 }
 
-private fun Context.calendarInsert(): Reply {
-    return try {
-        val intent = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        startActivity(intent)
-        Reply(tr("فتحت التقويم لموعد جديد، اكتبه بنفسك", "Opened the calendar for a new event"), Mood.Wink)
-    } catch (_: Exception) {
-        fail(tr("مفيش تطبيق تقويم", "No calendar app"))
-    }
-}
+
 
 private fun Context.mapApps(): Reply {
     return try {
@@ -201,11 +192,11 @@ private fun Context.listCalendars(): Reply {
     }
     return try {
         val cursor = contentResolver.query(CalendarContract.Calendars.CONTENT_URI,
-            arrayOf(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME), null, null, null)
+            arrayOf(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,CalendarContract.Calendars._ID,CalendarContract.Calendars.ACCOUNT_TYPE), null, null, null)
             ?: return fail(tr("مفيش تقويمات", "No calendars"))
         cursor.use {
             val names = mutableListOf<String>()
-            while (it.moveToNext() && names.size < 6) it.getString(0)?.let { n -> if (n.isNotBlank()) names.add(n.take(30)) }
+            while (it.moveToNext() && names.size < 6) it.getString(0)?.let { n -> if (n.isNotBlank()) names.add("#"+it.getLong(1)+" "+n.take(30)+if(it.getString(2)==CalendarContract.ACCOUNT_TYPE_LOCAL)" (محلي)" else "") }
             if (names.isEmpty()) Reply(tr("مفيش تقويمات", "No calendars"), Mood.Speaking)
             else Reply(tr("التقويمات: ", "Calendars: ") + names.joinToString(" • "), Mood.Speaking)
         }
@@ -279,7 +270,7 @@ fun Context.quickTool(command: String): Reply? {
     if (line in setOf("جهات الاتصال", "جهات الاتصال عندي", "عرض جهات الاتصال", "اقرا جهات الاتصال")) return guarded("contacts_list", command) { contactsList() }
 
     // تقويم جديد
-    if (line.contains("ضيف موعد") || line.contains("اضيفي موعد") || line.contains("موعد جديد") || line.contains("حدث جديد")) return guarded("calendar_create_event", command) { calendarInsert() }
+    if (line.contains("ضيف موعد") || line.contains("اضيفي موعد") || line.contains("موعد جديد") || line.contains("حدث جديد")) return extraTool("calendar_create_event")
 
     // خرائط
     if (line.contains("تطبيقات الخرائط") || line.contains("خرايط مثبته") || line.contains("خرائط مثبتة")) return guarded("get_installed_map_apps", command) { mapApps() }

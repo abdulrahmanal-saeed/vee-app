@@ -75,23 +75,9 @@ private fun Context.cameraTakePhoto(): Reply {
 }
 
 private fun Context.openLatestImage(): Reply {
-    if (!allowedSource(Source.GALLERY)) return fail(tr("محتاجة إذن الصور", "I need gallery access"))
-    return try {
-        val projection = arrayOf(MediaStore.Images.Media._ID)
-        val cursor = contentResolver.query(
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, projection, null, null,
-            MediaStore.Images.Media.DATE_ADDED + " DESC"
-        ) ?: return fail(tr("مفيش صور", "No images"))
-        cursor.use {
-            if (!it.moveToFirst()) return fail(tr("مفيش صور", "No images"))
-            val id = it.getLong(0)
-            val uri = Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id.toString())
-            startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/*").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            Reply(tr("فتحت آخر صورة", "Opened the latest image"), Mood.Wink)
-        }
-    } catch (_: Exception) {
-        fail(tr("مش قادرة أفتح الصورة", "I can't open the image"))
-    }
+    if(!allowedSource(Source.GALLERY))return fail("محتاجة إذن الصور")
+    startActivity(Intent(this,OpenExecution::class.java).putExtra("goal","camera_open_latest_photo"))
+    return Reply("راجع عرض آخر صورة داخل Vee",Mood.Idle)
 }
 
 private fun Context.playStoreOpen(query: String): Reply {

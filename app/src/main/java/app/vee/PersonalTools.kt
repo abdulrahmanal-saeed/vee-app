@@ -104,18 +104,6 @@ private fun Context.callLogList(): Reply {
     }
 }
 
-private fun Context.contactDraft(): Reply {
-    return try {
-        val intent = Intent(ContactsContract.Intents.Insert.ACTION)
-            .setType(ContactsContract.RawContacts.CONTENT_TYPE)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        startActivity(intent)
-        Reply(tr("فتحت شاشة جهة اتصال جديدة، اكتبها بنفسك", "Opened a new contact screen, fill it yourself"), Mood.Wink)
-    } catch (_: Exception) {
-        fail(tr("مفيش تطبيق جهات اتصال", "No contacts app available"))
-    }
-}
-
 fun Context.personalTool(command: String): Reply? {
     if (!TaskClock.unlocked(this) || PlanRunner.isActive() || Handoff.current != null) return null
     val line = Spoken.normalized(Spoken.commandText(command))
@@ -138,7 +126,7 @@ fun Context.personalTool(command: String): Reply? {
 
     // جهة اتصال جديدة
     if (line.contains("جهة اتصال جديدة") || line.contains("جهه اتصال") || line.contains("ضيف جهة") || line.contains("احفظ رقم") || line.contains("ضيفي رقم")) {
-        return guarded("contacts_create", command) { contactDraft() }
+        return extraTool(ContactInsert.ID)
     }
 
     return null

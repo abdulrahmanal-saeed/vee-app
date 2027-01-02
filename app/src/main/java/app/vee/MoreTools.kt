@@ -14,15 +14,15 @@ object MoreTools {
     private val extra=setOf("device_app_sensitive_audit","system_settings_set_user_rotation","sysinfo_thread",
         "shortcut_save_agent_prompt","shortcut_save_direct_tool","play_store_check_app","calendar_local_events",
         "calendar_open_event","purchase_query","purchase_recommendations","travel_plan_append_days","travel_plan_read","travel_plan_exists")
-    val labels=(guides+extra+ToolCatalog.all.map{it.id}.filter{it.startsWith("scheduled_task_") || it.startsWith("system_settings_open_")})
+    val labels=(guides+extra+ReviewedWrite.ids+ToolCatalog.all.map{it.id}.filter{it.startsWith("scheduled_task_") || it.startsWith("system_settings_open_")})
         .associateWith{requireNotNull(ToolCatalog.byId(it)).nameAr} + ("list_skills" to "إدارة المهارات")
-    val fields=mapOf(
+    val fields=mapOf(ContactInsert.ID to "الاسم | رقم الموبايل")+LocalAgenda.writes.associateWith(LocalAgenda::hint)+mapOf(
         "system_settings_set_user_rotation" to "اقفل التدوير التلقائي واكتب 0 أو 90 أو 180 أو 270",
         "sysinfo_thread" to "عنوان الإشعار بالضبط",
         "shortcut_save_direct_tool" to "اسم الاختصار","shortcut_save_agent_prompt" to "اسم الاختصار",
         "play_store_check_app" to "اسم الحزمة زي com.example.app",
         "calendar_open_event" to "رقم الحدث")
-    val background=setOf("device_app_sensitive_audit","calendar_local_events")
+    val background=ReviewedWrite.ids+setOf("device_app_sensitive_audit","calendar_local_events",LocalAgenda.OPEN)
     val panels=mapOf(
         "system_settings_open_battery_optimization_entry" to Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS,
         "system_settings_open_battery_saver_settings" to Settings.ACTION_BATTERY_SAVER_SETTINGS,
@@ -69,12 +69,7 @@ object MoreTools {
                     }.joinToString("\n").ifEmpty{"مفيش أحداث محلية قادمة"}
                 }
             }
-            "calendar_open_event" -> {
-                val uri=ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI,a.toLong().also{require(it>0)})
-                check(contentResolver.query(uri,arrayOf("_id"),null,null,null)?.use{it.moveToFirst()}==true)
-                startActivity(Intent(Intent.ACTION_VIEW,uri))
-                "سلمت الحدث لتطبيق التقويم"
-            }
+            LocalAgenda.OPEN -> LocalAgenda.execute(c,id,a){true}
             "play_store_check_app" -> {
                 require(a.matches(Regex("""[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+""")) && !PlanSchema.isBlockedPackage(a) && a !in book().excluded)
                 startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("market://details?id=$a")).setPackage("com.android.vending"))

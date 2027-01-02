@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 object GuidePacks {
     val local by lazy { listOf(
         GuideFormat.make("tripReview","مراجعة رحلة محفوظة","navigation","travel_plan_exists, travel_plan_read","راجع رحلتي","اسألي عن اسم الرحلة بالضبط وراجعي وجودها قبل القراءة.","عرض تفاصيل الرحلة من غير تعديل."),
-        GuideFormat.make("calendarReview","مراجعة أجندة الجهاز","app_gui","calendar_local_events, calendar_open_event","راجع اجندتي","اعرضي الأحداث وبعد اختيار رقم افتحيه في التقويم.","اتفتح التقويم من غير تعديل.")
+        GuideFormat.make("calendarReview","مراجعة أجندة الجهاز","app_gui","calendar_local_events, calendar_open_event","راجع اجندتي","اعرضي الأحداث وبعد اختيار رقم اعرضي تفاصيله محليًا.","ظهرت تفاصيل الحدث من غير تعديل.")
     ).map(GuideFormat::parse) }
 }
 

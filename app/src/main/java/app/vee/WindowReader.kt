@@ -17,13 +17,14 @@ object WindowReader {
     private val main by lazy { Handler(Looper.getMainLooper()) }
     fun available(c:Context)=Build.VERSION.SDK_INT>=34 && ToolCatalog.available(c,"screenshot_take") &&
         ToolCatalog.available(c,"get_screen_info") && Domain.VISION !in SkillClock.off(c) && TaskClock.unlocked(c)
-    fun read(c:ChatAccess,pkg:String,window:Int,valid:()->Boolean,done:(WindowRead)->Unit){
+    fun read(c:ChatAccess,pkg:String,window:Int,valid:()->Boolean,compare:Boolean=false,fast:Boolean=false,done:(WindowRead)->Unit){
         if(Build.VERSION.SDK_INT<34 || !available(c) || !CrossPlan.permitted(pkg) || pkg in c.book().excluded ||
             !valid()){done(WindowRead(emptyList(),emptyList(),0,0));return}
-        capture(c,window,valid,done)
+        capture(c,window,valid,compare,fast,done)
     }
     @RequiresApi(34)
-    private fun capture(c:ChatAccess,window:Int,valid:()->Boolean,done:(WindowRead)->Unit){
+    private fun capture(c:ChatAccess,window:Int,valid:()->Boolean,compare:Boolean,fast:Boolean,done:(WindowRead)->Unit){
+        val requested=android.os.SystemClock.uptimeMillis()
         fun failed(){if(valid())done(WindowRead(emptyList(),emptyList(),0,0))}
         try{
             c.takeScreenshotOfWindow(window,c.mainExecutor,object:AccessibilityService.TakeScreenshotCallback{
@@ -42,7 +43,9 @@ object WindowReader {
                             val bitmap=try{hw.copy(Bitmap.Config.ARGB_8888,false)}finally{hw.recycle()}
                                 ?: return@runCatching null
                             try{
-                                LocalFrame.analyze(c.applicationContext,bitmap)
+                                val frame=if(fast)WindowRead(emptyList(),emptyList(),bitmap.width,bitmap.height)
+                                    else LocalFrame.analyze(c.applicationContext,bitmap)
+                                if(compare)frame.copy(pixels=LocalFrame.fingerprint(bitmap),taken=requested) else frame
                             }finally{bitmap.recycle()}
                         }.getOrNull()
                         buffer.close()

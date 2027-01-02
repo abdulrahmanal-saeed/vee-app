@@ -7,7 +7,7 @@ data class PixelBox(val x:Int,val y:Int,val right:Int,val bottom:Int){
     fun overlaps(b:PixelBox)=valid && b.valid && x<b.right && y<b.bottom && right>b.x && bottom>b.y
 }
 data class VisualLine(val text:String,val box:PixelBox,val confidence:Float)
-data class WindowRead(val nodes:List<RawUiNode>,val lines:List<VisualLine>,val width:Int,val height:Int,val icons:List<Glyph> = emptyList())
+data class WindowRead(val nodes:List<RawUiNode>,val lines:List<VisualLine>,val width:Int,val height:Int,val icons:List<Glyph> = emptyList(),val pixels:List<Byte>?=null,val taken:Long=0)
 object VisualPlan {
     const val LIMIT=2
     enum class Action { USE_TREE, READ_WINDOW, STOP }

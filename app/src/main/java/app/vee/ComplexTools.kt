@@ -55,14 +55,7 @@ private fun Context.clearNotifications(): Reply {
     return Reply(tr("مسحت $before إشعار من السجل", "Cleared $before notifications"), Mood.Wink)
 }
 
-private fun Context.calendarEditHandoff(): Reply {
-    return try {
-        startActivity(Intent(Intent.ACTION_VIEW, CalendarContract.Events.CONTENT_URI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        Reply(tr("فتحت التقويم للتعديل", "Opened the calendar to edit"), Mood.Wink)
-    } catch (_: Exception) {
-        fail(tr("مفيش تطبيق تقويم", "No calendar app"))
-    }
-}
+
 
 private fun Context.mailHandoff(): Reply {
     return try {
@@ -104,7 +97,7 @@ fun Context.complexTool(command: String): Reply? {
 
     // تعديل/حذف موعد — تسليم للتقويم
     if (line.contains("عدل الموعد") || line.contains("عدلي الموعد") || line.contains("امسح الموعد") || line.contains("احذف الموعد") || line.contains("عدل الحدث") || line.contains("امسح الحدث")) {
-        return guarded(if(line.contains("احذف") || line.contains("امسح")) "calendar_delete_event" else "calendar_update_event", command) { calendarEditHandoff() }
+        return extraTool(if(line.contains("احذف") || line.contains("امسح")) "calendar_delete_event" else "calendar_update_event")
     }
 
     // البريد — تسليم للتطبيق

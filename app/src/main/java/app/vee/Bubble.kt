@@ -560,17 +560,21 @@ class Bubble:Service(){
             p.x=xx;p.y=top;p.width=width;p.height=size
             wm.updateViewLayout(view,p)
         }
-        val sig=java.util.Objects.hash(
-            right,(view.closed*100).roundToInt(),(view.tab*100).roundToInt(),
-            (view.compact*100).roundToInt(),(view.tilt*10).roundToInt(),
-            (view.wink*100).roundToInt(),(view.pulse*100).roundToInt(),
-            (view.spark*100).roundToInt(),(view.gazeX*50).roundToInt(),(view.gazeY*50).roundToInt()
-        )
+        var sig=if(right)1 else 0
+        sig=31*sig+(view.closed*100).roundToInt()
+        sig=31*sig+(view.tab*100).roundToInt()
+        sig=31*sig+(view.compact*100).roundToInt()
+        sig=31*sig+(view.tilt*10).roundToInt()
+        sig=31*sig+(view.wink*100).roundToInt()
+        sig=31*sig+(view.pulse*100).roundToInt()
+        sig=31*sig+(view.spark*100).roundToInt()
+        sig=31*sig+(view.gazeX*50).roundToInt()
+        sig=31*sig+(view.gazeY*50).roundToInt()
         val shifted=!lastShift.isFinite() || abs(nextShift-lastShift)>0.25f || abs(nextShiftY-lastShiftY)>0.25f
         if(moved || shifted || sig!=lastVisualSig){
             val time=now()
-            val redraw=sig!=lastVisualSig || moved || WakeService.phase!=Turn.IDLE ||
-                time-lastPoseAt>=180L || stage==Stage.WAKE || stage==Stage.DRAG
+            val redraw=sig!=lastVisualSig || WakeService.phase!=Turn.IDLE ||
+                time-lastPoseAt>=180L || stage==Stage.WAKE
             lastShift=nextShift;lastShiftY=nextShiftY;lastVisualSig=sig
             if(redraw){lastPoseAt=time;view.invalidate()}else view.translateOnly()
         }
@@ -586,7 +590,13 @@ class Bubble:Service(){
             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         }
     }
+    private var dragPending=false
+    private val dragFrame=Runnable{
+        dragPending=false
+        if(pressed && dragging && screen && view.isAttachedToWindow && stage==Stage.DRAG)place()
+    }
     private fun cancelPress(){
+        if(dragPending){view.removeCallbacks(dragFrame);dragPending=false}
         pressed=false;dragging=false;hold=false
         view.removeCallbacks(longPress)
         tracker?.recycle();tracker=null
@@ -626,10 +636,15 @@ class Bubble:Service(){
                     y=(oldY+dy).coerceIn(0f,maxY.toFloat())
                     dragMinX=min(dragMinX,x);dragMaxX=max(dragMaxX,x)
                     look(e.rawX,e.rawY)
-                    place()
+                    if(!dragPending){dragPending=true;view.postOnAnimation(dragFrame)}
                 }
             }
             MotionEvent.ACTION_UP -> {
+                if(dragPending){
+                    view.removeCallbacks(dragFrame)
+                    dragPending=false
+                    if(dragging && view.isAttachedToWindow)place()
+                }
                 pressed=false
                 if(dragging){
                     tracker?.computeCurrentVelocity(1000)

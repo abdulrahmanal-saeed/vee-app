@@ -6,6 +6,8 @@ import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -41,6 +43,7 @@ fun Context.observeSuccess(id:String){
 }
 
 class OpenExecution:ComponentActivity(){
+    private var preview by mutableStateOf<android.graphics.Bitmap?>(null)
     private var foreground by mutableStateOf(false)
     private var cursor by mutableIntStateOf(0)
     private var waiting by mutableStateOf(false)
@@ -48,7 +51,7 @@ class OpenExecution:ComponentActivity(){
     private var busy by mutableStateOf(false)
     private var armed by mutableStateOf(false)
     private var armedUntil=0L
-    private var epoch=0
+    @Volatile private var epoch=0
     private var deadline=0L
     private val grants=mutableMapOf<String,Long>()
     private val results=mutableStateListOf<String>()
@@ -64,9 +67,19 @@ class OpenExecution:ComponentActivity(){
         super.onResume()
         foreground=TaskClock.unlocked(this)
         if(!foreground)finish()
+        else if(waiting && ready()){
+            val call=calls.getOrNull(cursor)
+            if(call!=null && call.id in RadioEvidence.tools && RadioEvidence.matches(this,call)){
+                results.add("اتأكدت إن حالة الاتصال مطابقة للطلب")
+                observeSuccess(call.id)
+                completed()
+                waiting=false
+            }
+        }
     }
     override fun onPause(){
         foreground=false
+        preview=null
         epoch++
         grants.clear()
         armed=false
@@ -104,12 +117,29 @@ class OpenExecution:ComponentActivity(){
                 val call=calls[cursor]
                 val decision=gate(call)
                 if(decision==Gate.STOP){stopped=true;break}
-                val manual=call.action==null || call.handoff || call.tool.domain==ToolDomain.SCREEN
+                val manual=call.id in ReviewedMedia.ids || call.id in ReviewedWrite.ids || call.action==null || call.handoff || call.tool.domain==ToolDomain.SCREEN
                 if(!permit && (manual || decision==Gate.ASK))break
                 if(permit && call.tool.risk!=ToolRisk.DESTRUCTIVE && ToolCatalog.policyFor(this,call.tool)==ToolPolicy.ASK_ONCE)
                     grants[call.id]=now()+60000
                 permit=false
                 armed=false
+                if(call.id in ReviewedMedia.ids){
+                    preview=null
+                    val bitmap=withContext(Dispatchers.IO){
+                        ReviewedMedia.load(this@OpenExecution,call.id,call.command.substringAfter(':',"").trim())
+                    }
+                    if(epoch!=session || !ready() || !allowedSource(Source.GALLERY)){
+                        bitmap.recycle()
+                        stopped=true
+                        break
+                    }
+                    preview=bitmap
+                    results.add(call.tool.nameAr+" • حمّلت الصورة للمعاينة داخل Vee")
+                    observeSuccess(call.id)
+                    completed()
+                    yield()
+                    continue
+                }
                 val run=call.action
                 if(run==null){
                     waiting=true
@@ -118,8 +148,20 @@ class OpenExecution:ComponentActivity(){
                     results.add(reply.text)
                     break
                 }
+                if(call.id in RadioEvidence.tools && RadioEvidence.matches(this,call)){
+                    results.add(call.tool.nameAr+" • الحالة المطلوبة موجودة بالفعل")
+                    observeSuccess(call.id)
+                    completed()
+                    continue
+                }
                 val before=Evidence.snapshot(this,call.id)
-                val reply=if(call.id in OpenTools.reads || call.id.startsWith("travel_plan_"))
+                val reply=if(call.id in ReviewedWrite.ids){
+                    withContext(Dispatchers.IO){
+                        Reply(ReviewedWrite.execute(this@OpenExecution,call.id,call.command.substringAfter(':').trim()){
+                            session==epoch && ready()
+                        },Mood.Idle)
+                    }
+                }else if(call.id in OpenTools.reads || call.id.startsWith("travel_plan_"))
                     withContext(Dispatchers.IO){
                         check(session==epoch && ready())
                         run()
@@ -127,7 +169,7 @@ class OpenExecution:ComponentActivity(){
                 if(!foreground || epoch!=session){stopped=true;break}
                 if(!ready()){stopped=true;break}
                 results.add(call.tool.nameAr+" • "+reply.text.take(2400))
-                when(Evidence.classify(call.id,reply.mood,call.handoff,before!=Evidence.snapshot(this,call.id))){
+                when(if(call.id in ReviewedWrite.ids)ToolOutcome.VERIFIED else Evidence.classify(call.id,reply.mood,call.handoff,before!=Evidence.snapshot(this,call.id))){
                     ToolOutcome.FAILED->{stopped=true;break}
                     ToolOutcome.REVIEW->{waiting=true;break}
                     ToolOutcome.VERIFIED->{observeSuccess(call.id);completed()}
@@ -150,12 +192,20 @@ class OpenExecution:ComponentActivity(){
                 Text("${i+1} • "+call.tool.nameAr+" • "+when{
                     i<cursor->"تمت المراجعة"
                     !ToolCatalog.available(this@OpenExecution,call.id)->"مقفولة"
+                    call.id in RadioEvidence.tools->"هراجع الحالة قبل فتح الإعدادات وبعد الرجوع لو القراءة متاحة"
+                    call.id in ReviewedMedia.ids->"معاينة محلية بعد الموافقة"
+                    call.id==ContactInsert.ID->ContactInsert.warning
+                    call.id in ReviewedWrite.ids->"تقويم محلي • تأكيد قبل الكتابة"
                     call.action==null || call.handoff->"تسليم للمراجعة"
                     gate(call)==Gate.ASK->"بموافقتك"
                     else->"تلقائي"
                 },color=vc.text)
             }
             results.forEach{Text(it,color=vc.text)}
+            preview?.let{image->
+                Image(image.asImageBitmap(),"معاينة الصورة",Modifier.fillMaxWidth().heightIn(max=460.dp))
+                TextButton(onClick={preview=null}){Text("إخفاء الصورة")}
+            }
             when{
                 calls.isEmpty()->{
                     Text("في خطوة مش واضحة أو محتاجة تفاصيل. ما بدأتش التنفيذ. افصل الخطوات بكلمة وبعدين.",color=vc.text)
@@ -172,15 +222,20 @@ class OpenExecution:ComponentActivity(){
                 stopped || !ready()->Text("الخطة وقفت. راجع آخر نتيجة والصلاحيات.",color=vc.text)
                 cursor==calls.size->Text("وصلنا لآخر الخطة",color=vc.text)
                 waiting->{
-                    Text("النتيجة محتاجة تأكيد منك. لو الخطوة ما تمتش اقفل الخطة.",color=vc.text)
+                    val radio=calls[cursor].id in RadioEvidence.tools
+                    Text(if(radio)"لسه ما اتأكدتش من حالة الاتصال. تقدر تعيد الفحص من غير ما أكرر التنفيذ." else "النتيجة محتاجة تأكيد منك. لو الخطوة ما تمتش اقفل الخطة.",color=vc.text)
                     Text(calls[cursor].tool.nameAr,color=vc.text)
                     Button(enabled=!busy,onClick={
                         if(ready() && waiting && !busy && calls.getOrNull(cursor)!=null){
+                            if(radio && !RadioEvidence.matches(this@OpenExecution,calls[cursor],approved=true)){
+                                if(results.lastOrNull()!="الحالة مختلفة أو القراءة غير متاحة")results.add("الحالة مختلفة أو القراءة غير متاحة")
+                                return@Button
+                            }
                             observeSuccess(calls[cursor].id)
                             completed();waiting=false
                             scope.launch(start=CoroutineStart.UNDISPATCHED){advance(false)}
                         }
-                    }){Text("اتأكدت إنها تمّت • كمّلي")}
+                    }){Text(if(radio)"راجعي الحالة وكمّلي" else "اتأكدت إنها تمّت • كمّلي")}
                 }
                 else->{
                     val call=calls[cursor]
@@ -189,7 +244,7 @@ class OpenExecution:ComponentActivity(){
                     if(armed)LaunchedEffect(cursor){delay(30000);armed=false}
                     Button(enabled=!busy,onClick={
                         if(!busy && ready() && calls.getOrNull(cursor)==call){
-                            if(call.tool.risk==ToolRisk.DESTRUCTIVE && (!armed || now()>=armedUntil)){armed=true;armedUntil=now()+30000}
+                            if((call.tool.risk==ToolRisk.DESTRUCTIVE || call.id in ReviewedWrite.ids) && (!armed || now()>=armedUntil)){armed=true;armedUntil=now()+30000}
                             else scope.launch(start=CoroutineStart.UNDISPATCHED){advance(true)}
                         }
                     }){Text(if(armed)"تأكيد نهائي • "+call.tool.nameAr else "نفّذي • "+call.tool.nameAr)}
