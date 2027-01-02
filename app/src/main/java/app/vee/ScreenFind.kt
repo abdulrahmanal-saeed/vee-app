@@ -40,7 +40,7 @@ data class ScreenFind(val app:String,val term:String,val navigate:Boolean=false,
             val match=nav ?: command.matchEntire(line) ?: english.matchEntire(line) ?: return null
             val app=match.groupValues[1].ifBlank { match.groupValues[2] }
             val term=match.groupValues.last()
-            if(nav!=null && TabNavigation.key(term)==null)return null
+            if(nav!=null && !ScreenMap.canRequest(term))return null
             if(UiLookup.hasSensitiveOrBidi(app) || PlanSchema.hasBlockedContent(app))return null
             if(UiLookup.hasSensitiveOrBidi(term) || PlanSchema.hasBlockedContent(term) || Spoken.normalized(term).length<2)return null
             return ScreenFind(app.trim(),term,nav!=null,followUp=after)
@@ -54,7 +54,7 @@ data class ScreenFind(val app:String,val term:String,val navigate:Boolean=false,
         fun listFor(pkg:String,rows:List<RawUiNode>,direction:String):RawUiNode? {
             val all=rows.filter { it.pkg==pkg && it.visible && !it.password && it.nodeId.isNotEmpty() }
             val byId=all.associateBy { it.nodeId }
-            val eligible=all.filter { it.scrollable && !it.editable && it.enabled && !it.toggle &&
+            val eligible=all.filter { it.scrollable && !it.horizontalOnly && !it.editable && it.enabled && !it.toggle &&
                 when(direction){ "up" -> it.backward; "down" -> it.forward; else -> false } }
             val parents=mutableSetOf<String>()
             for(node in eligible){
@@ -82,6 +82,7 @@ object ScreenVisit {
     private val handler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
     private class Visit(var pkg:String,val term:String,val until:Long,val navigate:Boolean,val scope:String,val direction:String,val followUp:String,var alternative:String?){
         var route:Route?=null
+        var explore:java.lang.ref.WeakReference<ExploreActivity>?=null
         var probes=0
         var emptyChecks=0
         var switched=false
@@ -117,7 +118,9 @@ object ScreenVisit {
         session=v
         handler.postDelayed({if(session===v)cancel()},v.until-now)
         return runCatching{
-            c.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val same=route.steps.getOrNull(route.index-1)?.pkg==step.pkg &&
+                ChatAccess.current?.rootInActiveWindow?.packageName?.toString()==step.pkg
+            if(!same)c.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             probe(v)
             true
         }.getOrElse {cancel();false}
@@ -165,6 +168,19 @@ object ScreenVisit {
         if(navigate && (direction.isNotBlank() || followUp.isNotBlank()))ids.add("screen_run_segment")
         return ids.all { ToolCatalog.available(c,it) }
     }
+    fun explore(c:ExploreActivity,pkg:String):Boolean{
+        if(session!=null || !CrossPlan.permitted(pkg) || !TaskClock.unlocked(c) || ChatAccess.current?.busy()!=false ||
+            PlanRunner.isActive() || Handoff.current!=null || pkg in c.book().excluded || Domain.VISION in SkillClock.off(c) ||
+            !ToolCatalog.available(c,"launch_app") || !ToolCatalog.available(c,"get_screen_info"))return false
+        val intent=c.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        if(intent.component?.packageName!=pkg)return false
+        val v=Visit(pkg,"",SystemClock.elapsedRealtime()+12000,false,c.currentStyle().name,"","",null)
+        v.explore=java.lang.ref.WeakReference(c)
+        outcome=null
+        session=v
+        handler.postDelayed({if(session===v)cancel()},12000)
+        return runCatching{c.startActivity(intent);probe(v);true}.getOrElse{cancel();false}
+    }
     fun begin(c:Activity,pkg:String,term:String,navigate:Boolean=false,direction:String="",followUp:String="",alternative:String?=null):Boolean {
         if(!enabled(c,navigate,direction,followUp))return false
         if(alternative!=null && (alternative==pkg || navigate || direction.isNotEmpty() || followUp.isNotEmpty() ||
@@ -207,6 +223,8 @@ object ScreenVisit {
             val current=v.route?.let{it.steps[it.index]}
             if(current!=null){
                 if(Domain.AUTO in SkillClock.off(c) || !current.tools.all{ToolCatalog.available(c,it)})return@Runnable cancel()
+            }else if(v.explore!=null){
+                if(!ToolCatalog.available(c,"launch_app") || !ToolCatalog.available(c,"get_screen_info"))return@Runnable cancel()
             }else if(!enabled(c,v.navigate,v.direction,v.followUp))return@Runnable cancel()
             if(now>=v.until || v.scope!=c.currentStyle().name || !TaskClock.unlocked(c) || c.busy() || PlanRunner.isActive() ||
                 v.pkg in c.book().excluded || Domain.VISION in SkillClock.off(c))return@Runnable cancel()
@@ -222,9 +240,18 @@ object ScreenVisit {
             }
             val tree=UiDriver.collectTree(root,v.pkg)
             val rows=tree.rawNodes.filter { it.pkg==v.pkg && it.visible && !it.password }
-            if(tree.hasPassword)return@Runnable cancel()
+            if(tree.hasPassword || tree.incomplete && (v.navigate || v.explore!=null))return@Runnable cancel()
             if(rows.isEmpty() && !v.attempted && !v.scrollAttempted && v.emptyChecks++<2){
                 scheduleRescan()
+                return@Runnable
+            }
+            val explorer=v.explore?.get()
+            if(v.explore!=null){
+                if(explorer==null || explorer.isFinishing || explorer.isDestroyed)return@Runnable cancel()
+                val map=ScreenMap.inspect(v.pkg,rows)
+                if(map.choices.isEmpty() && !v.rescanned){v.rescanned=true;scheduleRescan();return@Runnable}
+                cancel()
+                explorer.receive(v.pkg,map)
                 return@Runnable
             }
             if(v.tabConfirmed && TabNavigation.target(v.pkg,v.term,rows)?.selected!=true){
@@ -242,7 +269,7 @@ object ScreenVisit {
                 }
                 if(target!=null && !target.selected && !v.attempted){
                     val fresh=UiDriver.collectTree(c.rootInActiveWindow,v.pkg)
-                    if(fresh.hasPassword)return@Runnable cancel()
+                    if(fresh.hasPassword || fresh.incomplete)return@Runnable cancel()
                     val checked=TabNavigation.target(v.pkg,v.term,fresh.rawNodes)
                     val node=checked?.takeIf { it==target }?.let { fresh.nodeMap[it.nodeId] }
                     if(node!=null && node.refresh() && node.windowId==v.window && node.packageName==v.pkg &&
@@ -257,7 +284,7 @@ object ScreenVisit {
                     }
                 }
                 val verified=target?.selected==true
-                if(verified && v.attempted && v.direction.isEmpty() && v.scope==c.currentStyle().name && TaskClock.unlocked(c)){
+                if(verified && v.attempted && TabNavigation.key(v.term)!=null && v.direction.isEmpty() && v.scope==c.currentStyle().name && TaskClock.unlocked(c)){
                     val day=java.time.LocalDate.now().toEpochDay()
                     c.changeBook { it.verifiedTab(v.pkg,v.term,v.scope,day) }
                 }
@@ -267,6 +294,7 @@ object ScreenVisit {
                     return@Runnable
                 }
                 if(complete(c,v,verified))return@Runnable
+                if(verified && v.attempted)c.observeSuccess("tap_node")
                 cancel()
                 outcome=when {
                     verified && v.attempted -> tr("اتأكدت إن التبويب المطلوب اتفتح","Tab selection confirmed")
@@ -292,7 +320,7 @@ object ScreenVisit {
                     scheduleRescan()
                     return@Runnable
                 }
-                if(v.scrolled && v.tabConfirmed && v.scope==c.currentStyle().name && TaskClock.unlocked(c)){
+                if(v.scrolled && v.tabConfirmed && TabNavigation.key(v.term)!=null && v.scope==c.currentStyle().name && TaskClock.unlocked(c)){
                     val day=java.time.LocalDate.now().toEpochDay()
                     c.changeBook { it.verifiedTab(v.pkg,v.term,v.scope,day,v.direction) }
                 }

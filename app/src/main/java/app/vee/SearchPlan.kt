@@ -59,6 +59,20 @@ object SearchPlan {
         return options.singleOrNull { AppKnowledge.description(it)==first }
     }
 
+    /** Prefer a unique verified history, then a unique app with a matching role. Never guess a tie. */
+    fun alternative(term:String,primary:String,apps:List<Installed>,book:MemoryBook,scope:String,today:Long):Installed?{
+        val label=TabNavigation.key(term) ?: return null
+        val available=options(label,apps,book).filter{it.pkg!=primary && CrossPlan.permitted(it.pkg)}
+        val known=book.searchHistory(scope,today).filter{it.key.substringAfter('|')==label}.map{it.value}.toSet()
+        val verified=available.filter{it.pkg in known}
+        if(verified.isNotEmpty())return verified.singleOrNull()
+        for(role in roles(label)){
+            val matches=available.filter{AppKnowledge.description(it)==role}
+            if(matches.isNotEmpty())return matches.singleOrNull()
+        }
+        return null
+    }
+
     sealed interface Next {
         data class Found(val count:Int):Next
         data class Scroll(val list:RawUiNode,val direction:String):Next
@@ -80,7 +94,7 @@ object SearchPlan {
             for(d in directions){
                 val list=ScreenFind.listFor(pkg,visible,d)
                 if(list!=null)return Next.Scroll(list,d)
-                if(visible.any { it.scrollable && (if(d=="up")it.backward else it.forward) })return Next.Unclear
+                if(visible.any { it.scrollable && !it.horizontalOnly && (if(d=="up")it.backward else it.forward) })return Next.Unclear
             }
         }
         return if(hasAlternative)Next.Alternative else Next.Miss

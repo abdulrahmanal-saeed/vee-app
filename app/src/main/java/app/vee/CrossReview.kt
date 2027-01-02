@@ -38,13 +38,21 @@ data class CrossStep(val request:ScreenFind,val pkg:String,val alternative:Strin
 
 object CrossPlan {
     private val launch=Regex("""^(?:افتحي?|open) (.{1,44})$""",RegexOption.IGNORE_CASE)
-    private val split=Regex("""\s+(?:وبعدين|وبعدها|وبعد كده|ثم|then)\s+(?=افتحي? |دوري |ابحثي |فين |open |find |look for )""",RegexOption.IGNORE_CASE)
+    private val split=Regex("""\s+(?:وبعدين|وبعدها|وبعد كده|ثم|then)\s+(?=افتحي? |اختاري? (?:تبويب|قسم) |دوري |ابحثي |فين |open |select |find |look for )""",RegexOption.IGNORE_CASE)
     fun parse(command:String):List<ScreenFind>?{
         if(command.length>1400)return null
         val parts=Spoken.commandText(command).removePrefix("خططي ").replace('،',' ').replace(Regex("""\s+""")," ").split(split)
         if(parts.size !in 2..6)return null
+        var previous:ScreenFind?=null
         return parts.map{part->
-            val found=ScreenFind.parse(part)
+            val continuation=Regex("""^(?:اختاري? (?:تبويب|قسم) |select )(.+)$""",RegexOption.IGNORE_CASE).matchEntire(part)
+            val found=if(continuation!=null){
+                val prior=previous?.takeIf{it.alternative.isEmpty()} ?: return null
+                val label=continuation.groupValues[1].trim()
+                if(!ScreenMap.canRequest(label))return null
+                ScreenFind(prior.app,label,true)
+            }else ScreenFind.parse(part)
+            previous=found
             if(found!=null){
                 if(listOf(found.term,found.app,found.followUp,found.alternative).any{OpenTools.separator.containsMatchIn(it)})return null
                 found
@@ -52,7 +60,7 @@ object CrossPlan {
                 val label=launch.matchEntire(part)?.groupValues?.get(1)?.trim() ?: return null
                 if(label.isBlank() || OpenTools.separator.containsMatchIn(label) || UiLookup.hasSensitiveOrBidi(label) ||
                     PlanSchema.hasBlockedContent(label))return null
-                ScreenFind(label,"")
+                ScreenFind(label,"").also{previous=it}
             }
         }
     }

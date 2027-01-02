@@ -32,6 +32,7 @@ data class RawUiNode(
     val toggle:Boolean=false,
     val parentId:String="",
     val forward:Boolean=false,
+    val horizontalOnly:Boolean=false,
     val backward:Boolean=false
 )
 
@@ -218,7 +219,8 @@ object UiDriver {
         val nodeMap: Map<String, AccessibilityNodeInfo>,
         val composerText: String,
         val headerText: String,
-        val hasPassword:Boolean=false
+        val hasPassword:Boolean=false,
+        val incomplete:Boolean=false
     )
 
     fun collectTree(root: AccessibilityNodeInfo?, targetPkg: String, limit:Int=160): CollectedTree {
@@ -234,11 +236,14 @@ object UiDriver {
         var composerText = ""
         var headerText = ""
         var hasPassword=false
+        var incomplete=false
+        var traversed=0
         var idx = 1
 
         var group = 0
         fun walk(node: AccessibilityNodeInfo?, depth: Int, pair: Int = 0, parentGroup:Int=0,parentId:String="") {
-            if (node == null || depth > 32 || rawNodes.size >= limit) return
+            if(node==null)return
+            if(depth>32 || rawNodes.size>=limit || ++traversed>limit*3){incomplete=true;return}
             val pkg = node.packageName?.toString().orEmpty()
             val visible = runCatching { node.isVisibleToUser }.getOrDefault(false)
             val password = runCatching { node.isPassword }.getOrDefault(false)
@@ -255,6 +260,11 @@ object UiDriver {
                 } else ""
                 val cls = node.className?.toString().orEmpty()
                 val editable = node.isEditable
+                val directions=if(node.isScrollable)node.actionList.map{it.id}.toSet() else emptySet()
+                val horizontal=AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT.id in directions ||
+                    AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT.id in directions
+                val vertical=AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.id in directions ||
+                    AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id in directions
                 if (viewId.endsWith(":id/entry") && editable) composerText = text
                 if (viewId.endsWith(":id/conversation_contact_name")) headerText = text
 
@@ -272,8 +282,9 @@ object UiDriver {
                         clickable = node.isClickable,
                         editable = editable,
                         scrollable = node.isScrollable,
-                        forward = node.isScrollable && node.actionList.any { it.id==AccessibilityNodeInfo.ACTION_SCROLL_FORWARD },
-                        backward = node.isScrollable && node.actionList.any { it.id==AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD },
+                        horizontalOnly=horizontal && !vertical,
+                        forward = AccessibilityNodeInfo.ACTION_SCROLL_FORWARD in directions,
+                        backward = AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD in directions,
                         password = false,
                         enabled = node.isEnabled,
                         visible = true,
@@ -292,7 +303,7 @@ object UiDriver {
             val siblings=if(visible && !password && pkg==targetPkg && count in 2..10) ++group else 0
             val rows = if(card && count in 3..40)mutableMapOf<Pair<Int,Int>,Int>() else null
             for (i in 0 until count) {
-                if(rawNodes.size>=limit)break
+                if(rawNodes.size>=limit || traversed>=limit*3 || i>=limit*3){incomplete=true;break}
                 val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
                 val row = if (rows!=null && child.isVisibleToUser) {
                     val rect = android.graphics.Rect()
@@ -303,7 +314,7 @@ object UiDriver {
             }
         }
         walk(root, 0)
-        return CollectedTree(rawNodes, nodeMap, composerText, headerText, hasPassword)
+        return CollectedTree(rawNodes, nodeMap, composerText, headerText, hasPassword,incomplete)
     }
 
     fun tap(node: AccessibilityNodeInfo?): Boolean {

@@ -223,11 +223,22 @@ class AssistantReview:ComponentActivity(){
                     TextButton(onClick={chosen=null}){Text(tr("اختار تطبيق تاني","Choose another app"))}
                 }
                 if(suggestedPkg!=null)Text(tr("اقترحت التطبيق ده عشان البحث نجح فيه في ٣ أيام مختلفة على الأقل.","Suggested after successful searches on at least three different days."),color=vc.muted)
-                val other=remember { find.alternative.takeIf { it.isNotBlank() }?.let { (deviceMatch(it) as? AppMatch.Exact)?.app } }
+                val explicit=remember(find){find.alternative.takeIf{it.isNotBlank()}?.let{(deviceMatch(it) as? AppMatch.Exact)?.app}}
+                val auto=remember(find,target){
+                    if(target!=null && find.alternative.isBlank() && !find.navigate && find.direction.isBlank() &&
+                        proposal==null && Domain.AUTO !in SkillClock.off(this@AssistantReview))
+                        SearchPlan.alternative(find.term,target.pkg,directory(),book(),currentStyle().name,java.time.LocalDate.now().toEpochDay())
+                    else null
+                }
+                var fallback by remember(find,target){mutableStateOf(true)}
+                val other=explicit ?: auto?.takeIf{fallback}
                 if(target==null || (proposedPkg!=null && target.pkg!=proposedPkg) || (find.alternative.isNotEmpty() && (other==null || other.pkg==target.pkg))) Text(tr("راجع اسم التطبيق والاستثناءات", "Check the app name and exclusions"),color=vc.text)
                 else {
                     Text(if(!find.navigate && find.direction.isNotEmpty())target.label+tr(" • هحرّك قائمة واحدة بس، من غير ضغط على أي عنصر"," • I'll scroll one list once without tapping an item")
                         else if(find.navigate)tr("هفتح ", "I'll open ")+target.label+tr(" وأختار تبويب ", " and pick the tab ")+find.term+tr(" مرة واحدة لو لقيته بوضوح. هراجع الاختيار محليًا خلال ١٢ ثانية.", " once if I find it clearly. I'll check the choice on the phone within 12 seconds.") else tr("هفتح ", "I'll open ")+target.label+tr(" وأدوّر على النص الظاهر محليًا لمدة ١٢ ثانية، بحد أقصى تمريرتين. مش هضغط على أي نتيجة.", " and look for the visible text on the phone for 12 seconds, at most two scrolls. I won't tap any result."),color=vc.text)
+                    if(auto!=null)TextButton(onClick={fallback=!fallback}){
+                        Text((if(fallback)"✓ بديل تلقائي • " else "فعّل البديل • ")+auto.label+" • "+auto.pkg)
+                    }
                     if(other!=null)Text(tr("لو ملقتش المطلوب في الجزء المقروء هجرّب ", "If there is no visible match, I’ll try ")+other.label+
                         tr(" بنفس البحث. المهلة ١٢ ثانية للاتنين، وتمريرتين بالكتير لكل تطبيق."," with the same search. 12 seconds total, at most two scrolls per app."),color=vc.muted)
                     if(find.navigate && find.direction.isNotEmpty())Text(
@@ -240,7 +251,9 @@ class AssistantReview:ComponentActivity(){
                         val matches=if(short==null)(deviceMatch(find.app) as? AppMatch.Exact)?.app?.pkg==target.pkg
                             else directory().any { it.pkg==target.pkg && it.label==target.label }
                         if(ready() && matches && ideaValid(target.pkg,find.term) &&
-                            (other==null || (deviceMatch(find.alternative) as? AppMatch.Exact)?.app?.pkg==other.pkg) &&
+                            (other==null || if(explicit!=null)(deviceMatch(find.alternative) as? AppMatch.Exact)?.app?.pkg==other.pkg
+                                else Domain.AUTO !in SkillClock.off(this@AssistantReview) &&
+                                    SearchPlan.alternative(find.term,target.pkg,directory(),book(),currentStyle().name,java.time.LocalDate.now().toEpochDay())==other) &&
                             ScreenVisit.begin(this@AssistantReview,target.pkg,find.term,find.navigate,find.direction,find.followUp,other?.pkg))searching=true
                         else message=tr("اتأكد من تفعيل تسهيل الاستخدام والرؤية وإن مفيش طلب تاني شغّال", "Check that accessibility and vision are on and no other request is running")
                     }){Text(if(find.navigate && find.direction.isNotEmpty())tr("اختاري ومرّري مرة","Select and scroll once") else if(find.direction.isNotEmpty())tr("مرّري مرة واحدة","Scroll once") else if(find.navigate)tr("اختاري التبويب مرة واحدة", "Pick the tab once") else tr("السماح بالبحث مرة واحدة", "Allow the search once"))}

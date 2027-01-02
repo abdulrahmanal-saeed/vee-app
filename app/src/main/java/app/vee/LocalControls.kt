@@ -42,6 +42,19 @@ enum class LocalControl(val panel:String?=null) {
 }
 
 fun Context.localControl(command:String):Reply? {
+    if(this !is ToolProbe){
+        val appName=Regex("""^(?:استكشفي|استكشف|explore) (?:تطبيق )?(.{1,44})$""",RegexOption.IGNORE_CASE)
+            .matchEntire(Spoken.commandText(command))?.groupValues?.get(1)
+        if(appName!=null){
+            if(!TaskClock.unlocked(this) || PlanRunner.isActive() || Handoff.current!=null)return Reply("راجعي حالة الجهاز",Mood.Confused)
+            val pkg=(resolveApp(appName) as? AppMatch.Exact)?.app?.pkg
+            if(pkg==null || !CrossPlan.permitted(pkg) || pkg in book().excluded ||
+                !ToolCatalog.available(this,"launch_app") || !ToolCatalog.available(this,"get_screen_info") ||
+                Domain.VISION in SkillClock.off(this))return Reply("راجع اسم التطبيق وأدوات الفتح وقراءة الشاشة",Mood.Confused)
+            startActivity(Intent(this,ExploreActivity::class.java).putExtra("pkg",pkg))
+            return Reply("راجع الاستكشاف",Mood.Idle)
+        }
+    }
     if(this !is ToolProbe && CrossPlan.parse(command)!=null){
         if(!TaskClock.unlocked(this) || PlanRunner.isActive() || Handoff.current!=null)return Reply("في طلب شغال أو الجهاز مقفول",Mood.Confused)
         startActivity(Intent(this,CrossReview::class.java).putExtra("goal",command))
