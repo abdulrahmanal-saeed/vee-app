@@ -3,17 +3,19 @@ package app.vee
 import android.graphics.*
 import kotlin.math.*
 
+// Screen rectangle of the 2D design, in rig units.
+internal const val SCREEN_X=271f; internal const val SCREEN_Y=331f; internal const val SCREEN_W=458f; internal const val SCREEN_H=338f; internal const val SCREEN_R=160f
+private const val SX=SCREEN_X; private const val SY=SCREEN_Y; private const val SW=SCREEN_W; private const val SH=SCREEN_H; private const val SR=SCREEN_R
+private const val EYE_DX=112f; private const val EYE_Y=474f; private const val EYE_RX=38f; private const val EYE_RY=48f
+private const val MOUTH_Y=556f
+private const val CX=500f; private const val SCY=500f
+
 /**
  * Draws Vee's screen (eyes, mouth, on-screen effects, face accessories) and her particles with Android's Canvas,
  * following "Claude Duet/rig/vee-rig.js" shape for shape. All coordinates are rig units (shell centre 500,500).
+ * One per drawing thread: it keeps its own paints and paths.
  */
-internal object VeeFace {
-    // Screen rectangle of the 2D design, also the uv area of the glb's screen mesh.
-    const val SX=271f; const val SY=331f; const val SW=458f; const val SH=338f; const val SR=160f
-    private const val EYE_DX=112f; private const val EYE_Y=474f; private const val EYE_RX=38f; private const val EYE_RY=48f
-    private const val MOUTH_Y=556f
-    private const val CX=500f; private const val SCY=500f
-
+internal class VeeFace {
     private val fill=Paint(Paint.ANTI_ALIAS_FLAG)
     private val line=Paint(Paint.ANTI_ALIAS_FLAG).apply { style=Paint.Style.STROKE; strokeCap=Paint.Cap.ROUND; strokeJoin=Paint.Join.ROUND }
     private val glowBlur=BlurMaskFilter(15f,BlurMaskFilter.Blur.NORMAL)
@@ -23,27 +25,27 @@ internal object VeeFace {
 
     private fun alpha(c:Int,a:Float)=(c and 0xffffff) or ((a.coerceIn(0f,1f)*((c ushr 24) and 0xff)).roundToInt() shl 24)
 
-    /** The screen texture: draws into [canvas] already sized to the texture. */
+    private var glassAccent=0
+    private var glass:Shader?=null
+
+    /** The screen, face, on-screen effects and face accessories, in rig units, as the rig's render() draws them. */
     fun drawScreen(canvas:Canvas,p:VeePose,accent:Int,faceAcc:List<String>){
-        val k=canvas.width/SW
-        canvas.drawColor(Color.TRANSPARENT,PorterDuff.Mode.CLEAR)
-        canvas.save()
-        canvas.scale(k,canvas.height/SH)
-        canvas.translate(-SX,-SY)
         // screen glass
-        val g=RadialGradient(SX+.45f*SW,SY+.38f*SH,.75f*SW,
-            intArrayOf(VeeColor.mix(VeeColor.SCREEN,accent,.12f),VeeColor.mix(VeeColor.SCREEN,VeeColor.BLACK,.25f),VeeColor.mix(VeeColor.SCREEN,accent,.5f)),
-            floatArrayOf(0f,.7f,1f),Shader.TileMode.CLAMP)
-        g.setLocalMatrix(Matrix().apply { setScale(1f,SH/SW,SX+.45f*SW,SY+.38f*SH) })
-        fill.shader=g; fill.alpha=255
+        if(glass==null || glassAccent!=accent){
+            glassAccent=accent
+            glass=RadialGradient(SX+.45f*SW,SY+.38f*SH,.75f*SW,
+                intArrayOf(VeeColor.mix(VeeColor.SCREEN,accent,.12f),VeeColor.mix(VeeColor.SCREEN,VeeColor.BLACK,.25f),VeeColor.mix(VeeColor.SCREEN,accent,.5f)),
+                floatArrayOf(0f,.7f,1f),Shader.TileMode.CLAMP).apply { setLocalMatrix(Matrix().apply { setScale(1f,SH/SW,SX+.45f*SW,SY+.38f*SH) }) }
+        }
+        fill.shader=glass; fill.alpha=255
         canvas.drawPath(screenPath,fill)
         fill.shader=null
         line.strokeWidth=7f; line.color=alpha(VeeColor.mix(accent,VeeColor.WHITE,.25f),.75f)
         canvas.drawPath(screenPath,line)
-        // face, clipped to the screen
+        // face, clipped to the screen; it shifts a little toward where she looks
         canvas.save()
         canvas.clipPath(screenPath)
-        canvas.translate(p.eyeX,p.eyeY)
+        canvas.translate(p.lookX*26+p.eyeX,p.lookY*20+p.eyeY)
         val dim=1-.55f*p.screenDim
         val glowA=clamp(p.glow,0f,1.2f).coerceAtMost(1f)*dim
         for(pass in 0..1){
@@ -58,11 +60,14 @@ internal object VeeFace {
         fill.maskFilter=null; line.maskFilter=null
         screenFx(canvas,p,accent,dim)
         canvas.restore()
-        for(id in faceAcc) faceAccessory(canvas,id,accent)
+        if(faceAcc.isNotEmpty()){
+            canvas.save(); canvas.translate(p.lookX*26,p.lookY*20)
+            for(id in faceAcc) faceAccessory(canvas,id,accent)
+            canvas.restore()
+        }
         line.strokeWidth=12f; line.color=alpha(VeeColor.WHITE,.14f)
         path.reset(); path.moveTo(CX-170,SCY-118); path.quadTo(CX-120,SCY-150,CX-20,SCY-146)
         canvas.drawPath(path,line)
-        canvas.restore()
     }
 
     private fun eye(c:Canvas,x:Float,shape:String,open:Float,s:Float,lid:Float,side:String,spin:Float,a:Float){
@@ -199,7 +204,7 @@ internal object VeeFace {
         }
     }
 
-    // ------------------------------------------------------------------ particles (drawn over the 3D view)
+    // ------------------------------------------------------------------ particles (around her, outside the body transform)
     fun drawParticles(c:Canvas,p:VeePose,accent:Int){
         val fx=p.fx
         fill.maskFilter=null; line.maskFilter=null; fill.shader=null

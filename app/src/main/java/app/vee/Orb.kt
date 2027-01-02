@@ -3,29 +3,27 @@ package app.vee
 import android.content.Context
 import android.graphics.*
 import android.os.SystemClock
-import android.view.TextureView
 import android.view.View
 import android.widget.FrameLayout
 import kotlin.math.*
 
 /**
- * The floating orb, now the 3D Vee. Bubble drives it with the same properties as the old 2D cutout
- * (closed, wink, gaze, tilt, compact, shift, tab, pulse, spark) and calls invalidate() each step.
- * Vee is drawn only when one of them changes, so a tucked or idle orb costs nothing.
- * The window must be hardware accelerated for the TextureView (Bubble sets the flag).
+ * The floating dot: the 2D Vee, drawn with Canvas by [VeeArt]. Bubble drives it with the same properties
+ * as before (closed, wink, gaze, tilt, compact, shift, tab, pulse, spark) and calls invalidate() each step.
+ * Vee is redrawn only when one of them changes or a gesture plays, so a tucked or idle dot costs nothing.
+ * It has no background: only Vee, on a see-through window.
  */
-class Orb(context:Context,val side:Int):FrameLayout(context),TextureView.SurfaceTextureListener {
-    private val texture=TextureView(context).apply { isOpaque=false }
+class Orb(context:Context,val side:Int):FrameLayout(context) {
     private val glow=Paint(Paint.ANTI_ALIAS_FLAG)
-    private val overlay=object:View(context){ override fun onDraw(canvas:Canvas){ drawOverlay(canvas) } }
-    private var loop:VeeLoop?=null
-    private var ready=false
-    @Volatile private var lookChanged=true
-    private val cam=VeeCamera().apply { distance=5.2f; targetY=0f; shadow=false }
-    private val lookListener:()->Unit={ lookChanged=true; loop?.request() }
+    private val vee=VeeArt()
     private val director=VeeDirector()
+    private val figure=object:View(context){ override fun onDraw(canvas:Canvas){ drawVee(canvas) } }
+    private val overlay=object:View(context){ override fun onDraw(canvas:Canvas){ drawOverlay(canvas) } }
+    private var ready=false
+    private val lookListener:()->Unit={ figure.invalidate() }
+    private val tick=Runnable { figure.invalidate() }
     /** Play one of the rig's gestures on the orb (Bubble uses Dizzy after a long fling). */
-    fun play(id:String){ director.play(id,SystemClock.uptimeMillis()); loop?.request() }
+    fun play(id:String){ director.play(id,SystemClock.uptimeMillis()); figure.invalidate() }
 
     /** True while Vee is called and fills the middle of the screen (no background, only her). */
     var summoned=false
@@ -34,53 +32,50 @@ class Orb(context:Context,val side:Int):FrameLayout(context),TextureView.Surface
     private var summonRes=0
 
     /**
-     * Switch to the big, summoned Vee. The GL buffer is a bit smaller than the screen square and the
-     * compositor scales it up, so growing and shrinking are only view transforms: no extra GL frames.
+     * Switch to the big, summoned Vee. She is drawn in a square a bit smaller than the on-screen one and
+     * scaled up, so growing and shrinking are only view transforms: no extra drawing per step.
      * Until [summonFrame] is called she keeps the dot's size at the window's corner.
      */
     fun grow(big:Int){
         summonSide=big
         summonRes=Summon.render(big,side)
         summoned=true
-        texture.layoutParams=LayoutParams(summonRes,summonRes)
-        texture.pivotX=0f; texture.pivotY=0f
-        texture.translationX=0f; texture.translationY=0f
+        figure.layoutParams=LayoutParams(summonRes,summonRes)
+        figure.pivotX=0f; figure.pivotY=0f
+        figure.translationX=0f; figure.translationY=0f
         val k=side.toFloat()/summonRes
-        texture.scaleX=k; texture.scaleY=k
-        texture.alpha=1f
-        loop?.minimumFrameMs=50L // 20 fps at most while big: cooler and lighter on the battery
-        lookChanged=true
+        figure.scaleX=k; figure.scaleY=k
+        figure.alpha=1f
         overlay.invalidate()
-        loop?.request()
+        figure.invalidate()
     }
 
     /** [scale] 1 = the full summoned square. [tx] and [ty] place her top-left corner inside the window. */
     fun summonFrame(scale:Float,tx:Float,ty:Float){
         if(!summoned) return
         val k=summonSide.toFloat()/summonRes*scale
-        texture.scaleX=k; texture.scaleY=k
-        texture.translationX=tx; texture.translationY=ty
+        figure.scaleX=k; figure.scaleY=k
+        figure.translationX=tx; figure.translationY=ty
     }
 
     /** Back to the dot. Call after the window is the dot's size again. */
     fun shrinkBack(){
         if(!summoned) return
         summoned=false
-        texture.layoutParams=LayoutParams(side,side)
-        texture.pivotX=side/2f; texture.pivotY=side/2f
-        texture.scaleX=1f; texture.scaleY=1f
-        texture.translationX=shift; texture.translationY=shiftY
-        loop?.minimumFrameMs=33L
+        figure.layoutParams=LayoutParams(side,side)
+        figure.pivotX=side/2f; figure.pivotY=side/2f
+        figure.scaleX=1f; figure.scaleY=1f
+        figure.translationX=shift; figure.translationY=shiftY
         overlay.invalidate()
         invalidate()
     }
 
     var tint=context.accent
-        set(value){ field=value; lookChanged=true; invalidate() }
+        set(value){ field=value; invalidate() }
     var shift=0f
-        set(value){ field=value; if(!summoned) texture.translationX=value }
+        set(value){ field=value; if(!summoned) figure.translationX=value }
     var shiftY=0f
-        set(value){field=value;if(!summoned) texture.translationY=value}
+        set(value){field=value;if(!summoned) figure.translationY=value}
     var closed=0f
     var tilt=0f
     var tab=0f
@@ -98,57 +93,41 @@ class Orb(context:Context,val side:Int):FrameLayout(context),TextureView.Surface
 
     init {
         contentDescription="فتح Vee"
-        addView(texture,LayoutParams(side,side))
+        addView(figure,LayoutParams(side,side))
         addView(overlay,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
-        texture.surfaceTextureListener=this
         VeeLook.load(context)
         ready=true
     }
 
-    /** Bubble calls this after every change: redraw the 3D Vee and the glow layer. */
-    fun translateOnly(){
-        // TextureView moves its existing buffer. Refresh only the 2D overlay.
-        overlay.invalidate()
-    }
+    /** Bubble calls this when only the window moved: Vee's last frame moves with it, only the overlay redraws. */
+    fun translateOnly(){ overlay.invalidate() }
+    /** Bubble calls this after every change: redraw Vee and the glow layer. */
     override fun invalidate(){
         super.invalidate()
         if(!ready) return // called by View's own constructor, before these fields exist
         overlay.invalidate()
         val hidden=tab>=1f && !director.animating
-        texture.alpha=if(summoned) 1f else if(tab>=1f) 0f else 1f-.32f*closed
-        loop?.let {
-            val shouldShow=windowVisibility==VISIBLE && !hidden
-            if(it.visible!=shouldShow) it.visible=shouldShow
-            if(!hidden) it.request()
-        }
+        figure.alpha=if(summoned) 1f else if(tab>=1f) 0f else 1f-.32f*closed
+        if(!hidden) figure.invalidate()
     }
 
     override fun onAttachedToWindow(){ super.onAttachedToWindow(); VeeLook.listen(lookListener) }
-    override fun onDetachedFromWindow(){ VeeLook.unlisten(lookListener); super.onDetachedFromWindow() }
-    override fun onWindowVisibilityChanged(v:Int){
-        super.onWindowVisibilityChanged(v)
-        loop?.visible=v==VISIBLE && (tab<1f || director.animating)
-    }
+    override fun onDetachedFromWindow(){ VeeLook.unlisten(lookListener); removeCallbacks(tick); super.onDetachedFromWindow() }
 
-    override fun onSurfaceTextureAvailable(s:SurfaceTexture,w:Int,h:Int){
-        lookChanged=true
-        loop=VeeLoop(context,s,w,h,frameMs=33,samples=0,onDemand=true){ scene,vw,vh,now ->
-            if(lookChanged){ lookChanged=false; scene.look(tint,VeeLook.ear) }
-            cam.w=vw; cam.h=vh
-            val p=if(director.animating) director.pose(now).also { it.sx*=compact; it.sy*=compact } else pose(now)
-            p.weatherAt(VeeLook.weather.ifEmpty { null },now/1000f,tint)
-            scene.draw(p,tint,VeeLook.worn,cam,now/1000f)
-            if(director.animating) loop?.request() // keep drawing while a gesture plays
-        }.also { it.visible=windowVisibility==VISIBLE && (tab<1f || director.animating); it.start() }
+    private fun drawVee(canvas:Canvas){
+        if(tab>=1f && !director.animating && !summoned) return
+        val now=SystemClock.uptimeMillis()
+        val p=if(director.animating) director.pose(now).also { it.sx*=compact; it.sy*=compact } else pose(now)
+        p.weatherAt(VeeLook.weather.ifEmpty { null },now/1000f,tint)
+        val w=figure.width.toFloat(); val h=figure.height.toFloat()
+        canvas.save()
+        VeeArt.frame(canvas,w,h,VeeArt.DOT)
+        vee.draw(canvas,p,tint,VeeLook.worn,VeeLook.ear,now/1000f,shadow=false)
+        canvas.restore()
+        // keep drawing while a gesture plays: 30 fps, 20 while big (cooler and lighter on the battery)
+        removeCallbacks(tick)
+        if(director.animating && windowVisibility==VISIBLE) postDelayed(tick,if(summoned) 50L else 33L)
     }
-    override fun onSurfaceTextureSizeChanged(s:SurfaceTexture,w:Int,h:Int){ loop?.resize(w,h) }
-    override fun onSurfaceTextureDestroyed(s:SurfaceTexture):Boolean {
-        val renderer=loop ?: return true
-        loop=null
-        renderer.detach(s)
-        return false
-    }
-    override fun onSurfaceTextureUpdated(s:SurfaceTexture){}
 
     /** The orb's properties as a rig pose. Bubble owns the blink, so there is no idle blink here. */
     private fun pose(now:Long)=VeePose().apply {

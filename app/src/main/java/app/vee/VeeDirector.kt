@@ -64,17 +64,3 @@ class VeeDirector {
     val listening @Synchronized get()=mood==Mood.Listening
     val sleepy @Synchronized get()=mood==Mood.Sleepy || expression=="Sleepy"
 }
-
-/** The face-relevant part of a pose; the screen texture is redrawn only when this changes. */
-internal data class FaceKey(val eye:String,val eyeR:String?,val openL:Int,val openR:Int,val eyeScale:Int,val eyeGap:Int,
-    val lid:Int,val lidR:Int?,val eyeX:Int,val eyeY:Int,val mouth:String,val mouthOpen:Int,val mouthW:Int,val glow:Int,
-    val dim:Int,val spin:Int,val battery:Int?,val batteryColor:Int?,val pulse:Int,val dots:Int?,val scan:Int?,val blush:Int?,
-    val acc:List<String>,val accent:Int){
-    companion object {
-        private fun q(v:Float)=(v*50).roundToInt()
-        fun of(p:VeePose,acc:List<String>,accent:Int)=FaceKey(p.eye,p.eyeR,q(p.openL),q(p.openR),q(p.eyeScale),q(p.eyeGap),
-            q(p.lid),p.lidR?.let(::q),p.eyeX.roundToInt(),p.eyeY.roundToInt(),p.mouth,q(p.mouthOpen),q(p.mouthW),q(p.glow),
-            q(p.screenDim),if(p.eye=="spiral") (p.eyeSpin/6).roundToInt() else 0,p.fx.battery?.let(::q),p.fx.batteryColor,
-            if(p.fx.battery!=null) q(p.fx.batteryPulse%1f) else 0,p.fx.dots?.let(::q),p.fx.scan?.let(::q),p.fx.blush?.let(::q),acc,accent)
-    }
-}

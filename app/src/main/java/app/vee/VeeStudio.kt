@@ -13,13 +13,13 @@ import androidx.compose.ui.unit.sp
 import java.util.Calendar
 
 /**
- * Vee studio (the old "faces" page): everything from the preview, wardrobe, behaviours lab and 3D pages,
- * driving the 3D Vee shown above it: 12 expressions, 15 gestures, all 21 wardrobe pieces by slot, the 13 ready looks
+ * Vee studio (the old "faces" page): everything from the preview, wardrobe and behaviours lab pages,
+ * driving the 2D Vee shown above it: 12 expressions, 15 gestures, all 21 wardrobe pieces by slot, the 13 ready looks
  * (plus Vee picks one, a random one and up to 6 saved looks), 4 ear colours, 7 shell colours, weather and tilt.
  * What she wears, her ear colour, weather and tilt are saved and show everywhere she appears.
  */
 @Composable
-fun VeeStudio(vee:Vee3DView?,ink:Color,glass:Color,accent:Int,choose:(Int)->Unit){
+fun VeeStudio(vee:VeeView?,ink:Color,glass:Color,accent:Int,choose:(Int)->Unit){
     val context=LocalContext.current
     var expression by remember { mutableStateOf("Idle") }
     var gesture by remember { mutableStateOf<String?>(null) }

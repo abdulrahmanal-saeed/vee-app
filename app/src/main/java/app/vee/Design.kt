@@ -367,7 +367,7 @@ fun VeeHub(tone: Color, styleLabel: String, latestCount: Int, floating: Boolean,
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(96.dp)) {
                     AndroidView(
-                        factory = { Vee3DView(it,settleOnIdle=true) },
+                        factory = { VeeView(it,settleOnIdle=true) },
                         modifier = Modifier.fillMaxSize(),
                         update = { it.recolor(tone.toArgb()); it.orbit = false; it.show(Mood.Idle) }
                     )
@@ -453,7 +453,7 @@ fun Onboarding(
                     Spacer(Modifier.height(24.dp))
                     Box(Modifier.size(220.dp)) {
                         AndroidView(
-                            factory = { Vee3DView(it) },
+                            factory = { VeeView(it) },
                             modifier = Modifier.fillMaxSize(),
                             update = { it.recolor(tone.toArgb()); it.orbit = false; it.show(Mood.Wink) }
                         )

@@ -282,7 +282,7 @@ class Main : ComponentActivity() {
         DisposableEffect(Unit) { onDispose { Bubble.running?.engaged(false) } }
 
         var preview by remember { mutableStateOf(Mood.Listening) }
-        var vee by remember { mutableStateOf<Vee3DView?>(null) }
+        var vee by remember { mutableStateOf<VeeView?>(null) }
         var audible by remember { mutableStateOf(prefs.getBoolean("voice", true)) }
         var saved by remember { mutableStateOf(notes()) }
         var job by remember { mutableStateOf<Job?>(null) }
@@ -775,7 +775,7 @@ class Main : ComponentActivity() {
                                 )
                                 Box(Modifier.size(280.dp)) {
                                     AndroidView(
-                                        factory = { Vee3DView(it).also { v -> vee = v } },
+                                        factory = { VeeView(it).also { v -> vee = v } },
                                         modifier = Modifier.fillMaxSize(),
                                         update = { it.recolor(tone.toArgb()); it.orbit = true }
                                     )
@@ -994,7 +994,7 @@ class Main : ComponentActivity() {
                                             .semantics { contentDescription = tr("كلّم Vee", "Talk to Vee") }
                                     ) {
                                         AndroidView(
-                                            factory = { Vee3DView(it,settleOnIdle=true).also { v -> vee = v } },
+                                            factory = { VeeView(it,settleOnIdle=true).also { v -> vee = v } },
                                             modifier = Modifier.fillMaxSize().onGloballyPositioned { coords ->
                                                 characterVisible=!coords.boundsInWindow().isEmpty
                                             },

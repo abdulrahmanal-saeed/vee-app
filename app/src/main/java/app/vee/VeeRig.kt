@@ -5,7 +5,7 @@ import kotlin.math.*
 /*
  * Vee's motion rig, ported from "Claude Duet/rig/vee-rig.js" in the vee-character repo so the app and the
  * live pages move her the same way. Rig units: shell centre (500,500), shell radius 300; +y is down.
- * The 3D view maps them as: body moves by (x/300, -y/300), lookX turns the head, lookY tips it.
+ * VeeArt draws her from these poses with Android's Canvas, the same layers as the rig's render().
  * No Android types here, so the timings and poses are covered by plain JUnit tests.
  */
 
@@ -192,7 +192,7 @@ object VeeRig {
         y=sin(sec*1.3f)*8; sy=1+sin(sec*1.3f)*.008f; ringPhase=sec/5; openL=bl; openR=bl
     }
 
-    /** Pose of a held expression at time sec, with its looping effects running, like the 3D page. */
+    /** Pose of a held expression at time sec, with its looping effects running, like the live pages. */
     fun held(id:String,sec:Float)=VeePose().apply {
         idle(sec)
         expression(id).apply(this)
@@ -203,6 +203,42 @@ object VeeRig {
 
     /** Pose of a gesture at t in [0,1). */
     fun gestureAt(id:String,t:Float)=VeePose().apply { gesture(id)?.at?.invoke(this,t.coerceIn(0f,.9999f)) }
+
+    // ------------------------------------------------------------------ 2D geometry, as in render()
+    const val EAR_DX=272f; const val EAR_RX=52f; const val EAR_RY=134f
+    /** The two orbit rings: radii, rotation (degrees) and drop below the centre. */
+    val RINGS=listOf(floatArrayOf(392f,118f,15f,52f),floatArrayOf(392f,118f,-15f,52f))
+
+    /** Where an ear sits: centre, width factor k, side s (-1 left, 1 right) and z (<=0 behind the shell while spinning). */
+    class Ear(val cx:Float,val cy:Float,val k:Float,val s:Float,val z:Float)
+    fun earPos(p:VeePose,side:String):Ear {
+        val s=if(side=="L") -1f else 1f
+        p.spin?.let { sp ->
+            val a=sp*TAU+s*PIf/2
+            return Ear(500+EAR_DX*sin(a),500f,.35f+.65f*abs(sin(a)),s,cos(a))
+        }
+        val toward=s*p.lookX>0
+        val k=if(toward) 1-.45f*abs(p.lookX) else 1f
+        val cx=500+s*EAR_DX*(if(toward) 1+.06f*abs(p.lookX) else 1-.12f*abs(p.lookX))+p.lookX*24
+        return Ear(cx,500+p.lookY*20,k,s,1f)
+    }
+
+    /** A point on ring [r] at angle [ang]: x, y, and sin(ang) (> 0 means in front of her). */
+    fun ringPoint(r:FloatArray,ang:Float,extraRot:Float,sc:Float,out:FloatArray=FloatArray(3)):FloatArray {
+        val a=(r[2]+extraRot)*PIf/180
+        val px=r[0]*sc*cos(ang); val py=r[1]*sc*sin(ang)
+        out[0]=500+px*cos(a)-py*sin(a); out[1]=500+r[3]+px*sin(a)+py*cos(a); out[2]=sin(ang)
+        return out
+    }
+
+    /** Where the screen goes for a pose: centre shift x, y, scale x, y, and whether she faces away. */
+    fun screenAt(p:VeePose):FloatArray {
+        var sdx=p.lookX*72; val sdy=p.lookY*52
+        var ssx=1-.12f*abs(p.lookX); val ssy=1-.1f*abs(p.lookY)
+        var away=0f
+        p.spin?.let { sp -> val a=sp*TAU; sdx=205*sin(a); ssx=max(.05f,cos(a)); if(cos(a)<.08f) away=1f }
+        return floatArrayOf(sdx,sdy,ssx,ssy,away)
+    }
 }
 
 /** How the app's moods map onto the rig: a held expression, an optional gesture first, and extras. */
