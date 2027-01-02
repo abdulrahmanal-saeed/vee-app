@@ -17,7 +17,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 
-data class CrossStep(val request:ScreenFind,val pkg:String,val alternative:String?){
+data class CrossStep(val request:ScreenFind,val pkg:String,val alternative:String?,val backup:String?=null){
+    val candidates get()=listOfNotNull(alternative,backup)
+    fun validTargets()=SearchTrail.valid(pkg,candidates) && (backup==null || alternative!=null) &&
+        (candidates.isEmpty() || (!request.navigate && request.term.isNotBlank() && request.direction.isEmpty() && request.followUp.isEmpty()))
     val tools get()=buildSet {
         add("launch_app")
         if(request.term.isBlank() && request.direction.isBlank())return@buildSet
@@ -32,13 +35,13 @@ data class CrossStep(val request:ScreenFind,val pkg:String,val alternative:Strin
         else if(request.term.isNotBlank())append(" • دوري على "+request.term)
         if(request.followUp.isNotBlank())append(" • دوري على "+request.followUp)
         if(request.direction.isNotBlank())append(if(request.direction=="up")" • لفوق" else " • لتحت")
-        if(alternative!=null)append(" • لو ملقتش النتيجة جرّبي "+alternative)
+        if(candidates.isNotEmpty())append(" • لو ملقتش النتيجة جرّبي "+candidates.joinToString(" ثم "))
     }
 }
 
 object CrossPlan {
     private val launch=Regex("""^(?:افتحي?|open) (.{1,44})$""",RegexOption.IGNORE_CASE)
-    private val split=Regex("""\s+(?:وبعدين|وبعدها|وبعد كده|ثم|then)\s+(?=افتحي? |اختاري? (?:تبويب|قسم) |دوري |ابحثي |فين |open |select |find |look for )""",RegexOption.IGNORE_CASE)
+    private val split=Regex("""\s+(?:وبعدين|وبعدها|وبعد كده|ثم|then)\s+(?=افتحي? |اختاري? (?:تبويب|قسم) |دوري |ابحثي |فين |انزلي فيه |اطلعي فيه |open |select |find |look for )""",RegexOption.IGNORE_CASE)
     fun parse(command:String):List<ScreenFind>?{
         if(command.length>1400)return null
         val parts=Spoken.commandText(command).removePrefix("خططي ").replace('،',' ').replace(Regex("""\s+""")," ").split(split)
@@ -46,7 +49,13 @@ object CrossPlan {
         var previous:ScreenFind?=null
         return parts.map{part->
             val continuation=Regex("""^(?:اختاري? (?:تبويب|قسم) |select )(.+)$""",RegexOption.IGNORE_CASE).matchEntire(part)
-            val found=if(continuation!=null){
+            val localSearch=Regex("""^(?:دوري فيه على|دوري فيها على|دوري جواه على|ابحثي فيه عن|find there) (.{2,60})$""",RegexOption.IGNORE_CASE).matchEntire(part)
+            val relativeScroll=part=="انزلي فيه لتحت" || part=="اطلعي فيه لفوق"
+            val found=if(localSearch!=null || relativeScroll){
+                val prior=previous?.takeIf{it.alternative.isEmpty()} ?: return null
+                if(relativeScroll)ScreenFind(prior.app,"",direction=if(part.endsWith("لفوق"))"up" else "down")
+                else ScreenFind(prior.app,localSearch!!.groupValues[1].trim().takeIf(RouteLearning::safeTerm) ?: return null)
+            }else if(continuation!=null){
                 val prior=previous?.takeIf{it.alternative.isEmpty()} ?: return null
                 val label=continuation.groupValues[1].trim()
                 if(!ScreenMap.canRequest(label))return null
@@ -54,7 +63,7 @@ object CrossPlan {
             }else ScreenFind.parse(part)
             previous=found
             if(found!=null){
-                if(listOf(found.term,found.app,found.followUp,found.alternative).any{OpenTools.separator.containsMatchIn(it)})return null
+                if(listOf(found.term,found.app,found.followUp,found.alternative,found.backup).any{OpenTools.separator.containsMatchIn(it)})return null
                 found
             }else{
                 val label=launch.matchEntire(part)?.groupValues?.get(1)?.trim() ?: return null
@@ -71,7 +80,8 @@ object CrossPlan {
         return input.map{r->
             val pkg=lookup(r.app)?.takeIf(::permitted) ?: return null
             val other=if(r.alternative.isBlank())null else lookup(r.alternative)?.takeIf{permitted(it) && it!=pkg} ?: return null
-            CrossStep(r,pkg,other)
+            val backup=if(r.backup.isBlank())null else lookup(r.backup) ?: return null
+            CrossStep(r,pkg,other,backup).takeIf{it.validTargets()} ?: return null
         }
     }
     fun allowed(c:Context,steps:List<CrossStep>):Boolean{
@@ -80,7 +90,7 @@ object CrossPlan {
         if(Domain.AUTO in off || Domain.VISION in off)return false
         val excluded=c.book().excluded
         return steps.isNotEmpty() && steps.all{step->
-            step.tools.all{ToolCatalog.available(c,it)} && listOfNotNull(step.pkg,step.alternative).all{
+            !RouteLearning.needsInput(step.request) && step.validTargets() && step.tools.all{ToolCatalog.available(c,it)} && (listOf(step.pkg)+step.candidates).all{
                 permitted(it) && it !in excluded && c.packageManager.getLaunchIntentForPackage(it)?.component?.packageName==it
             }
         }
@@ -149,8 +159,17 @@ class CrossReview:ComponentActivity(){
                     if(base!=null && steps!=base)TextButton(onClick={allowSuggested=!allowSuggested}){
                         Text(if(allowSuggested)"استبعدي البدائل المقترحة" else "اعرضي البدائل المقترحة")
                     }
-                    val list=if(allowSuggested)steps else base
-                    list?.forEachIndexed{i,s->Text("${i+1} • "+s.summary(),color=vc.text)}
+                    val template=if(allowSuggested)steps else base
+                    val answers=remember(template){mutableStateMapOf<Int,String>()}
+                    val list=template?.let{RouteLearning.bind(it,answers)}
+                    template?.forEachIndexed{i,s->
+                        val summary=(list?.get(i) ?: s).summary().replace(RouteLearning.SLOT,"عبارة جديدة")
+                        Text("${i+1} • "+summary,color=vc.text)
+                        if(RouteLearning.needsInput(s.request) && result.isEmpty()){
+                            OutlinedTextField(value=answers[i].orEmpty(),onValueChange={if(it.length<=60)answers[i]=it},
+                                singleLine=true,label={Text("أدوّر على إيه؟ مش هحفظ النص")})
+                        }
+                    }
                     if(result.isNotEmpty())Text(result,color=vc.text)
                     else if(list!=null){
                         Text("هراجع ظهور كل تطبيق ونتيجة كل خطوة قبل اللي بعدها. البحث محلي بحد أقصى تمريرتين رأسي أو أفقي لكل بحث في التطبيق. الرجوع لـ Vee بيوقف الخطة.",color=vc.muted)
@@ -166,7 +185,7 @@ class CrossReview:ComponentActivity(){
                                 if(!ScreenVisit.chain(this@CrossReview,list,visual))result="مقدرتش أبدأ الخطة."
                             }
                         }){Text("موافقة مرة واحدة على الخطوات المعروضة")}
-                    }else Text("براجع التطبيقات…",color=vc.text)
+                    }else Text(if(template==null)"براجع التطبيقات…" else "اكتب عبارة بحث واضحة لكل خطوة من غير أرقام خاصة أو أوامر إضافية.",color=vc.text)
                     TextButton(onClick={if(started)ScreenVisit.cancel();finish()}){Text("إغلاق")}
                 }
             }

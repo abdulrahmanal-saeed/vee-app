@@ -237,39 +237,45 @@ class AssistantReview:ComponentActivity(){
                     }){Text("دي أول خطوة في خطة اتكررت قبل كده. تحب تراجع باقي الخطوات؟")}
                 }
                 val explicit=remember(find){find.alternative.takeIf{it.isNotBlank()}?.let{(deviceMatch(it) as? AppMatch.Exact)?.app}}
-                val auto=remember(find,target){
-                    if(target!=null && find.alternative.isBlank() && !find.navigate && find.direction.isBlank() &&
-                        proposal==null && Domain.AUTO !in SkillClock.off(this@AssistantReview))
-                        SearchPlan.alternative(find.term,target.pkg,directory(),book(),currentStyle().name,java.time.LocalDate.now().toEpochDay())
-                    else null
-                }
-                var fallback by remember(find,target){mutableStateOf(true)}
-                val other=explicit ?: auto?.takeIf{fallback}
-                if(target==null || (proposedPkg!=null && target.pkg!=proposedPkg) || (find.alternative.isNotEmpty() && (other==null || other.pkg==target.pkg))) Text(tr("راجع اسم التطبيق والاستثناءات", "Check the app name and exclusions"),color=vc.text)
+                val explicitBackup=remember(find){find.backup.takeIf{it.isNotBlank()}?.let{(deviceMatch(it) as? AppMatch.Exact)?.app}}
+                fun recommendations(primary:String)=if(find.alternative.isBlank() && !find.navigate && find.direction.isBlank() &&
+                    proposal==null && Domain.AUTO !in SkillClock.off(this@AssistantReview))
+                    SearchPlan.alternatives(find.term,primary,directory(),book(),currentStyle().name,java.time.LocalDate.now().toEpochDay())
+                    else emptyList()
+                val auto=remember(find,target){target?.let{recommendations(it.pkg)}.orEmpty()}
+                var omitted by remember(find,target){mutableStateOf(emptySet<String>())}
+                val others=if(find.alternative.isNotEmpty())listOfNotNull(explicit,explicitBackup) else auto.filterNot{it.pkg in omitted}
+                if(target==null || (proposedPkg!=null && target.pkg!=proposedPkg) ||
+                    (find.alternative.isNotEmpty() && explicit==null) || (find.backup.isNotEmpty() && explicitBackup==null) ||
+                    !SearchTrail.valid(target.pkg,others.map{it.pkg}))Text(tr("راجع اسم التطبيق والاستثناءات", "Check the app name and exclusions"),color=vc.text)
                 else {
                     Text(if(!find.navigate && find.direction.isNotEmpty())target.label+tr(" • هحرّك قائمة واحدة بس، من غير ضغط على أي عنصر"," • I'll scroll one list once without tapping an item")
                         else if(find.navigate)tr("هفتح ", "I'll open ")+target.label+tr(" وأختار تبويب ", " and pick the tab ")+find.term+tr(" مرة واحدة لو لقيته بوضوح. هراجع الاختيار محليًا خلال ١٢ ثانية.", " once if I find it clearly. I'll check the choice on the phone within 12 seconds.") else tr("هفتح ", "I'll open ")+target.label+tr(" وأدوّر على النص الظاهر محليًا لمدة ١٢ ثانية، بحد أقصى تمريرتين رأسي أو أفقي. مش هضغط على أي نتيجة.", " and look for the visible text on the phone for 12 seconds, at most two vertical or horizontal scrolls. I won't tap any result."),color=vc.text)
-                    if(auto!=null)TextButton(onClick={fallback=!fallback}){
-                        Text((if(fallback)"✓ بديل تلقائي • " else "فعّل البديل • ")+auto.label+" • "+auto.pkg)
+                    auto.forEach{candidate->
+                        val on=candidate.pkg !in omitted
+                        TextButton(onClick={omitted=if(on)omitted+candidate.pkg else omitted-candidate.pkg}){
+                            Text((if(on)"✓ بديل تلقائي • " else "فعّل البديل • ")+candidate.label+" • "+candidate.pkg)
+                        }
                     }
-                    if(other!=null)Text(tr("لو ملقتش المطلوب في الجزء المقروء هجرّب ", "If there is no visible match, I’ll try ")+other.label+
-                        tr(" بنفس البحث. المهلة ١٢ ثانية للاتنين، وتمريرتين بالكتير لكل تطبيق."," with the same search. 12 seconds total, at most two scrolls per app."),color=vc.muted)
+                    if(others.isNotEmpty())Text("لو ملقتش المطلوب هجرّب "+others.joinToString(" ثم "){it.label+" ("+it.pkg+")"}+
+                        ". المهلة ١٢ ثانية للبحث كله وتمريرتين بالكتير لكل تطبيق.",color=vc.muted)
                     if(find.navigate && find.direction.isNotEmpty())Text(
                         if(find.direction=="down")tr("بعد التأكد هنزل لتحت مرة واحدة.","After verification, I’ll scroll down once.")
                         else tr("بعد التأكد هطلع لفوق مرة واحدة.","After verification, I’ll scroll up once."),color=vc.muted)
                     if(find.followUp.isNotBlank())Text(
                         tr("بعد التأكد هدور على «"+find.followUp+"» محليًا بتمريرتين بالكتير من غير الضغط على النتائج.",
                             "After verification, I’ll look for “"+find.followUp+"” locally with up to two scrolls and no result taps."),color=vc.muted)
-                    var visual by remember(find,target,other){mutableStateOf(false)}
+                    var visual by remember(find,target,others){mutableStateOf(false)}
                     if(find.direction.isBlank() || find.navigate)VisualConsent(visual){visual=it}
                     Button(onClick={
                         val matches=if(short==null)(deviceMatch(find.app) as? AppMatch.Exact)?.app?.pkg==target.pkg
                             else directory().any { it.pkg==target.pkg && it.label==target.label }
                         if(ready() && matches && ideaValid(target.pkg,find.term) &&
-                            (other==null || if(explicit!=null)(deviceMatch(find.alternative) as? AppMatch.Exact)?.app?.pkg==other.pkg
-                                else Domain.AUTO !in SkillClock.off(this@AssistantReview) &&
-                                    SearchPlan.alternative(find.term,target.pkg,directory(),book(),currentStyle().name,java.time.LocalDate.now().toEpochDay())==other) &&
-                            ScreenVisit.begin(this@AssistantReview,target.pkg,find.term,find.navigate,find.direction,find.followUp,other?.pkg,visual))searching=true
+                            (if(explicit!=null)(deviceMatch(find.alternative) as? AppMatch.Exact)?.app==explicit &&
+                                (explicitBackup==null || (deviceMatch(find.backup) as? AppMatch.Exact)?.app==explicitBackup)
+                            else others.isEmpty() || recommendations(target.pkg).filterNot{it.pkg in omitted}==others) &&
+                            ScreenVisit.begin(this@AssistantReview,target.pkg,find.term,find.navigate,find.direction,find.followUp,
+                                others.firstOrNull()?.pkg,visual,others.getOrNull(1)?.pkg))searching=true
                         else message=tr("اتأكد من تفعيل تسهيل الاستخدام والرؤية وإن مفيش طلب تاني شغّال", "Check that accessibility and vision are on and no other request is running")
                     }){Text(if(find.navigate && find.direction.isNotEmpty())tr("اختاري ومرّري مرة","Select and scroll once") else if(find.direction.isNotEmpty())tr("مرّري مرة واحدة","Scroll once") else if(find.navigate)tr("اختاري التبويب مرة واحدة", "Pick the tab once") else tr("السماح بالبحث مرة واحدة", "Allow the search once"))}
                 }

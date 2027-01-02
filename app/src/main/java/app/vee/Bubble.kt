@@ -447,18 +447,22 @@ class Bubble:Service(){
         schedule()
     }
     private fun schedule(){
+        MotionSample.bubble.pause()
         view.removeCallbacks(tick)
         if(screen) view.postOnAnimation(tick)
     }
     private val tick=Runnable { frame() }
     private fun nextTick(start:Long,period:Long){
         if(!screen || !view.isAttachedToWindow || pressed)return
-        val delay=BubblePace.delay(period,now()-start,view.display?.refreshRate ?: 60f)
+        val end=now()
+        MotionSample.bubble.schedule(start,end,period)
+        val delay=BubblePace.delay(period,end-start,view.display?.refreshRate ?: 60f)
         if(delay==0L)view.postOnAnimation(tick) else view.postOnAnimationDelayed(tick,delay)
     }
     private fun frame(){
         if(!screen || !view.isAttachedToWindow || pressed) return
         val time=now()
+        MotionSample.bubble.arrive(time)
         if(time>=nextStyleCheck) refreshStyle()
         if(stage==Stage.SUMMON){ bigFrame(time); return }
         val age=time-presence.lastInteraction
@@ -659,6 +663,7 @@ class Bubble:Service(){
         change(rest())
     }
     override fun onDestroy(){
+        MotionSample.bubble.pause()
         if(running===this){
             running=null
             summonAnim?.cancel()

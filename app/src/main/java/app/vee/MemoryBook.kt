@@ -42,7 +42,7 @@ data class Tone(val greeting:Greeting,val formal:Boolean,val brief:Boolean,val h
 enum class MemoryType(val title:String){ ROUTE("خطة بين التطبيقات"), TOOL("أداة محلية"), SEARCH("بحث مؤكد"), TAB("تبويب متكرر"), SEQUENCE("تطبيقين بالترتيب"), ALIAS("اسم بديل"),CHOICE("اختيار تطبيق"),ROUTINE("عادة فتح"),TONE("أسلوب كتابة") }
 enum class Origin(val title:String){ VERIFIED("تعلّم بعد فتح ناجح"), USER("تعليم مباشر"),PICK("اختيارك في المراجعة"),CHANGE("تصحيحك"),OPEN("فتح من Vee"),SAMPLE("مثال اخترته") }
 data class MemoryItem(val type:MemoryType,val key:String,val scope:String,val value:String,val origin:Origin,
-                      val count:Int=1,val lastDay:Long=0,val previousPkg:String="",val missedDay:Long=-1){
+                      val count:Int=1,val lastDay:Long=0,val previousPkg:String="",val missedDay:Long=-1,val timeBand:Int=-1,val timeHits:Int=0){
     val firstApp get()=if(type==MemoryType.SEQUENCE)key.substringBefore('|') else ""
     fun sameSlot(other:MemoryItem)=type==other.type && key==other.key && scope==other.scope
 }
@@ -123,13 +123,20 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
         if(old!=null && old.lastDay>=day)return this
         return put(row.copy(count=(old?.count ?: 0)+1))
     }
-    fun verifiedRoute(steps:List<CrossStep>,scope:String,day:Long):MemoryBook {
+    fun verifiedRoute(steps:List<CrossStep>,scope:String,day:Long,hour:Int=-1):MemoryBook {
         if(steps.any{!canLearn(it.pkg)})return this
-        val key=RouteLearning.key(steps) ?: return this
+        val key=RouteLearning.key(RouteLearning.template(steps) ?: return this) ?: return this
         val slot=MemoryItem(MemoryType.ROUTE,key,scope,steps.first().pkg,Origin.VERIFIED,lastDay=day)
         val old=items.find(slot::sameSlot)
         if(old!=null && day<=old.lastDay)return this
-        return put(slot.copy(count=if(old==null || day-old.lastDay>14)1 else old.count+1))
+        val band=if(hour in 0..23)hour/4 else -1
+        val recent=old?.takeIf{day-it.lastDay<=14}
+        val hits=when{
+            band<0 -> 0
+            recent?.timeBand==band -> recent.timeHits+1
+            else -> 1
+        }
+        return put(slot.copy(count=(recent?.count ?: 0)+1,timeBand=band,timeHits=hits))
     }
     // A confirmed miss withdraws a stale suggestion. No failed query or screen data is stored.
     fun missedSearch(pkg:String,term:String,scope:String,day:Long):MemoryBook {
@@ -201,7 +208,7 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
     fun learnTone(a:Audience,t:Tone,source:Origin)=put(MemoryItem(MemoryType.TONE,a.name,"*",t.encode(),source))
     fun encode():String {
         val list=JSONArray()
-        items.forEach { m->list.put(JSONArray(listOf(m.type.name,m.key,m.scope,m.value,m.origin.name,m.count,m.lastDay,m.previousPkg,m.missedDay))) }
+        items.forEach { m->list.put(JSONArray(listOf(m.type.name,m.key,m.scope,m.value,m.origin.name,m.count,m.lastDay,m.previousPkg,m.missedDay,m.timeBand,m.timeHits))) }
         return JSONObject().put("enabled",enabled).put("blocked",JSONArray(excluded.toList())).put("items",list).toString()
     }
     companion object{
@@ -225,7 +232,7 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
                 val rows=List(list.length()){i->
                     val r=list.getJSONArray(i)
                     MemoryItem(MemoryType.valueOf(r.getString(0)),r.getString(1),r.getString(2),r.getString(3),
-                        Origin.valueOf(r.getString(4)),r.getInt(5),r.getLong(6),r.optString(7,"").takeUnless { it in excluded }.orEmpty(),r.optLong(8,-1))
+                        Origin.valueOf(r.getString(4)),r.getInt(5),r.getLong(6),r.optString(7,"").takeUnless { it in excluded }.orEmpty(),r.optLong(8,-1),r.optInt(9,-1),r.optInt(10,0))
                 }.filterNot{it.value in excluded || it.firstApp in excluded ||
                     (it.type==MemoryType.ROUTE && RouteLearning.decode(it.key)?.any{step->step.pkg in excluded}!=false)}
                 MemoryBook(json.getBoolean("enabled"),excluded,rows)

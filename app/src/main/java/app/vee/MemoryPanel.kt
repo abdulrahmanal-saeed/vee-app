@@ -122,7 +122,7 @@ fun Main.MemoryPanel() {
                         val name = when (m.type) {
                             MemoryType.ALIAS -> "${m.key} ← ${label(m.value)}"
                             MemoryType.CHOICE -> "${shown(Operation.valueOf(m.key).title)} ← ${label(m.value)}"
-                            MemoryType.ROUTE -> RouteLearning.decode(m.key).orEmpty().joinToString(" ← "){label(it.pkg)+" "+it.request.term}+" • "+m.count+tr(" أيام"," days")
+                            MemoryType.ROUTE -> RouteLearning.decode(m.key).orEmpty().joinToString(" ← "){label(it.pkg)+" "+it.request.term.replace(RouteLearning.SLOT,"بحث متغيّر")}+" • "+m.count+tr(" أيام"," days")
                             MemoryType.TOOL -> m.key.split("+").joinToString(" ← "){ToolCatalog.byId(it)?.nameAr ?: it}+" • "+m.count+tr(" أيام"," days")
                             MemoryType.SEARCH -> tr("بحث عن ","Search for ")+m.key.substringAfter('|')+" • "+label(m.value)+" • "+m.count+tr(" أيام"," days")
                             MemoryType.TAB -> label(m.value)+" • "+m.tabDescription()+" • "+m.count+tr(" أيام", " days")

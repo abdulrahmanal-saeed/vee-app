@@ -505,7 +505,17 @@ class Main : ComponentActivity() {
             permissions.count { it.id in setOf("mic", "overlay", "accessibility", "notifications") && !it.granted }
         }
         val latestAudit = remember(logTick, page) { activityLog().firstOrNull()?.let { parseAuditEntry(it) } }
-        val installedLabels = installedApps(this@Main).associate { it.pkg to it.label }
+        val installed=installedApps(this@Main)
+        val installedLabels=remember(installed){installed.associate{it.pkg to it.label}}
+        var dismissedRoute by remember{mutableStateOf<String?>(null)}
+        val timely=remember(resumeTick,style,memoryTick,installedLabels,page){
+            val now=java.time.LocalDateTime.now()
+            if(page!="home" || !TaskClock.unlocked(this@Main) ||
+                SkillClock.off(this@Main).any{it==Domain.AUTO || it==Domain.VISION})null
+            else RouteLearning.timely(book(),style.name,now.toLocalDate().toEpochDay(),now.hour)?.takeIf{item->
+                RouteLearning.decode(item.key)?.all{it.pkg in installedLabels && it.tools.all{id->ToolCatalog.available(this@Main,id)}}==true
+            }
+        }
         val searchIdea=remember(resumeTick,style,memoryTick,installedLabels,page) {
             if(!TaskClock.unlocked(this@Main) || SkillClock.off(this@Main).any { it==Domain.AUTO || it==Domain.VISION })null
             else book().searchIdeas(style.name,java.time.LocalDate.now().toEpochDay()).firstOrNull { it.value in installedLabels }
@@ -638,6 +648,13 @@ class Main : ComponentActivity() {
                                     color = vc.muted,
                                     modifier = Modifier.padding(bottom = 8.dp)
                                 )
+                                var sample by remember(resumeTick){mutableStateOf(MotionSample.bubble.report())}
+                                Text("توقيت الدوت • "+sample.count+" تحديث، "+sample.late+" اتأخروا ٢٤ مللي ثانية أو أكتر. أكبر تأخير "+sample.worst+
+                                    " مللي ثانية، وأطول حساب للحركة "+sample.work+" مللي ثانية.",style=MaterialTheme.typography.bodySmall,color=vc.muted)
+                                Row{
+                                    TextButton(onClick={sample=MotionSample.bubble.report()}){Text("حدّث القياس")}
+                                    TextButton(onClick={MotionSample.bubble.reset();sample=MotionSample.bubble.report()}){Text("صفّر العدّاد")}
+                                }
                                 AppDirectory(this@Main) { spec ->
                                     page = "home"
                                     Handoff.begin(this@Main, spec)
@@ -1001,7 +1018,23 @@ class Main : ComponentActivity() {
                                             textAlign = TextAlign.Center
                                         )
                                     }
-                                    if(searchIdea!=null && session==Turn.IDLE && TaskClock.unlocked(this@Main)){
+                                    if(timely!=null && timely.key!=dismissedRoute && session==Turn.IDLE && input.isBlank() &&
+                                        reply.isBlank() && !planRunning && TaskClock.unlocked(this@Main)){
+                                        VeeCard{
+                                            Text("غالبًا بتبدأ بـ "+installedLabels[timely.value]+" في الوقت ده. نراجع الخطة؟")
+                                            Text("اتكررت في نفس الفترة في "+timely.timeHits+" أيام مختلفة.",color=vc.muted)
+                                            Row{
+                                                TextButton(onClick={
+                                                    if(TaskClock.unlocked(this@Main)){
+                                                        dismissedRoute=timely.key
+                                                        startActivity(Intent(this@Main,CrossReview::class.java).putExtra("learned",timely.key))
+                                                    }
+                                                }){Text("راجعي الخطة")}
+                                                TextButton(onClick={dismissedRoute=timely.key}){Text("مش دلوقتي")}
+                                                TextButton(onClick={if(TaskClock.unlocked(this@Main))changeBook{it.forget(timely)}}){Text("انسيها")}
+                                            }
+                                        }
+                                    }else if(searchIdea!=null && session==Turn.IDLE && TaskClock.unlocked(this@Main)){
                                         val label=installedLabels[searchIdea.value].orEmpty()
                                         val term=searchIdea.key.substringAfter('|')
                                         VeeCard(contentPadding=PaddingValues(14.dp)){

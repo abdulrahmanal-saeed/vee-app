@@ -304,7 +304,7 @@ class SkillActivity : ComponentActivity() {
                                 val apps=directory().associateBy{it.pkg}
                                 if(route.all{it.pkg in apps})VeeCard{
                                     Text("الخطة دي نجحت في "+item.count+" أيام مختلفة. تحب تراجعها؟")
-                                    Text(route.joinToString(" ← "){apps[it.pkg]!!.label+" "+it.request.term},color=vc.muted)
+                                    Text(route.joinToString(" ← "){apps[it.pkg]!!.label+" "+it.request.term.replace(RouteLearning.SLOT,"بحث متغيّر")},color=vc.muted)
                                     Button(onClick={
                                         if(live())startActivity(android.content.Intent(this@SkillActivity,CrossReview::class.java)
                                             .putExtra("learned",item.key))

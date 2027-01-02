@@ -2,18 +2,20 @@ package app.vee
 
 /** A local goal with a fixed, reviewed set of apps. Decide again after every observation. */
 object SearchPlan {
-    private val goal=Regex("""^(?:دوري على|دوري علي|ابحثي عن|فين|find|look for) (.{2,60}?) (?:في|جوه|in) (.{1,44}?)(?: (?:ولو ملقتيهاش جربي|ولو ملقتيهوش جربي|ولو مش موجود جربي|otherwise try|or try) (.{1,44}))?$""",RegexOption.IGNORE_CASE)
+    private val goal=Regex("""^(?:دوري على|دوري علي|ابحثي عن|فين|find|look for) (.{2,60}?) (?:في|جوه|in) (.{1,44}?)(?: (?:ولو ملقتيهاش جربي|ولو ملقتيهوش جربي|ولو مش موجود جربي|otherwise try|or try) (.{1,44}?)(?: (?:أو جربي|او جربي|or try) (.{1,44}))?)?$""",RegexOption.IGNORE_CASE)
     private val extra=Regex("""(?:^| )(?:ولو|وبعدين|جربي|then|otherwise|or try|and select|and find)(?: |$)""",RegexOption.IGNORE_CASE)
 
     fun parse(line:String):ScreenFind? {
         val text=line.removePrefix("خططي ").trimEnd('؟','?','.').replace('،',' ').replace(Regex("""\s+""")," ")
-        val (term,app,other)=goal.matchEntire(text)?.destructured ?: return null
-        if(listOf(term,app,other).any {
+        val (term,app,other,backup)=goal.matchEntire(text)?.destructured ?: return null
+        val names=listOf(app,other,backup).filter{it.isNotBlank()}.map(Spoken::normalized)
+        if(names.any{it.isBlank()} || names.distinct().size!=names.size)return null
+        if(listOf(term,app,other,backup).any {
             extra.containsMatchIn(it) || UiLookup.hasSensitiveOrBidi(it) || PlanSchema.hasBlockedContent(it)
         })return null
         if(Spoken.normalized(term).length<2 || Spoken.normalized(app).isEmpty() ||
             Spoken.normalized(app)==Spoken.normalized(other))return null
-        return ScreenFind(app,term,alternative=other)
+        return ScreenFind(app,term,alternative=other,backup=backup)
     }
 
     private val pickApp=Regex("""^(?:دوري على|ابحثي عن|find) (.{2,60}) (?:في تطبيق من عندي|in an app)$""",RegexOption.IGNORE_CASE)
@@ -71,6 +73,12 @@ object SearchPlan {
             if(matches.isNotEmpty())return matches.singleOrNull()
         }
         return null
+    }
+
+    fun alternatives(term:String,primary:String,apps:List<Installed>,book:MemoryBook,scope:String,today:Long):List<Installed>{
+        val first=alternative(term,primary,apps,book,scope,today) ?: return emptyList()
+        val second=alternative(term,primary,apps.filterNot{it.pkg==first.pkg},book,scope,today)
+        return listOfNotNull(first,second)
     }
 
     sealed interface Next {
