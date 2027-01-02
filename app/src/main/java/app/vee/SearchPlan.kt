@@ -90,11 +90,25 @@ object SearchPlan {
         if(count>0)return Next.Found(count)
         if(previous!=null && signature(visible)==previous)return Next.Unclear
         if(pages<2){
-            val directions=if(direction.isEmpty())listOf("down","up") else listOf(direction)
+            val directions=when(direction){
+                ""->listOf("down","up")
+                "up","down"->listOf(direction)
+                "left","right"->emptyList()
+                else->return Next.Unclear
+            }
             for(d in directions){
                 val list=ScreenFind.listFor(pkg,visible,d)
                 if(list!=null)return Next.Scroll(list,d)
                 if(visible.any { it.scrollable && !it.horizontalOnly && (if(d=="up")it.backward else it.forward) })return Next.Unclear
+            }
+            val strips=visible.filter{it.horizontalOnly && it.scrollable && (it.canLeft || it.canRight)}
+            if(strips.isNotEmpty()){
+                val row=strips.singleOrNull() ?: return Next.Unclear
+                if(row.nodeId.isBlank() || !row.enabled || row.toggle || row.editable ||
+                    visible.any{it.editable} || row.className.substringAfterLast('.') !in
+                    setOf("RecyclerView","HorizontalScrollView","ListView","LazyRow"))return Next.Unclear
+                if(direction!="left" && row.canRight)return Next.Scroll(row,"right")
+                if(direction!="right" && row.canLeft)return Next.Scroll(row,"left")
             }
         }
         return if(hasAlternative)Next.Alternative else Next.Miss

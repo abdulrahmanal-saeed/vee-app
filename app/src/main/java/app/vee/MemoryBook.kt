@@ -39,10 +39,10 @@ data class Tone(val greeting:Greeting,val formal:Boolean,val brief:Boolean,val h
         }
     }
 }
-enum class MemoryType(val title:String){ TOOL("أداة محلية"), SEARCH("بحث مؤكد"), TAB("تبويب متكرر"), SEQUENCE("تطبيقين بالترتيب"), ALIAS("اسم بديل"),CHOICE("اختيار تطبيق"),ROUTINE("عادة فتح"),TONE("أسلوب كتابة") }
+enum class MemoryType(val title:String){ ROUTE("خطة بين التطبيقات"), TOOL("أداة محلية"), SEARCH("بحث مؤكد"), TAB("تبويب متكرر"), SEQUENCE("تطبيقين بالترتيب"), ALIAS("اسم بديل"),CHOICE("اختيار تطبيق"),ROUTINE("عادة فتح"),TONE("أسلوب كتابة") }
 enum class Origin(val title:String){ VERIFIED("تعلّم بعد فتح ناجح"), USER("تعليم مباشر"),PICK("اختيارك في المراجعة"),CHANGE("تصحيحك"),OPEN("فتح من Vee"),SAMPLE("مثال اخترته") }
 data class MemoryItem(val type:MemoryType,val key:String,val scope:String,val value:String,val origin:Origin,
-                      val count:Int=1,val lastDay:Long=0,val previousPkg:String=""){
+                      val count:Int=1,val lastDay:Long=0,val previousPkg:String="",val missedDay:Long=-1){
     val firstApp get()=if(type==MemoryType.SEQUENCE)key.substringBefore('|') else ""
     fun sameSlot(other:MemoryItem)=type==other.type && key==other.key && scope==other.scope
 }
@@ -70,12 +70,12 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
         if(!enabled || (m.type!=MemoryType.TONE && !canLearn(m.value)))return this
         val rest=items.filterNot{it.sameSlot(m)}
         val merged=listOf(m)+rest
-        val habits=setOf(MemoryType.TOOL,MemoryType.SEARCH,MemoryType.ROUTINE,MemoryType.SEQUENCE,MemoryType.TAB)
+        val habits=setOf(MemoryType.ROUTE,MemoryType.TOOL,MemoryType.SEARCH,MemoryType.ROUTINE,MemoryType.SEQUENCE,MemoryType.TAB)
         return copy(items=merged.filter{it.type !in habits}+merged.filter{it.type in habits}.take(80))
     }
     fun forget(m:MemoryItem)=copy(items=items.filterNot{it.sameSlot(m)})
     fun wipe()=copy(items=emptyList())
-    fun exclude(pkg:String,block:Boolean)=if(block)copy(excluded=excluded+pkg,items=items.filterNot{it.value==pkg || it.firstApp==pkg}.map { if(it.previousPkg==pkg)it.copy(previousPkg="") else it })
+    fun exclude(pkg:String,block:Boolean)=if(block)copy(excluded=excluded+pkg,items=items.filterNot{it.value==pkg || it.firstApp==pkg || (it.type==MemoryType.ROUTE && RouteLearning.decode(it.key)?.any{step->step.pkg==pkg}!=false)}.map { if(it.previousPkg==pkg)it.copy(previousPkg="") else it })
         else copy(excluded=excluded-pkg)
     fun alias(label:String,pkg:String,origin:Origin=Origin.USER,scope:String="*"):MemoryBook {
         if(!validAlias(label))return this
@@ -122,6 +122,27 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
         val old=items.find(row::sameSlot)
         if(old!=null && old.lastDay>=day)return this
         return put(row.copy(count=(old?.count ?: 0)+1))
+    }
+    fun verifiedRoute(steps:List<CrossStep>,scope:String,day:Long):MemoryBook {
+        if(steps.any{!canLearn(it.pkg)})return this
+        val key=RouteLearning.key(steps) ?: return this
+        val slot=MemoryItem(MemoryType.ROUTE,key,scope,steps.first().pkg,Origin.VERIFIED,lastDay=day)
+        val old=items.find(slot::sameSlot)
+        if(old!=null && day<=old.lastDay)return this
+        return put(slot.copy(count=if(old==null || day-old.lastDay>14)1 else old.count+1))
+    }
+    // A confirmed miss withdraws a stale suggestion. No failed query or screen data is stored.
+    fun missedSearch(pkg:String,term:String,scope:String,day:Long):MemoryBook {
+        val label=TabNavigation.key(term) ?: return this
+        if(!canLearn(pkg))return this
+        return copy(items=items.map{m->
+            val affected=m.scope==scope && m.origin==Origin.VERIFIED && m.lastDay<day && m.missedDay<day && when(m.type){
+            MemoryType.SEARCH -> m.value==pkg && m.key=="$pkg|$label"
+            MemoryType.ROUTE -> RouteLearning.decode(m.key)?.any{it.pkg==pkg && !it.request.navigate && it.request.term==label}==true
+                else -> false
+            }
+            if(affected)m.copy(count=(m.count-1).coerceAtLeast(0),missedDay=day) else m
+        })
     }
     fun verifiedSearch(pkg:String,term:String,scope:String,day:Long,matches:Int):MemoryBook {
         if(matches!=1 || !canLearn(pkg) || PlanSchema.isBlockedPackage(pkg))return this
@@ -180,7 +201,7 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
     fun learnTone(a:Audience,t:Tone,source:Origin)=put(MemoryItem(MemoryType.TONE,a.name,"*",t.encode(),source))
     fun encode():String {
         val list=JSONArray()
-        items.forEach { m->list.put(JSONArray(listOf(m.type.name,m.key,m.scope,m.value,m.origin.name,m.count,m.lastDay,m.previousPkg))) }
+        items.forEach { m->list.put(JSONArray(listOf(m.type.name,m.key,m.scope,m.value,m.origin.name,m.count,m.lastDay,m.previousPkg,m.missedDay))) }
         return JSONObject().put("enabled",enabled).put("blocked",JSONArray(excluded.toList())).put("items",list).toString()
     }
     companion object{
@@ -204,8 +225,9 @@ data class MemoryBook(val enabled:Boolean=true,val excluded:Set<String> = emptyS
                 val rows=List(list.length()){i->
                     val r=list.getJSONArray(i)
                     MemoryItem(MemoryType.valueOf(r.getString(0)),r.getString(1),r.getString(2),r.getString(3),
-                        Origin.valueOf(r.getString(4)),r.getInt(5),r.getLong(6),r.optString(7,"").takeUnless { it in excluded }.orEmpty())
-                }.filterNot{it.value in excluded || it.firstApp in excluded}
+                        Origin.valueOf(r.getString(4)),r.getInt(5),r.getLong(6),r.optString(7,"").takeUnless { it in excluded }.orEmpty(),r.optLong(8,-1))
+                }.filterNot{it.value in excluded || it.firstApp in excluded ||
+                    (it.type==MemoryType.ROUTE && RouteLearning.decode(it.key)?.any{step->step.pkg in excluded}!=false)}
                 MemoryBook(json.getBoolean("enabled"),excluded,rows)
             }.getOrElse{MemoryBook(enabled=false)}
         }

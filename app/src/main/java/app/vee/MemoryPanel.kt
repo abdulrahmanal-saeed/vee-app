@@ -122,6 +122,7 @@ fun Main.MemoryPanel() {
                         val name = when (m.type) {
                             MemoryType.ALIAS -> "${m.key} ← ${label(m.value)}"
                             MemoryType.CHOICE -> "${shown(Operation.valueOf(m.key).title)} ← ${label(m.value)}"
+                            MemoryType.ROUTE -> RouteLearning.decode(m.key).orEmpty().joinToString(" ← "){label(it.pkg)+" "+it.request.term}+" • "+m.count+tr(" أيام"," days")
                             MemoryType.TOOL -> m.key.split("+").joinToString(" ← "){ToolCatalog.byId(it)?.nameAr ?: it}+" • "+m.count+tr(" أيام"," days")
                             MemoryType.SEARCH -> tr("بحث عن ","Search for ")+m.key.substringAfter('|')+" • "+label(m.value)+" • "+m.count+tr(" أيام"," days")
                             MemoryType.TAB -> label(m.value)+" • "+m.tabDescription()+" • "+m.count+tr(" أيام", " days")
@@ -145,7 +146,7 @@ fun Main.MemoryPanel() {
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (m.type !in setOf(MemoryType.ROUTINE,MemoryType.SEQUENCE,MemoryType.TAB,MemoryType.SEARCH,MemoryType.TOOL)) {
+                                if (m.type !in setOf(MemoryType.ROUTINE,MemoryType.SEQUENCE,MemoryType.TAB,MemoryType.SEARCH,MemoryType.TOOL,MemoryType.ROUTE)) {
                                     TextButton(enabled = state.enabled, onClick = {
                                         reset(); editing = m
                                         if (m.type == MemoryType.TONE) { audience = Audience.valueOf(m.key); section = 2 }

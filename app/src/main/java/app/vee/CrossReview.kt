@@ -109,35 +109,57 @@ class CrossReview:ComponentActivity(){
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if(savedInstanceState!=null || !TaskClock.unlocked(this)){finish();return}
         val goal=intent.getStringExtra("goal").orEmpty()
+        val learned=intent.getStringExtra("learned")
         setIntent(Intent())
-        val parsed=CrossPlan.parse(goal) ?: run{finish();return}
         scopeName=currentStyle().name
+        fun learnedSteps():List<CrossStep>?{
+            val memory=book()
+            val item=memory.items.singleOrNull{it.type==MemoryType.ROUTE && it.scope==scopeName && it.key==learned} ?: return null
+            return RouteLearning.replay(memory,item,scopeName,java.time.LocalDate.now().toEpochDay())
+        }
+        val parsed=if(learned==null)CrossPlan.parse(goal) else null
+        if(parsed==null && (learned==null || learnedSteps()==null)){finish();return}
+        fun resolveSteps():List<CrossStep>?{
+            if(parsed==null)return learnedSteps()
+            return CrossPlan.resolve(parsed){(resolveApp(it) as? AppMatch.Exact)?.app?.pkg}
+        }
         deadline=SystemClock.elapsedRealtime()+60000
         setContent { VeeTheme(accentColor=accent,themeMode=themeMode){
             if(active){
                 val vc=LocalVeeColors.current
+                var base by remember{mutableStateOf<List<CrossStep>?>(null)}
+                var allowSuggested by remember{mutableStateOf(true)}
                 LaunchedEffect(Unit){
                     if(!started){
-                        steps=withContext(Dispatchers.Default){
-                            runCatching{CrossPlan.resolve(parsed){(resolveApp(it) as? AppMatch.Exact)?.app?.pkg}}.getOrNull()
+                        val pair=withContext(Dispatchers.Default){
+                            runCatching{
+                                val initial=resolveSteps() ?: return@runCatching null
+                                initial to RouteLearning.suggest(initial,directory(),book(),scopeName,java.time.LocalDate.now().toEpochDay())
+                            }.getOrNull()
                         }
+                        base=pair?.first
+                        steps=pair?.second
                         if(steps==null)result="مش قادرة أحدد كل التطبيقات بدقة. راجع الأسماء والاستبعادات."
                     }
                 }
                 Column(Modifier.fillMaxSize().background(vc.backgroundBrush).safeDrawingPadding()
                     .verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
                     Text("خطة بين التطبيقات",color=vc.text,style=MaterialTheme.typography.headlineSmall)
-                    Text(goal,color=vc.muted)
-                    val list=steps
+                    Text(if(learned==null)goal else "خطة متعلّمة من خطوات مؤكدة. راجع التطبيقات قبل التشغيل.",color=vc.muted)
+                    if(base!=null && steps!=base)TextButton(onClick={allowSuggested=!allowSuggested}){
+                        Text(if(allowSuggested)"استبعدي البدائل المقترحة" else "اعرضي البدائل المقترحة")
+                    }
+                    val list=if(allowSuggested)steps else base
                     list?.forEachIndexed{i,s->Text("${i+1} • "+s.summary(),color=vc.text)}
                     if(result.isNotEmpty())Text(result,color=vc.text)
                     else if(list!=null){
-                        Text("هراجع ظهور كل تطبيق ونتيجة كل خطوة قبل اللي بعدها. البحث محلي بحد أقصى تمريرتين لكل تطبيق. الرجوع لـ Vee بيوقف الخطة.",color=vc.muted)
+                        Text("هراجع ظهور كل تطبيق ونتيجة كل خطوة قبل اللي بعدها. البحث محلي بحد أقصى تمريرتين رأسي أو أفقي لكل بحث في التطبيق. الرجوع لـ Vee بيوقف الخطة.",color=vc.muted)
                         var visual by remember(list){mutableStateOf(false)}
                         if(list.any{it.request.term.isNotBlank()})VisualConsent(visual){visual=it}
                         Button(onClick={
                             if(started)return@Button
-                            if(SystemClock.elapsedRealtime()>=deadline || currentStyle().name!=scopeName || !CrossPlan.allowed(this@CrossReview,list)){
+                            if(SystemClock.elapsedRealtime()>=deadline || currentStyle().name!=scopeName ||
+                                (learned!=null && learnedSteps()!=base) || !CrossPlan.allowed(this@CrossReview,list)){
                                 result="راجع تفعيل الأدوات وتسهيل الاستخدام وأسماء التطبيقات أو اطلب الخطة من جديد."
                             }else{
                                 started=true

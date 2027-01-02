@@ -33,6 +33,8 @@ data class RawUiNode(
     val parentId:String="",
     val forward:Boolean=false,
     val horizontalOnly:Boolean=false,
+    val canLeft:Boolean=false,
+    val canRight:Boolean=false,
     val backward:Boolean=false,
     val box:PixelBox?=null,
     val visualLabel:String=""
@@ -285,6 +287,8 @@ object UiDriver {
                         editable = editable,
                         scrollable = node.isScrollable,
                         horizontalOnly=horizontal && !vertical,
+                        canLeft=AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT.id in directions,
+                        canRight=AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT.id in directions,
                         forward = AccessibilityNodeInfo.ACTION_SCROLL_FORWARD in directions,
                         backward = AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD in directions,
                         password = false,
@@ -355,6 +359,16 @@ object UiDriver {
                 else cm.setPrimaryClip(ClipData.newPlainText("", ""))
             }
         }.getOrDefault(false)
+    }
+
+    fun searchScroll(node:AccessibilityNodeInfo,direction:String):Boolean{
+        if(direction=="up" || direction=="down")return scroll(node,direction)
+        val action=when(direction){
+            "left" -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT
+            "right" -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT
+            else -> return false
+        }
+        return node.actionList.any{it.id==action.id} && node.performAction(action.id)
     }
 
     fun scroll(node: AccessibilityNodeInfo?, direction: String): Boolean {

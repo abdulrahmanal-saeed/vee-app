@@ -108,7 +108,13 @@ object ScreenVisit {
         var pages=0
 
     }
-    private class Route(val steps:List<CrossStep>,val scope:String,val expires:Long,val visual:Boolean,var index:Int=0,var shots:Int=0)
+    private class Route(val steps:List<CrossStep>,val scope:String,val expires:Long,val visual:Boolean,var index:Int=0,var shots:Int=0){
+        val confirmed=mutableListOf<CrossStep>()
+        val started=SystemClock.elapsedRealtime()
+        var alternatives=0
+        var scrolls=0
+        var learn=true
+    }
     fun chain(c:Activity,steps:List<CrossStep>,visual:Boolean=false):Boolean{
         if(session!=null || !CrossPlan.allowed(c,steps))return false
         outcome=null
@@ -159,11 +165,19 @@ object ScreenVisit {
                 if(v.attempted)c.observeSuccess("tap_node")
                 if(v.scrolled)c.observeSuccess("scroll")
             }
+            if(v.inferred || !c.book().canLearn(v.pkg))route.learn=false
+            route.confirmed.add(route.steps[route.index].copy(pkg=v.pkg,alternative=null))
             route.index++
+            if(route.index==route.steps.size && route.learn && Domain.AUTO !in SkillClock.off(c) &&
+                Domain.VISION !in SkillClock.off(c)){
+                c.changeBook{it.verifiedRoute(route.confirmed,route.scope,java.time.LocalDate.now().toEpochDay())}
+            }
             if(route.index<route.steps.size && nextApp(c,route))return true
         }
         outcome="اتأكدت من "+route.index+" من "+route.steps.size+" خطوات."+
             if(route.index==route.steps.size)" خلصت الخطة." else " وقفت عند الخطوة "+(route.index+1)+" من غير تكرار."
+        outcome=outcome.orEmpty()+"\nالوقت من بداية التنفيذ "+(SystemClock.elapsedRealtime()-route.started)+
+            " مللي ثانية • تمريرات "+route.scrolls+" • بدائل "+route.alternatives+" • محاولات قراءة بصرية "+route.shots
         val review=c.getSystemService(android.app.ActivityManager::class.java).appTasks.singleOrNull{
             it.taskInfo.topActivity?.className==CrossReview::class.java.name
         }
@@ -388,6 +402,7 @@ object ScreenVisit {
                     val started=SystemClock.uptimeMillis()
                     if(UiDriver.scroll(node,v.direction)){
                         v.scrollTarget=node
+                        v.route?.let{it.scrolls++}
                         v.scrollStarted=started
                     }
                     scheduleRescan()
@@ -418,10 +433,19 @@ object ScreenVisit {
                     return@Runnable
                 }
             }
-            val recovered=VisualPlan.recoverScroll(semantic,v.pages,v.lastPage,rows,v.alternative!=null)
+            val recovered=if(tree.incomplete)SearchPlan.Next.Unclear else
+                VisualPlan.recoverScroll(semantic,v.pages,v.lastPage,rows,v.alternative!=null)
             val next=if(frame==null)recovered else VisualPlan.replan(recovered,frame.lines,searchTerm,
                 rows.none{it.text.isNotBlank() || it.desc.isNotBlank()} && v.pages==0,v.alternative!=null)
             val visualHits=if(next is SearchPlan.Next.Found && semantic !is SearchPlan.Next.Found)next.count else 0
+            if(visualHits>0)v.inferred=true
+            if(!v.navigate && !tree.incomplete && !v.unreadable && Domain.AUTO !in SkillClock.off(c) &&
+                (semantic==SearchPlan.Next.Miss || semantic==SearchPlan.Next.Alternative) && next==semantic &&
+                rows.none{it.editable || it.password} && rows.none{it.scrollable} &&
+                rows.count{it.text.isNotBlank() || it.desc.isNotBlank()}>=2 &&
+                (frame==null || VisualPlan.readable(frame.lines).isNotEmpty())){
+                c.changeBook{it.missedSearch(v.pkg,searchTerm,v.scope,java.time.LocalDate.now().toEpochDay())}
+            }
             val prefix=when {
                 visualHits>0 -> "قراءة بصرية محلية • "
                 v.switched -> tr("جرّبت التطبيق التاني • ","Tried the second app • ")
@@ -434,7 +458,8 @@ object ScreenVisit {
                     if(node!=null && node.refresh() && node.isVisibleToUser && node.isScrollable &&
                         node.packageName==v.pkg && node.windowId==v.window && !node.isPassword && !node.isEditable &&
                         node.isEnabled && SystemClock.elapsedRealtime()<v.until && TaskClock.unlocked(c) &&
-                        UiDriver.scroll(node,next.direction)){
+                        UiDriver.searchScroll(node,next.direction)){
+                        v.route?.let{it.scrolls++}
                         v.pages++
                         v.lastPage=SearchPlan.signature(rows)
                         v.searchDirection=next.direction
@@ -452,6 +477,7 @@ object ScreenVisit {
                         v.alternative=null
                         v.pkg=pkg
                         v.switched=true
+                        v.route?.let{it.alternatives++}
                         v.unreadable=false
                         v.window=null
                         v.pages=0

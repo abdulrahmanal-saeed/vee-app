@@ -297,6 +297,21 @@ class SkillActivity : ComponentActivity() {
                         }
 
                         if(Domain.AUTO !in off && Domain.VISION !in off){
+                            val today=java.time.LocalDate.now().toEpochDay()
+                            val learned=book()
+                            RouteLearning.ideas(learned,currentStyle().name,today).forEach { item->
+                                val route=RouteLearning.replay(learned,item,currentStyle().name,today) ?: return@forEach
+                                val apps=directory().associateBy{it.pkg}
+                                if(route.all{it.pkg in apps})VeeCard{
+                                    Text("الخطة دي نجحت في "+item.count+" أيام مختلفة. تحب تراجعها؟")
+                                    Text(route.joinToString(" ← "){apps[it.pkg]!!.label+" "+it.request.term},color=vc.muted)
+                                    Button(onClick={
+                                        if(live())startActivity(android.content.Intent(this@SkillActivity,CrossReview::class.java)
+                                            .putExtra("learned",item.key))
+                                    }){Text("راجعي الخطة")}
+                                    TextButton(onClick={if(live()){changeBook{it.forget(item)};message="نسيت اقتراح الخطة"}}){Text("نسيان الاقتراح")}
+                                }
+                            }
                             book().tabs(currentStyle().name).take(3).forEach { item ->
                                 val app=directory().firstOrNull { it.pkg==item.value } ?: return@forEach
                                 val tab=item.tabDescription()

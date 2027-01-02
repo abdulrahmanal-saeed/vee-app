@@ -223,6 +223,19 @@ class AssistantReview:ComponentActivity(){
                     TextButton(onClick={chosen=null}){Text(tr("اختار تطبيق تاني","Choose another app"))}
                 }
                 if(suggestedPkg!=null)Text(tr("اقترحت التطبيق ده عشان البحث نجح فيه في ٣ أيام مختلفة على الأقل.","Suggested after successful searches on at least three different days."),color=vc.muted)
+                if(target!=null && proposal==null && Domain.AUTO !in SkillClock.off(this@AssistantReview) &&
+                    Domain.VISION !in SkillClock.off(this@AssistantReview)){
+                    val memory=book()
+                    val idea=remember(memory,find,target){
+                        RouteLearning.continuation(memory,currentStyle().name,java.time.LocalDate.now().toEpochDay(),target.pkg,find)
+                    }
+                    if(idea!=null)TextButton(onClick={
+                        if(ready()){
+                            startActivity(Intent(this@AssistantReview,CrossReview::class.java).putExtra("learned",idea.key))
+                            finish()
+                        }
+                    }){Text("دي أول خطوة في خطة اتكررت قبل كده. تحب تراجع باقي الخطوات؟")}
+                }
                 val explicit=remember(find){find.alternative.takeIf{it.isNotBlank()}?.let{(deviceMatch(it) as? AppMatch.Exact)?.app}}
                 val auto=remember(find,target){
                     if(target!=null && find.alternative.isBlank() && !find.navigate && find.direction.isBlank() &&
@@ -235,7 +248,7 @@ class AssistantReview:ComponentActivity(){
                 if(target==null || (proposedPkg!=null && target.pkg!=proposedPkg) || (find.alternative.isNotEmpty() && (other==null || other.pkg==target.pkg))) Text(tr("راجع اسم التطبيق والاستثناءات", "Check the app name and exclusions"),color=vc.text)
                 else {
                     Text(if(!find.navigate && find.direction.isNotEmpty())target.label+tr(" • هحرّك قائمة واحدة بس، من غير ضغط على أي عنصر"," • I'll scroll one list once without tapping an item")
-                        else if(find.navigate)tr("هفتح ", "I'll open ")+target.label+tr(" وأختار تبويب ", " and pick the tab ")+find.term+tr(" مرة واحدة لو لقيته بوضوح. هراجع الاختيار محليًا خلال ١٢ ثانية.", " once if I find it clearly. I'll check the choice on the phone within 12 seconds.") else tr("هفتح ", "I'll open ")+target.label+tr(" وأدوّر على النص الظاهر محليًا لمدة ١٢ ثانية، بحد أقصى تمريرتين. مش هضغط على أي نتيجة.", " and look for the visible text on the phone for 12 seconds, at most two scrolls. I won't tap any result."),color=vc.text)
+                        else if(find.navigate)tr("هفتح ", "I'll open ")+target.label+tr(" وأختار تبويب ", " and pick the tab ")+find.term+tr(" مرة واحدة لو لقيته بوضوح. هراجع الاختيار محليًا خلال ١٢ ثانية.", " once if I find it clearly. I'll check the choice on the phone within 12 seconds.") else tr("هفتح ", "I'll open ")+target.label+tr(" وأدوّر على النص الظاهر محليًا لمدة ١٢ ثانية، بحد أقصى تمريرتين رأسي أو أفقي. مش هضغط على أي نتيجة.", " and look for the visible text on the phone for 12 seconds, at most two vertical or horizontal scrolls. I won't tap any result."),color=vc.text)
                     if(auto!=null)TextButton(onClick={fallback=!fallback}){
                         Text((if(fallback)"✓ بديل تلقائي • " else "فعّل البديل • ")+auto.label+" • "+auto.pkg)
                     }
