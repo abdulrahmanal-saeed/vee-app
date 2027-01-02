@@ -37,7 +37,8 @@ data class RawUiNode(
     val canRight:Boolean=false,
     val backward:Boolean=false,
     val box:PixelBox?=null,
-    val visualLabel:String=""
+    val visualLabel:String="",
+    val focused:Boolean=false
 )
 
 sealed interface WhatsappVerifyResult {
@@ -285,6 +286,7 @@ object UiDriver {
                         className = cls,
                         clickable = node.isClickable,
                         editable = editable,
+                        focused = editable && node.isFocused,
                         scrollable = node.isScrollable,
                         horizontalOnly=horizontal && !vertical,
                         canLeft=AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT.id in directions,

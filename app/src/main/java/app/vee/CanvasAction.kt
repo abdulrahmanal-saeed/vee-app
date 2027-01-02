@@ -12,6 +12,16 @@ import androidx.annotation.RequiresApi
 
 object CanvasAction {
     val names=setOf("Home","Search")
+    fun eligible(r:ScreenFind)=r.navigate && r.followUp.isBlank() && r.direction.isBlank() &&
+        r.alternative.isBlank() && r.backup.isBlank() && TabNavigation.key(r.term) in names
+    fun verified(pkg:String,name:String,rows:List<RawUiNode>):Boolean{
+        if(name !in names || !CrossPlan.permitted(pkg) || rows.isEmpty() ||
+            rows.any{it.password || it.pkg!=pkg || it.visualLabel.isNotEmpty()})return false
+        if(TabNavigation.target(pkg,name,rows)?.selected==true)return true
+        if(name!="Search")return false
+        val field=rows.singleOrNull{it.focused && it.editable && it.visible && it.enabled} ?: return false
+        return field.text.isBlank() && listOf(field.hint,field.desc).any{TabNavigation.key(it)==name}
+    }
     fun target(frame:WindowRead,name:String):PixelBox?{
         if(name !in names || frame.width<300 || frame.height<400 || frame.pixels==null ||
             frame.lines.isNotEmpty() || frame.nodes.isEmpty() || frame.nodes.any{

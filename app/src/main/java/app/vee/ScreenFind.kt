@@ -86,6 +86,7 @@ object ScreenVisit {
         var visual=false
         var guide=""
         var canvasTap=false
+        var canvasVerify=false
         var firstFrame:WindowRead?=null
         var inferred=false
         var shots=0
@@ -111,17 +112,19 @@ object ScreenVisit {
         var pages=0
 
     }
-    private class Route(val steps:List<CrossStep>,val scope:String,val expires:Long,val visual:Boolean,var index:Int=0,var shots:Int=0){
+    private class Route(val steps:List<CrossStep>,val scope:String,val expires:Long,val visual:Boolean,val canvasIndex:Int,var index:Int=0,var shots:Int=0){
         val confirmed=mutableListOf<CrossStep>()
         val started=SystemClock.elapsedRealtime()
         var alternatives=0
         var scrolls=0
         var learn=true
     }
-    fun chain(c:Activity,steps:List<CrossStep>,visual:Boolean=false):Boolean{
+    fun chain(c:Activity,steps:List<CrossStep>,visual:Boolean=false,canvasIndex:Int=-1):Boolean{
+        if(canvasIndex != -1 && (!visual || !WindowReader.available(c) ||
+            steps.getOrNull(canvasIndex)?.request?.let(CanvasAction::eligible)!=true))return false
         if(session!=null || !CrossPlan.allowed(c,steps))return false
         outcome=null
-        return nextApp(c,Route(steps,c.currentStyle().name,SystemClock.elapsedRealtime()+72000,visual))
+        return nextApp(c,Route(steps,c.currentStyle().name,SystemClock.elapsedRealtime()+72000,visual,canvasIndex))
     }
     private fun nextApp(c:android.content.Context,route:Route):Boolean{
         val now=SystemClock.elapsedRealtime()
@@ -132,7 +135,9 @@ object ScreenVisit {
         if(intent.component?.packageName!=step.pkg)return false
         val v=Visit(step.pkg,r.term,minOf(now+12000,route.expires),r.navigate,route.scope,r.direction,r.followUp,step.alternative,step.backup)
         v.route=route
-        v.visual=route.visual
+        v.visual=route.visual && (route.canvasIndex<0 || route.index==route.canvasIndex)
+        v.canvasTap=route.index==route.canvasIndex
+        if(v.canvasTap)v.guide=TabNavigation.key(r.term) ?: return false
         v.shots=route.shots
         session=v
         handler.postDelayed({if(session===v)cancel()},v.until-now)
@@ -165,7 +170,7 @@ object ScreenVisit {
         if(ok){
             if(v.pkg !in c.book().excluded && c.book().canLearn(v.pkg)){
                 c.observeSuccess("launch_app")
-                if(v.attempted)c.observeSuccess("tap_node")
+                if(v.attempted && !v.inferred)c.observeSuccess("tap_node")
                 if(v.scrolled)c.observeSuccess("scroll")
             }
             if(v.inferred || !c.book().canLearn(v.pkg))route.learn=false
@@ -285,7 +290,7 @@ object ScreenVisit {
     }
     private val scan:Runnable=Runnable {
         val v=session ?: return@Runnable
-        if(v.reading || (v.canvasTap && v.attempted))return@Runnable
+        if(v.reading || (v.canvasTap && v.attempted && !v.canvasVerify))return@Runnable
         v.scheduled=false
         val c=ChatAccess.current ?: return@Runnable cancel()
         runCatching {
@@ -320,7 +325,7 @@ object ScreenVisit {
                 return@Runnable
             }
             val searchTerm=v.followUp.ifBlank{v.term}
-            if(v.visual && frame==null && !v.unreadable && v.shots<VisualPlan.LIMIT){
+            if(v.visual && !v.canvasVerify && frame==null && !v.unreadable && v.shots<VisualPlan.LIMIT){
                 val needs=when{
                     v.explore!=null->true
                     v.navigate && !v.tabConfirmed->TabNavigation.target(v.pkg,v.term,rows)==null
@@ -336,36 +341,55 @@ object ScreenVisit {
             }
             if(frame!=null && frame.width==0)v.unreadable=true
             val explorer=v.explore?.get()
+            if(v.explore!=null && (explorer==null || explorer.isFinishing || explorer.isDestroyed))return@Runnable cancel()
+            if(v.canvasVerify){
+                val ok=CanvasAction.verified(v.pkg,v.guide,original)
+                if(!ok && !v.rescanned){v.rescanned=true;scheduleRescan();return@Runnable}
+                if(!complete(c,v,ok)){
+                    cancel()
+                    Toast.makeText(c,if(ok)"اتأكدت من فتح القسم" else "حصلت ضغطة واحدة ومقدرتش أأكد النتيجة",Toast.LENGTH_LONG).show()
+                }
+                return@Runnable
+            }
+            if(v.canvasTap && !v.attempted && (v.explore!=null || v.firstFrame!=null ||
+                (frame!=null && TabNavigation.target(v.pkg,v.term,rows)==null && CanvasAction.target(frame,v.guide)!=null))){
+                val first=v.firstFrame
+                if(first==null && frame!=null && CanvasAction.target(frame,v.guide)!=null &&
+                    v.shots==1 && android.os.Build.VERSION.SDK_INT>=34){
+                    v.firstFrame=frame
+                    scheduleRescan()
+                    return@Runnable
+                }
+                val win=v.window
+                if(first!=null && frame!=null && win!=null && !v.attempted && android.os.Build.VERSION.SDK_INT>=34){
+                    v.attempted=true
+                    v.inferred=true
+                    val submitted=CanvasAction.tap(c,v.pkg,win,first,frame,v.guide,{
+                        session===v && !v.changed && TaskClock.unlocked(c) && !c.busy() && Handoff.current==null &&
+                            !PlanRunner.isActive() && SystemClock.elapsedRealtime()<v.until && v.scope==c.currentStyle().name
+                    }){sent->
+                        if(session===v){
+                            v.firstFrame=null
+                            if(sent){
+                                v.canvasVerify=true
+                                scheduleRescan()
+                            }else if(!complete(c,v,false)){
+                                cancel()
+                                Toast.makeText(c,"الضغطة اتلغت",Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    if(submitted)return@Runnable
+                }
+                if(complete(c,v,false))return@Runnable
+                cancel()
+                explorer?.receive(v.pkg,ScreenMap.inspect(v.pkg,rows),"مقدرتش أأكد ثبات الرمز والنافذة. ما ضغطتش.",emptyList())
+                return@Runnable
+            }
             if(v.explore!=null){
                 if(explorer==null || explorer.isFinishing || explorer.isDestroyed)return@Runnable cancel()
                 val map=ScreenMap.inspect(v.pkg,rows)
                 if(frame==null && map.choices.isEmpty() && !v.rescanned){v.rescanned=true;scheduleRescan();return@Runnable}
-                if(v.canvasTap){
-                    val first=v.firstFrame
-                    if(first==null && frame!=null && CanvasAction.target(frame,v.guide)!=null &&
-                        v.shots==1 && android.os.Build.VERSION.SDK_INT>=34){
-                        v.firstFrame=frame
-                        scheduleRescan()
-                        return@Runnable
-                    }
-                    val win=v.window
-                    if(first!=null && frame!=null && win!=null && !v.attempted && android.os.Build.VERSION.SDK_INT>=34){
-                        v.attempted=true
-                        val submitted=CanvasAction.tap(c,v.pkg,win,first,frame,v.guide,{
-                            session===v && !v.changed && TaskClock.unlocked(c) && !c.busy() && Handoff.current==null &&
-                                !PlanRunner.isActive() && SystemClock.elapsedRealtime()<v.until && v.scope==c.currentStyle().name
-                        }){sent->
-                            if(session===v){
-                                cancel()
-                                if(TaskClock.unlocked(c))Toast.makeText(c,if(sent)"تمت ضغطة واحدة. راجع النتيجة على الشاشة" else "الضغطة اتلغت",Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                        if(submitted)return@Runnable
-                    }
-                    cancel()
-                    explorer.receive(v.pkg,map,"مقدرتش أأكد ثبات الرمز والنافذة. ما ضغطتش.",emptyList())
-                    return@Runnable
-                }
                 cancel()
                 if(v.guide.isNotBlank()){
                     if(frame!=null && CanvasGuide.show(c,frame,v.guide))return@Runnable
@@ -400,6 +424,7 @@ object ScreenVisit {
                         !node.isPassword && node.isVisibleToUser && node.isEnabled &&
                         node.text?.toString().orEmpty()==target.text && node.contentDescription?.toString().orEmpty()==target.desc &&
                         SystemClock.elapsedRealtime()<v.until && TaskClock.unlocked(c)){
+                        v.canvasTap=false
                         v.attempted=true
                         v.inferred=target.visualLabel.isNotEmpty()
                         node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)

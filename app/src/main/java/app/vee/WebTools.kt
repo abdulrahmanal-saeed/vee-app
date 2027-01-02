@@ -6,7 +6,7 @@ import android.net.Uri
 
 /**
  * أدوات الويب والبريد — الموجة 8.
- * بحث/جلب ويب بتسليم للمتصفح (ببلاش وآمن)، وبريد بمسودة عبر Intent.
+ * قراءة نصية بمراجعة، ومقارنة أسعار وبريد عبر التطبيقات الخارجية.
  */
 
 private fun Context.fail(msg: String) = Reply(msg, Mood.Confused)
@@ -22,15 +22,12 @@ private fun Context.webSearch(query: String): Reply {
     }
 }
 
-private fun Context.webFetch(url: String): Reply {
-    if (url.isBlank()) return fail(tr("قولي الرابط", "Tell me the link"))
-    return try {
-        val normalized = if (url.startsWith("http")) url else "https://" + url
-        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(normalized)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        Reply(tr("فتحت الصفحة", "Opened the page"), Mood.Wink)
-    } catch (_: Exception) {
-        fail(tr("مفيش متصفح متاح", "No browser available"))
-    }
+private fun Context.reviewWeb(id:String,input:String):Reply{
+    if(this is ToolProbe)return capture(id,input,null)
+    if(!ToolCatalog.available(this,id) || runCatching{WebRead.location(id,input)}.isFailure)
+        return fail("راجع نص البحث أو رابط HTTPS العام من غير بيانات خاصة")
+    startActivity(Intent(this,OpenExecution::class.java).putExtra("goal",id+": "+input))
+    return Reply("راجع الطلب قبل الاتصال بالموقع",Mood.Idle)
 }
 
 private fun Context.shoppingCompare(query: String): Reply {
@@ -64,11 +61,11 @@ fun Context.webTool(command: String): Reply? {
 
     // بحث ويب
     val search = Regex("""^(?:دوّر على|دور على|ابحث عن|ابحثي عن|دورلي على|دوّرلي على)(?: +|)(.+)$""").find(line)
-    if (search != null) return guarded("web_search", command) { webSearch(search.groupValues[1].trim()) }
+    if (search != null) return reviewWeb("web_search",search.groupValues[1].trim())
 
     // جلب صفحة
     val fetch = Regex("""^(?:افتح صفحة|افتح الصفحة|افتح الموقع|افتحي الموقع|افتح لينك)(?: +|)(.+)$""").find(line)
-    if (fetch != null) return guarded("web_fetch", command) { webFetch(fetch.groupValues[1].trim()) }
+    if (fetch != null) return reviewWeb("web_fetch",command.trim().substringAfterLast(" ").trim())
 
     return null
 }

@@ -91,6 +91,10 @@ object OpenTools {
                 else->step("device_time_status"){Reply(java.time.LocalTime.now().withNano(0).toString(),Mood.Idle)}
             }
         }
+        if(id!=null && id in WebRead.ids){
+            if(runCatching{WebRead.location(id,arg)}.isFailure)return null
+            return step(id){Reply("راجع الاتصال الخارجي",Mood.Confused)}
+        }
         if(id==ContactInsert.ID && arg.isNotBlank()){
             if(!ReviewedWrite.valid(id,arg))return null
             return step(id){Reply("راجع إضافة جهة الاتصال داخل الخطة",Mood.Confused)}
@@ -170,6 +174,10 @@ object OpenTools {
             else -> probe.localControl(cmd)
         }
         val bound=probe.call ?: return null
+        if(id==null && bound.id in WebRead.ids){
+            if(runCatching{WebRead.location(bound.id,bound.command)}.isFailure)return null
+            return bind(c,bound.id+": "+bound.command)
+        }
         if(id=="cross_app_read_screen" && bound.id=="get_screen_info")return step(id){
             check(ToolCatalog.available(c,bound.id));requireNotNull(bound.action).invoke()
         }

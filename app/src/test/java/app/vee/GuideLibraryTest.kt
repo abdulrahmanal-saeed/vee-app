@@ -18,7 +18,7 @@ class GuideLibraryTest {
         assertTrue(MoreTools.labels.keys.containsAll(MoreTools.panels.keys))
         assertEquals(15,MoreTools.guides.size)
         assertEquals(146,ToolCatalog.live().size)
-        assertEquals(25,ToolCatalog.live().count{it.status==ToolStatus.HANDOFF})
+        assertEquals(23,ToolCatalog.live().count{it.status==ToolStatus.HANDOFF})
         for(id in MoreTools.labels.keys)assertEquals(id,ExtraRequests.match(id))
     }
     @Test fun protectedGuides(){

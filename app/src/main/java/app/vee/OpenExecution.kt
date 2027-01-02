@@ -117,12 +117,28 @@ class OpenExecution:ComponentActivity(){
                 val call=calls[cursor]
                 val decision=gate(call)
                 if(decision==Gate.STOP){stopped=true;break}
-                val manual=call.id in ReviewedMedia.ids || call.id in ReviewedWrite.ids || call.action==null || call.handoff || call.tool.domain==ToolDomain.SCREEN
+                val manual=call.id in WebRead.ids || call.id in ReviewedMedia.ids || call.id in ReviewedWrite.ids || call.action==null || call.handoff || call.tool.domain==ToolDomain.SCREEN
                 if(!permit && (manual || decision==Gate.ASK))break
                 if(permit && call.tool.risk!=ToolRisk.DESTRUCTIVE && ToolCatalog.policyFor(this,call.tool)==ToolPolicy.ASK_ONCE)
                     grants[call.id]=now()+60000
                 permit=false
                 armed=false
+                if(call.id in WebRead.ids){
+                    val data=withContext(Dispatchers.IO){
+                        runCatching{WebRead.read(call.id,call.command.substringAfter(':').trim()){epoch==session && ready()}}
+                    }
+                    if(epoch!=session || !ready()){stopped=true;break}
+                    if(data.isFailure){
+                        results.add("تعذّرت القراءة. ممكن الموقع محتاج متصفح أو تحويل أو مش بيرجع نص متاح. ما كملتش الخطوات.")
+                        stopped=true
+                        break
+                    }
+                    results.add(data.getOrThrow())
+                    observeSuccess(call.id)
+                    completed()
+                    yield()
+                    continue
+                }
                 if(call.id in ReviewedMedia.ids){
                     preview=null
                     val bitmap=withContext(Dispatchers.IO){
@@ -192,6 +208,8 @@ class OpenExecution:ComponentActivity(){
                 Text("${i+1} • "+call.tool.nameAr+" • "+when{
                     i<cursor->"تمت المراجعة"
                     !ToolCatalog.available(this@OpenExecution,call.id)->"مقفولة"
+                    call.id=="web_fetch"->"طلب HTTPS مباشر للرابط المعروض، من غير متابعة تحويلات"
+                    call.id=="web_search"->"هشارك عبارة البحث مع DuckDuckGo وأعرض عناوين النتائج"
                     call.id in RadioEvidence.tools->"هراجع الحالة قبل فتح الإعدادات وبعد الرجوع لو القراءة متاحة"
                     call.id in ReviewedMedia.ids->"معاينة محلية بعد الموافقة"
                     call.id==ContactInsert.ID->ContactInsert.warning

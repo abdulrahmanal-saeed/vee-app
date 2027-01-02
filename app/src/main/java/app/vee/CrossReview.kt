@@ -174,7 +174,18 @@ class CrossReview:ComponentActivity(){
                     else if(list!=null){
                         Text("هراجع ظهور كل تطبيق ونتيجة كل خطوة قبل اللي بعدها. البحث محلي بحد أقصى تمريرتين رأسي أو أفقي لكل بحث في التطبيق. الرجوع لـ Vee بيوقف الخطة.",color=vc.muted)
                         var visual by remember(list){mutableStateOf(false)}
+                        var canvasIndex by remember(list,visual){mutableIntStateOf(-1)}
                         if(list.any{it.request.term.isNotBlank()})VisualConsent(visual){visual=it}
+                        if(visual && WindowReader.available(this@CrossReview)){
+                            list.forEachIndexed{i,step->
+                                if(CanvasAction.eligible(step.request)){
+                                    TextButton(onClick={canvasIndex=if(canvasIndex==i)-1 else i}){
+                                        Text((if(canvasIndex==i)"✓ " else "")+"تفويض إضافي لضغطة مرسومة واحدة • خطوة "+(i+1)+" • "+step.request.term)
+                                    }
+                                }
+                            }
+                            if(canvasIndex>=0)Text("لو التبويب مش متاح كعنصر، هخصص اللقطتين للخطوة دي وأضغط على الرمز لو ثابت. هقف لو النتيجة مش مؤكدة.",color=vc.muted)
+                        }
                         Button(onClick={
                             if(started)return@Button
                             if(SystemClock.elapsedRealtime()>=deadline || currentStyle().name!=scopeName ||
@@ -182,7 +193,7 @@ class CrossReview:ComponentActivity(){
                                 result="راجع تفعيل الأدوات وتسهيل الاستخدام وأسماء التطبيقات أو اطلب الخطة من جديد."
                             }else{
                                 started=true
-                                if(!ScreenVisit.chain(this@CrossReview,list,visual))result="مقدرتش أبدأ الخطة."
+                                if(!ScreenVisit.chain(this@CrossReview,list,visual,canvasIndex))result="مقدرتش أبدأ الخطة."
                             }
                         }){Text("موافقة مرة واحدة على الخطوات المعروضة")}
                     }else Text(if(template==null)"براجع التطبيقات…" else "اكتب عبارة بحث واضحة لكل خطوة من غير أرقام خاصة أو أوامر إضافية.",color=vc.text)
