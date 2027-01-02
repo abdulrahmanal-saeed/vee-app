@@ -7,7 +7,7 @@ data class PixelBox(val x:Int,val y:Int,val right:Int,val bottom:Int){
     fun overlaps(b:PixelBox)=valid && b.valid && x<b.right && y<b.bottom && right>b.x && bottom>b.y
 }
 data class VisualLine(val text:String,val box:PixelBox,val confidence:Float)
-data class WindowRead(val nodes:List<RawUiNode>,val lines:List<VisualLine>,val width:Int,val height:Int)
+data class WindowRead(val nodes:List<RawUiNode>,val lines:List<VisualLine>,val width:Int,val height:Int,val icons:List<Glyph> = emptyList())
 object VisualPlan {
     const val LIMIT=2
     enum class Action { USE_TREE, READ_WINDOW, STOP }
@@ -19,6 +19,12 @@ object VisualPlan {
     fun readable(lines:List<VisualLine>):List<VisualLine>{
         if(lines.any{UiLookup.hasSensitiveOrBidi(it.text) || PlanSchema.hasBlockedContent(it.text)})return emptyList()
         return lines.filter{it.confidence in 70f..100f && it.box.valid && it.text.length in 2..100}
+    }
+    fun recoverScroll(next:SearchPlan.Next,pages:Int,previous:Int?,rows:List<RawUiNode>,approved:Boolean):SearchPlan.Next{
+        if(next!=SearchPlan.Next.Unclear || !approved || pages !in 1..2 || previous==null ||
+            rows.any{it.password || it.editable || UiLookup.hasSensitiveOrBidi(it.text) || UiLookup.hasSensitiveOrBidi(it.desc)} ||
+            rows.none{it.text.isNotBlank() || it.desc.isNotBlank()})return next
+        return if(previous==SearchPlan.signature(rows))SearchPlan.Next.Alternative else next
     }
     fun replan(semantic:SearchPlan.Next,lines:List<VisualLine>,term:String,blankTree:Boolean,
                hasAlternative:Boolean):SearchPlan.Next {
@@ -45,12 +51,20 @@ object VisualPlan {
         // Reject crops, multi-window offsets and scaling. No inference of an offset.
         if(nodes.firstOrNull()?.box!=window || !window.valid)return nodes
         val valid=readable(frame.lines).toSet()
+        val glyphs=IconMap.usable(frame)
         val controls=nodes.filter{it.visible && (it.clickable || it.selected) && it.box!=null}
         return nodes.map{n->
             val area=n.box ?: return@map n
             if(n !in controls || !window.encloses(area) || n.parentGroup==0 || n.toggle || !n.enabled || n.scrollable ||
                 n.text.isNotBlank() || n.desc.isNotBlank() || n.hint.isNotBlank())return@map n
-            val line=frame.lines.singleOrNull{area.overlaps(it.box)} ?: return@map n
+            val inside=frame.lines.filter{area.overlaps(it.box)}
+            if(inside.isEmpty()){
+                val icon=glyphs.singleOrNull{area.overlaps(it.box)} ?: return@map n
+                if(icon.score<86 || !area.encloses(icon.box) || controls.count{it.box!!.overlaps(icon.box)}!=1 ||
+                    glyphs.count{it.name==icon.name}!=1)return@map n
+                return@map n.copy(visualLabel=icon.name)
+            }
+            val line=inside.singleOrNull() ?: return@map n
             if(line !in valid || line.confidence<88f || !area.encloses(line.box) || !ScreenMap.canRequest(line.text) ||
                 controls.count{it.box!!.overlaps(line.box)}!=1)return@map n
             n.copy(visualLabel=line.text)

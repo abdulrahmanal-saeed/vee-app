@@ -51,7 +51,7 @@ object VisionOcr{
     }
     @Synchronized fun scan(c:Context,image:Bitmap):String=recognize(c,image){it.getUTF8Text().orEmpty().trim()}
 
-    @Synchronized fun locate(c:Context,image:Bitmap):List<VisualLine> = recognize(c,image){api->
+    @Synchronized fun locate(c:Context,image:Bitmap,retry:Boolean=true):List<VisualLine> = recognize(c,image){api->
         val level=TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE
         fun pass(mode:Int):List<VisualLine>{
             api.setPageSegMode(mode)
@@ -72,7 +72,7 @@ object VisionOcr{
             return lines
         }
         val sparse=pass(TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT)
-        if(sparse.none{it.confidence>=70f} && sparse.none{UiLookup.hasSensitiveOrBidi(it.text)})
+        if(retry && sparse.none{it.confidence>=70f} && sparse.none{UiLookup.hasSensitiveOrBidi(it.text)})
             pass(TessBaseAPI.PageSegMode.PSM_AUTO) else sparse
     }
     private fun <T> recognize(c:Context,image:Bitmap,read:(TessBaseAPI)->T):T{

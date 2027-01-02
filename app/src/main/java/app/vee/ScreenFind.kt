@@ -83,6 +83,8 @@ object ScreenVisit {
     private class Visit(var pkg:String,val term:String,val until:Long,val navigate:Boolean,val scope:String,val direction:String,val followUp:String,var alternative:String?){
         var route:Route?=null
         var visual=false
+        var guide=""
+        var inferred=false
         var shots=0
         var reading=false
         var changed=false
@@ -176,7 +178,7 @@ object ScreenVisit {
         if(navigate && (direction.isNotBlank() || followUp.isNotBlank()))ids.add("screen_run_segment")
         return ids.all { ToolCatalog.available(c,it) }
     }
-    fun explore(c:ExploreActivity,pkg:String,visual:Boolean=false):Boolean{
+    fun explore(c:ExploreActivity,pkg:String,visual:Boolean=false,guide:String=""):Boolean{
         if(session!=null || !CrossPlan.permitted(pkg) || !TaskClock.unlocked(c) || ChatAccess.current?.busy()!=false ||
             PlanRunner.isActive() || Handoff.current!=null || pkg in c.book().excluded || Domain.VISION in SkillClock.off(c) ||
             !ToolCatalog.available(c,"launch_app") || !ToolCatalog.available(c,"get_screen_info"))return false
@@ -184,6 +186,7 @@ object ScreenVisit {
         if(intent.component?.packageName!=pkg)return false
         val v=Visit(pkg,"",SystemClock.elapsedRealtime()+12000,false,c.currentStyle().name,"","",null)
         v.visual=visual
+        v.guide=guide
         v.explore=java.lang.ref.WeakReference(c)
         outcome=null
         session=v
@@ -208,6 +211,7 @@ object ScreenVisit {
         return runCatching {c.startActivity(intent);probe(visit);true}.getOrElse {cancel();false}
     }
     fun observe(c:ChatAccess,pkg:String,event:AccessibilityEvent){
+        if(pkg!=c.packageName)CanvasGuide.clear()
         val type=event.eventType
         val v=session ?: return
         if(pkg!=v.pkg){
@@ -242,7 +246,7 @@ object ScreenVisit {
             val root=c.rootInActiveWindow ?: return false
             return root.windowId==window && root.packageName?.toString()==pkg
         }
-        WindowReader.read(c,pkg,window,::valid){lines,w,h->
+        WindowReader.read(c,pkg,window,::valid){result->
             if(session!==v)return@read
             if(!valid()){cancel();return@read}
             v.reading=false
@@ -250,7 +254,7 @@ object ScreenVisit {
                 if(v.shots<VisualPlan.LIMIT)scheduleRescan() else cancel()
                 return@read
             }
-            v.frame=WindowRead(rows,lines,w,h)
+            v.frame=result.copy(nodes=rows)
             handler.post(scan)
         }
     }
@@ -312,7 +316,13 @@ object ScreenVisit {
                 val map=ScreenMap.inspect(v.pkg,rows)
                 if(frame==null && map.choices.isEmpty() && !v.rescanned){v.rescanned=true;scheduleRescan();return@Runnable}
                 cancel()
-                explorer.receive(v.pkg,map,frame?.let{VisualPlan.summary(it.lines,it.height)})
+                if(v.guide.isNotBlank()){
+                    if(frame!=null && CanvasGuide.show(c,frame,v.guide))return@Runnable
+                    explorer.receive(v.pkg,map,"مقدرتش أحدد الأيقونة بثقة على الشاشة الحالية.",emptyList())
+                }else{
+                    val guides=frame?.let{f->IconMap.usable(f).mapNotNull{IconMap.guide(f,it.name)}}.orEmpty()
+                    explorer.receive(v.pkg,map,frame?.let{LocalFrame.describe(it)},guides.map{it.name to it.title})
+                }
                 return@Runnable
             }
             if(v.tabConfirmed && TabNavigation.target(v.pkg,v.term,rows)?.selected!=true){
@@ -340,13 +350,14 @@ object ScreenVisit {
                         node.text?.toString().orEmpty()==target.text && node.contentDescription?.toString().orEmpty()==target.desc &&
                         SystemClock.elapsedRealtime()<v.until && TaskClock.unlocked(c)){
                         v.attempted=true
+                        v.inferred=target.visualLabel.isNotEmpty()
                         node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
                         scheduleRescan()
                         return@Runnable
                     }
                 }
                 val verified=target?.selected==true
-                if(verified && v.attempted && TabNavigation.key(v.term)!=null && v.direction.isEmpty() && v.scope==c.currentStyle().name && TaskClock.unlocked(c)){
+                if(verified && v.attempted && !v.inferred && TabNavigation.key(v.term)!=null && v.direction.isEmpty() && v.scope==c.currentStyle().name && TaskClock.unlocked(c)){
                     val day=java.time.LocalDate.now().toEpochDay()
                     c.changeBook { it.verifiedTab(v.pkg,v.term,v.scope,day) }
                 }
@@ -382,7 +393,7 @@ object ScreenVisit {
                     scheduleRescan()
                     return@Runnable
                 }
-                if(v.scrolled && v.tabConfirmed && TabNavigation.key(v.term)!=null && v.scope==c.currentStyle().name && TaskClock.unlocked(c)){
+                if(v.scrolled && v.tabConfirmed && !v.inferred && TabNavigation.key(v.term)!=null && v.scope==c.currentStyle().name && TaskClock.unlocked(c)){
                     val day=java.time.LocalDate.now().toEpochDay()
                     c.changeBook { it.verifiedTab(v.pkg,v.term,v.scope,day,v.direction) }
                 }
@@ -397,7 +408,18 @@ object ScreenVisit {
                 return@Runnable
             }
             val semantic=SearchPlan.decide(v.pkg,searchTerm,rows,v.pages,v.lastPage,v.searchDirection,v.alternative!=null)
-            val next=if(frame==null)semantic else VisualPlan.replan(semantic,frame.lines,searchTerm,
+            if(frame!=null && semantic !is SearchPlan.Next.Found && v.route==null && !v.navigate &&
+                VisualPlan.match(searchTerm,frame.lines)==0){
+                val clue=IconMap.usable(frame).singleOrNull{it.name==TabNavigation.key(searchTerm)}
+                if(clue!=null){
+                    cancel()
+                    outcome=IconMap.summary(frame.copy(icons=listOf(clue)))+" • مقدرتش أأكد وظيفتها"
+                    Toast.makeText(c,outcome,Toast.LENGTH_LONG).show()
+                    return@Runnable
+                }
+            }
+            val recovered=VisualPlan.recoverScroll(semantic,v.pages,v.lastPage,rows,v.alternative!=null)
+            val next=if(frame==null)recovered else VisualPlan.replan(recovered,frame.lines,searchTerm,
                 rows.none{it.text.isNotBlank() || it.desc.isNotBlank()} && v.pages==0,v.alternative!=null)
             val visualHits=if(next is SearchPlan.Next.Found && semantic !is SearchPlan.Next.Found)next.count else 0
             val prefix=when {
@@ -425,7 +447,7 @@ object ScreenVisit {
                     val pkg=v.alternative ?: return@Runnable cancel()
                     val intent=c.packageManager.getLaunchIntentForPackage(pkg)
                     if(intent?.component?.packageName==pkg && pkg !in c.book().excluded &&
-                        !PlanSchema.isBlockedPackage(pkg) && TaskClock.unlocked(c) &&
+                        CrossPlan.permitted(pkg) && TaskClock.unlocked(c) &&
                         SystemClock.elapsedRealtime()<v.until && c.rootInActiveWindow?.windowId==v.window){
                         v.alternative=null
                         v.pkg=pkg

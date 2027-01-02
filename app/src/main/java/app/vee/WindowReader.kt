@@ -13,18 +13,18 @@ import androidx.compose.ui.platform.LocalContext
 import java.util.concurrent.Executors
 
 object WindowReader {
-    private val worker by lazy { Executors.newSingleThreadExecutor() }
+    private val worker by lazy { Executors.newSingleThreadExecutor { job -> Thread(job,"VeeWindow").apply { priority=Thread.MIN_PRIORITY } } }
     private val main by lazy { Handler(Looper.getMainLooper()) }
     fun available(c:Context)=Build.VERSION.SDK_INT>=34 && ToolCatalog.available(c,"screenshot_take") &&
         ToolCatalog.available(c,"get_screen_info") && Domain.VISION !in SkillClock.off(c) && TaskClock.unlocked(c)
-    fun read(c:ChatAccess,pkg:String,window:Int,valid:()->Boolean,done:(List<VisualLine>,Int,Int)->Unit){
+    fun read(c:ChatAccess,pkg:String,window:Int,valid:()->Boolean,done:(WindowRead)->Unit){
         if(Build.VERSION.SDK_INT<34 || !available(c) || !CrossPlan.permitted(pkg) || pkg in c.book().excluded ||
-            !valid()){done(emptyList(),0,0);return}
+            !valid()){done(WindowRead(emptyList(),emptyList(),0,0));return}
         capture(c,window,valid,done)
     }
     @RequiresApi(34)
-    private fun capture(c:ChatAccess,window:Int,valid:()->Boolean,done:(List<VisualLine>,Int,Int)->Unit){
-        fun failed(){if(valid())done(emptyList(),0,0)}
+    private fun capture(c:ChatAccess,window:Int,valid:()->Boolean,done:(WindowRead)->Unit){
+        fun failed(){if(valid())done(WindowRead(emptyList(),emptyList(),0,0))}
         try{
             c.takeScreenshotOfWindow(window,c.mainExecutor,object:AccessibilityService.TakeScreenshotCallback{
                 override fun onFailure(errorCode:Int){failed()}
@@ -42,13 +42,13 @@ object WindowReader {
                             val bitmap=try{hw.copy(Bitmap.Config.ARGB_8888,false)}finally{hw.recycle()}
                                 ?: return@runCatching null
                             try{
-                                Triple(VisionOcr.locate(c.applicationContext,bitmap),bitmap.width,bitmap.height)
+                                LocalFrame.analyze(c.applicationContext,bitmap)
                             }finally{bitmap.recycle()}
                         }.getOrNull()
                         buffer.close()
                         main.post{
                             if(valid() && available(c)){
-                                if(result==null)failed() else done(result.first,result.second,result.third)
+                                if(result==null)failed() else done(result)
                             }
                         }
                     }

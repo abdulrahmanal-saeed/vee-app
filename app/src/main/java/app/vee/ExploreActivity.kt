@@ -19,6 +19,8 @@ class ExploreActivity:ComponentActivity(){
     private var active by mutableStateOf(false)
     private var tabs by mutableStateOf<List<Pair<String,Boolean>>>(emptyList())
     private var status by mutableStateOf("")
+    private var guides by mutableStateOf<List<Pair<String,String>>>(emptyList())
+    private var guiding=false
     private var reading=false
     private var visual by mutableStateOf(false)
     private var received=false
@@ -35,7 +37,8 @@ class ExploreActivity:ComponentActivity(){
         super.onResume()
         if(!live()){finish();return}
         if(reading){
-            if(!received){ScreenVisit.cancel();status="القراءة ما اكتملتش. جرّب تاني بعد تحميل الشاشة."}
+            if(guiding){guiding=false;ScreenVisit.cancel();status="رجعت للاستكشاف. مفيش ضغطة تلقائية."}
+            else if(!received){ScreenVisit.cancel();status="القراءة ما اكتملتش. جرّب تاني بعد تحميل الشاشة."}
             reading=false
         }
         if(navigating){
@@ -45,9 +48,11 @@ class ExploreActivity:ComponentActivity(){
         }
         active=true
     }
-    fun receive(source:String,map:ScreenMap.Overview,visualSummary:String?){
+    fun receive(source:String,map:ScreenMap.Overview,visualSummary:String?,options:List<Pair<String,String>>){
         if(source!=pkg || !reading || !live())return
         received=true
+        guiding=false
+        guides=options
         tabs=map.choices.filter{map.target(it.label)!=null}.take(14).map{it.label to it.node.selected}
         status="لقيت ${map.lists} قوائم قابلة للتمرير و${map.fields} خانات كتابة. "+
             if(tabs.isEmpty())"ملقتش تبويبات واضحة." else "اختار تبويب عشان أراجع مكانه من جديد."
@@ -73,12 +78,28 @@ class ExploreActivity:ComponentActivity(){
                     Button(onClick={
                         if(!active || reading || navigating || !live())return@Button
                         tabs=emptyList()
+                        guides=emptyList()
                         received=false
                         reading=ScreenVisit.explore(this@ExploreActivity,pkg,visual)
                         visual=false
                         if(!reading)status="راجع تسهيل الاستخدام وحالة التطبيق"
                     }){Text("اقري الشاشة مرة واحدة")}
                     Text(status,color=vc.text)
+                    if(guides.isNotEmpty() && WindowReader.available(this@ExploreActivity)){
+                        Text("الشاشة مرسومة. اختار رمز عشان أقرأ النافذة تاني محليًا وأعلّم مكانه ٤ ثواني. راجع الرمز قبل ما تضغط بنفسك.",color=vc.text)
+                        guides.forEach{(name,title)->
+                            OutlinedButton(onClick={
+                                if(live() && active && !reading && !navigating){
+                                    received=false
+                                    guiding=ScreenVisit.explore(this@ExploreActivity,pkg,true,name)
+                                    reading=guiding
+                                    guides=emptyList()
+                                    visual=false
+                                    if(!reading)status="تعذّر تحديد الرمز"
+                                }
+                            }){Text("ورّيني مكان "+title)}
+                        }
+                    }
                     tabs.forEach{(name,selected)->
                         OutlinedButton(enabled=!selected && ToolCatalog.available(this@ExploreActivity,"tap_node"),onClick={
                             if(live() && active && !reading && !navigating){

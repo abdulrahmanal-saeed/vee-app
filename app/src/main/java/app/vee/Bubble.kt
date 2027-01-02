@@ -407,7 +407,7 @@ class Bubble:Service(){
 
     /** Big-Vee frame: blink, gaze, the listening and speaking face. No movement, no window updates. */
     private fun bigFrame(time:Long){
-        if(collapsing || summonAnim!=null){ view.postDelayed(tick,100L); return }
+        if(collapsing || summonAnim!=null){ nextTick(time,100L); return }
         if(summonActive()) quietSince=0L else if(quietSince==0L) quietSince=time
         if(Summon.shouldRelease(summonActive(),time,summonSince,quietSince)){ collapse(rest()); return }
         val age=time-presence.lastInteraction
@@ -415,7 +415,7 @@ class Bubble:Service(){
         if(time-gazeTime>650){view.gazeX*=.8f;view.gazeY*=.8f}
         view.invalidate()
         // 20 fps while she listens or talks, 10 fps otherwise.
-        view.postDelayed(tick,if(WakeService.phase!=Turn.IDLE) 50L else 100L)
+        nextTick(time,if(WakeService.phase!=Turn.IDLE) 50L else 100L)
     }
     fun peek(preview:Boolean=false){
         if(!screen || pressed || stage==Stage.WAKE || stage==Stage.PEEK || getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
@@ -451,6 +451,11 @@ class Bubble:Service(){
         if(screen) view.postOnAnimation(tick)
     }
     private val tick=Runnable { frame() }
+    private fun nextTick(start:Long,period:Long){
+        if(!screen || !view.isAttachedToWindow || pressed)return
+        val delay=BubblePace.delay(period,now()-start,view.display?.refreshRate ?: 60f)
+        if(delay==0L)view.postOnAnimation(tick) else view.postOnAnimationDelayed(tick,delay)
+    }
     private fun frame(){
         if(!screen || !view.isAttachedToWindow || pressed) return
         val time=now()
@@ -516,7 +521,10 @@ class Bubble:Service(){
             Stage.CHARGE -> (1f-abs(age/1000f-1.85f)*4f).coerceAtLeast(0f)
             else -> 0f
         }
-        view.pulse=if(stage==Stage.PEEK) (.55f+.45f*sin(8*t))*a else if(WakeService.phase in listOf(Turn.LISTEN,Turn.FOLLOW,Turn.WAIT)) .5f+.4f*sin(t*5) else 0f
+        view.pulse=if(stage==Stage.PEEK) (.55f+.45f*sin(8*t))*a else when(WakeService.phase){
+            Turn.LISTEN,Turn.FOLLOW,Turn.WAIT -> .5f+.4f*sin(t*5)
+            else -> 0f
+        }
         if(time-gazeTime>650){view.gazeX*=.8f;view.gazeY*=.8f}
         // Float inside the existing window. Move the window only for drags and transitions.
         if(u>=1f && (stage==Stage.ACTIVE || nap)){
@@ -525,7 +533,7 @@ class Bubble:Service(){
             place(baseX,if(keyboard>0)min(baseY,maxY-8*d) else baseY)
         }else place()
         if(tuck && u>=1f) return
-        view.postDelayed(tick,if(u<1f || stage==Stage.WAKE) 33L else if(nap) 100L else if(WakeService.phase==Turn.IDLE) 66L else 50L)
+        nextTick(time,if(u<1f || stage==Stage.WAKE) 33L else if(nap) 100L else if(WakeService.phase==Turn.IDLE) 66L else 50L)
     }
     private var lastShift=Float.NaN
     private var lastShiftY=Float.NaN

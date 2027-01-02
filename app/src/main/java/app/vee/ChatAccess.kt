@@ -45,6 +45,7 @@ class ChatAccess : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        CanvasGuide.clear()
         TripVisit.clear()
         TripDraft.cancel()
         ScreenVisit.cancel()
