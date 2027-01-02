@@ -82,6 +82,12 @@ object ScreenVisit {
     private val handler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
     private class Visit(var pkg:String,val term:String,val until:Long,val navigate:Boolean,val scope:String,val direction:String,val followUp:String,var alternative:String?){
         var route:Route?=null
+        var visual=false
+        var shots=0
+        var reading=false
+        var changed=false
+        var frame:WindowRead?=null
+        var unreadable=false
         var explore:java.lang.ref.WeakReference<ExploreActivity>?=null
         var probes=0
         var emptyChecks=0
@@ -100,11 +106,11 @@ object ScreenVisit {
         var pages=0
 
     }
-    private class Route(val steps:List<CrossStep>,val scope:String,val expires:Long,var index:Int=0)
-    fun chain(c:Activity,steps:List<CrossStep>):Boolean{
+    private class Route(val steps:List<CrossStep>,val scope:String,val expires:Long,val visual:Boolean,var index:Int=0,var shots:Int=0)
+    fun chain(c:Activity,steps:List<CrossStep>,visual:Boolean=false):Boolean{
         if(session!=null || !CrossPlan.allowed(c,steps))return false
         outcome=null
-        return nextApp(c,Route(steps,c.currentStyle().name,SystemClock.elapsedRealtime()+72000))
+        return nextApp(c,Route(steps,c.currentStyle().name,SystemClock.elapsedRealtime()+72000,visual))
     }
     private fun nextApp(c:android.content.Context,route:Route):Boolean{
         val now=SystemClock.elapsedRealtime()
@@ -115,6 +121,8 @@ object ScreenVisit {
         if(intent.component?.packageName!=step.pkg)return false
         val v=Visit(step.pkg,r.term,minOf(now+12000,route.expires),r.navigate,route.scope,r.direction,r.followUp,step.alternative)
         v.route=route
+        v.visual=route.visual
+        v.shots=route.shots
         session=v
         handler.postDelayed({if(session===v)cancel()},v.until-now)
         return runCatching{
@@ -168,20 +176,21 @@ object ScreenVisit {
         if(navigate && (direction.isNotBlank() || followUp.isNotBlank()))ids.add("screen_run_segment")
         return ids.all { ToolCatalog.available(c,it) }
     }
-    fun explore(c:ExploreActivity,pkg:String):Boolean{
+    fun explore(c:ExploreActivity,pkg:String,visual:Boolean=false):Boolean{
         if(session!=null || !CrossPlan.permitted(pkg) || !TaskClock.unlocked(c) || ChatAccess.current?.busy()!=false ||
             PlanRunner.isActive() || Handoff.current!=null || pkg in c.book().excluded || Domain.VISION in SkillClock.off(c) ||
             !ToolCatalog.available(c,"launch_app") || !ToolCatalog.available(c,"get_screen_info"))return false
         val intent=c.packageManager.getLaunchIntentForPackage(pkg) ?: return false
         if(intent.component?.packageName!=pkg)return false
         val v=Visit(pkg,"",SystemClock.elapsedRealtime()+12000,false,c.currentStyle().name,"","",null)
+        v.visual=visual
         v.explore=java.lang.ref.WeakReference(c)
         outcome=null
         session=v
         handler.postDelayed({if(session===v)cancel()},12000)
         return runCatching{c.startActivity(intent);probe(v);true}.getOrElse{cancel();false}
     }
-    fun begin(c:Activity,pkg:String,term:String,navigate:Boolean=false,direction:String="",followUp:String="",alternative:String?=null):Boolean {
+    fun begin(c:Activity,pkg:String,term:String,navigate:Boolean=false,direction:String="",followUp:String="",alternative:String?=null,visual:Boolean=false):Boolean {
         if(!enabled(c,navigate,direction,followUp))return false
         if(alternative!=null && (alternative==pkg || navigate || direction.isNotEmpty() || followUp.isNotEmpty() ||
             alternative in c.book().excluded || PlanSchema.isBlockedPackage(alternative) ||
@@ -193,6 +202,7 @@ object ScreenVisit {
         cancel()
         outcome=null
         val visit=Visit(pkg,term,SystemClock.elapsedRealtime()+12_000,navigate,c.currentStyle().name,direction,followUp,alternative)
+        visit.visual=visual
         session=visit
         handler.postDelayed({if(session===visit)cancel()},12_000)
         return runCatching {c.startActivity(intent);probe(visit);true}.getOrElse {cancel();false}
@@ -202,6 +212,11 @@ object ScreenVisit {
         val v=session ?: return
         if(pkg!=v.pkg){
             if(v.window!=null && type==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)cancel()
+            return
+        }
+        if(v.reading){
+            if(type==AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED || type==AccessibilityEvent.TYPE_VIEW_SCROLLED ||
+                event.windowId!=v.window)v.changed=true
             return
         }
         if(v.scheduled && !v.scrollAttempted && type==AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)return
@@ -214,8 +229,34 @@ object ScreenVisit {
         if(!v.scheduled){v.scheduled=true;handler.postDelayed(scan,650)}
     }
     private fun scheduleRescan(){session?.scheduled=true;handler.removeCallbacks(scan);handler.postDelayed(scan,800)}
+    private fun visualRead(c:ChatAccess,v:Visit,rows:List<RawUiNode>){
+        val window=v.window ?: return cancel()
+        val pkg=v.pkg
+        v.reading=true
+        v.changed=false
+        v.shots++
+        v.route?.shots=v.shots
+        fun valid():Boolean{
+            if(session!==v || !v.reading || v.pkg!=pkg || v.scope!=c.currentStyle().name || SystemClock.elapsedRealtime()>=v.until ||
+                !TaskClock.unlocked(c) || pkg in c.book().excluded || c.busy() || PlanRunner.isActive())return false
+            val root=c.rootInActiveWindow ?: return false
+            return root.windowId==window && root.packageName?.toString()==pkg
+        }
+        WindowReader.read(c,pkg,window,::valid){lines,w,h->
+            if(session!==v)return@read
+            if(!valid()){cancel();return@read}
+            v.reading=false
+            if(v.changed){
+                if(v.shots<VisualPlan.LIMIT)scheduleRescan() else cancel()
+                return@read
+            }
+            v.frame=WindowRead(rows,lines,w,h)
+            handler.post(scan)
+        }
+    }
     private val scan:Runnable=Runnable {
         val v=session ?: return@Runnable
+        if(v.reading)return@Runnable
         v.scheduled=false
         val c=ChatAccess.current ?: return@Runnable cancel()
         runCatching {
@@ -238,20 +279,40 @@ object ScreenVisit {
                 complete(c,v,true)
                 return@Runnable
             }
-            val tree=UiDriver.collectTree(root,v.pkg)
-            val rows=tree.rawNodes.filter { it.pkg==v.pkg && it.visible && !it.password }
+            val tree=UiDriver.collectTree(root,v.pkg,visual=v.visual)
+            val original=tree.rawNodes.filter { it.pkg==v.pkg && it.visible && !it.password }
+            val frame=v.frame
+            v.frame=null
+            if(frame!=null && (frame.nodes!=original || !WindowReader.available(c)))return@Runnable cancel()
+            val rows=if(frame!=null)VisualPlan.enrich(v.pkg,frame) else original
             if(tree.hasPassword || tree.incomplete && (v.navigate || v.explore!=null))return@Runnable cancel()
             if(rows.isEmpty() && !v.attempted && !v.scrollAttempted && v.emptyChecks++<2){
                 scheduleRescan()
                 return@Runnable
             }
+            val searchTerm=v.followUp.ifBlank{v.term}
+            if(v.visual && frame==null && !v.unreadable && v.shots<VisualPlan.LIMIT){
+                val needs=when{
+                    v.explore!=null->true
+                    v.navigate && !v.tabConfirmed->TabNavigation.target(v.pkg,v.term,rows)==null
+                    v.direction.isNotEmpty()->false
+                    else->ScreenFind.find(v.pkg,searchTerm,rows)==0
+                }
+                val privateWindow=tree.incomplete || rows.any{it.editable || it.password || UiLookup.hasSensitiveOrBidi(it.text) ||
+                    UiLookup.hasSensitiveOrBidi(it.desc)} || !CrossPlan.permitted(v.pkg)
+                if(VisualPlan.choose(true,v.shots,needs,privateWindow,false)==VisualPlan.Action.READ_WINDOW){
+                    visualRead(c,v,original)
+                    return@Runnable
+                }
+            }
+            if(frame!=null && frame.width==0)v.unreadable=true
             val explorer=v.explore?.get()
             if(v.explore!=null){
                 if(explorer==null || explorer.isFinishing || explorer.isDestroyed)return@Runnable cancel()
                 val map=ScreenMap.inspect(v.pkg,rows)
-                if(map.choices.isEmpty() && !v.rescanned){v.rescanned=true;scheduleRescan();return@Runnable}
+                if(frame==null && map.choices.isEmpty() && !v.rescanned){v.rescanned=true;scheduleRescan();return@Runnable}
                 cancel()
-                explorer.receive(v.pkg,map)
+                explorer.receive(v.pkg,map,frame?.let{VisualPlan.summary(it.lines,it.height)})
                 return@Runnable
             }
             if(v.tabConfirmed && TabNavigation.target(v.pkg,v.term,rows)?.selected!=true){
@@ -268,9 +329,10 @@ object ScreenVisit {
                     return@Runnable
                 }
                 if(target!=null && !target.selected && !v.attempted){
-                    val fresh=UiDriver.collectTree(c.rootInActiveWindow,v.pkg)
+                    val fresh=UiDriver.collectTree(c.rootInActiveWindow,v.pkg,visual=v.visual)
                     if(fresh.hasPassword || fresh.incomplete)return@Runnable cancel()
-                    val checked=TabNavigation.target(v.pkg,v.term,fresh.rawNodes)
+                    if(frame!=null && fresh.rawNodes!=frame.nodes)return@Runnable cancel()
+                    val checked=TabNavigation.target(v.pkg,v.term,if(frame==null)fresh.rawNodes else rows)
                     val node=checked?.takeIf { it==target }?.let { fresh.nodeMap[it.nodeId] }
                     if(node!=null && node.refresh() && node.windowId==v.window && node.packageName==v.pkg &&
                         node.isClickable && !node.isSelected && !node.isCheckable && !node.isEditable &&
@@ -334,9 +396,12 @@ object ScreenVisit {
                 Toast.makeText(c,outcome,Toast.LENGTH_LONG).show()
                 return@Runnable
             }
-            val next=SearchPlan.decide(v.pkg,v.followUp.ifBlank { v.term },rows,v.pages,v.lastPage,
-                v.searchDirection,v.alternative!=null)
+            val semantic=SearchPlan.decide(v.pkg,searchTerm,rows,v.pages,v.lastPage,v.searchDirection,v.alternative!=null)
+            val next=if(frame==null)semantic else VisualPlan.replan(semantic,frame.lines,searchTerm,
+                rows.none{it.text.isNotBlank() || it.desc.isNotBlank()} && v.pages==0,v.alternative!=null)
+            val visualHits=if(next is SearchPlan.Next.Found && semantic !is SearchPlan.Next.Found)next.count else 0
             val prefix=when {
+                visualHits>0 -> "قراءة بصرية محلية • "
                 v.switched -> tr("جرّبت التطبيق التاني • ","Tried the second app • ")
                 v.tabConfirmed -> tr("اتأكدت من التبويب • ","Tab confirmed • ")
                 else -> ""
@@ -365,6 +430,7 @@ object ScreenVisit {
                         v.alternative=null
                         v.pkg=pkg
                         v.switched=true
+                        v.unreadable=false
                         v.window=null
                         v.pages=0
                         v.lastPage=null
@@ -380,7 +446,7 @@ object ScreenVisit {
                     else tr("فيه أكتر من نتيجة على الشاشة","Multiple matches on screen")
             }
             cancel()
-            if(next is SearchPlan.Next.Found && next.count==1 && !v.navigate && TaskClock.unlocked(c) &&
+            if(visualHits==0 && next is SearchPlan.Next.Found && next.count==1 && !v.navigate && TaskClock.unlocked(c) &&
                 v.scope==c.currentStyle().name && Domain.VISION !in SkillClock.off(c) && TabNavigation.key(v.term)!=null){
                 val day=java.time.LocalDate.now().toEpochDay()
                 c.changeBook { it.verifiedSearch(v.pkg,v.term,v.scope,day,next.count) }

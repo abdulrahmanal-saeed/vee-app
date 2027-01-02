@@ -33,7 +33,9 @@ data class RawUiNode(
     val parentId:String="",
     val forward:Boolean=false,
     val horizontalOnly:Boolean=false,
-    val backward:Boolean=false
+    val backward:Boolean=false,
+    val box:PixelBox?=null,
+    val visualLabel:String=""
 )
 
 sealed interface WhatsappVerifyResult {
@@ -223,7 +225,7 @@ object UiDriver {
         val incomplete:Boolean=false
     )
 
-    fun collectTree(root: AccessibilityNodeInfo?, targetPkg: String, limit:Int=160): CollectedTree {
+    fun collectTree(root: AccessibilityNodeInfo?, targetPkg: String, limit:Int=160, visual:Boolean=false): CollectedTree {
         if (root == null || targetPkg.isBlank() || PlanSchema.isBlockedPackage(targetPkg)) {
             return CollectedTree(emptyList(), emptyMap(), "", "")
         }
@@ -269,7 +271,7 @@ object UiDriver {
                 if (viewId.endsWith(":id/conversation_contact_name")) headerText = text
 
                 val bounds = android.graphics.Rect()
-                if (pair != 0) node.getBoundsInScreen(bounds)
+                if (pair != 0 || visual) node.getBoundsInScreen(bounds)
                 rawNodes.add(
                     RawUiNode(
                         nodeId = id,
@@ -291,6 +293,7 @@ object UiDriver {
                         selected = node.isSelected,
                         pairId = pair, parentGroup=parentGroup, toggle=node.isCheckable,parentId=parentId,
                         leftEdge = bounds.left, rightEdge = bounds.right,
+                        box=if(visual)PixelBox(bounds.left,bounds.top,bounds.right,bounds.bottom) else null,
                         pkg = targetPkg
                     )
                 )

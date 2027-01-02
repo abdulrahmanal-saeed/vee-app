@@ -36,7 +36,7 @@ object ScreenMap {
             var visited=0
             fun walk(n:RawUiNode,depth:Int):Boolean{
                 if(++visited>14 || depth>5 || !safe(n) || (depth>0 && n.clickable))return false
-                for(text in listOf(n.text,n.desc))if(text.isNotBlank()){
+                for(text in listOf(n.text,n.desc,n.visualLabel))if(text.isNotBlank()){
                     val clean=text.trim().replace(decoration,"")
                     if(!canRequest(clean) || UiLookup.hasSensitiveOrBidi(text))return false
                     names.add(clean)
@@ -58,7 +58,7 @@ object ScreenMap {
             val host=group.map{it.parentId}.distinct().singleOrNull()?.let(index::get)
             val structural=host!=null && !host.editable && !host.toggle && !host.clickable &&
                 (marker(host) || controls.all(::marker))
-            if(!structural && labels.any{TabNavigation.key(it)==null})continue
+            if(!structural && (controls.any{it.visualLabel.isNotEmpty()} || labels.any{TabNavigation.key(it)==null}))continue
             controls.forEachIndexed{i,node->result.add(Choice(labels[i],node,key))}
         }
         return Overview(result,visible.count{it.scrollable && it.enabled},visible.count{it.editable && it.enabled})

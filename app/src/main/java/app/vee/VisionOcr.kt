@@ -49,7 +49,33 @@ object VisionOcr{
             decoder.setTargetSize((size.width*scale).roundToInt().coerceAtLeast(1),(size.height*scale).roundToInt().coerceAtLeast(1))
         } to 1
     }
-    @Synchronized fun scan(c:Context,image:Bitmap):String{
+    @Synchronized fun scan(c:Context,image:Bitmap):String=recognize(c,image){it.getUTF8Text().orEmpty().trim()}
+
+    @Synchronized fun locate(c:Context,image:Bitmap):List<VisualLine> = recognize(c,image){api->
+        val level=TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE
+        fun pass(mode:Int):List<VisualLine>{
+            api.setPageSegMode(mode)
+            api.getUTF8Text()
+            val cursor=api.resultIterator ?: return emptyList()
+            val lines=mutableListOf<VisualLine>()
+            try{
+                cursor.begin()
+                var visited=0
+                do{
+                    val text=cursor.getUTF8Text(level)?.trim().orEmpty()
+                    if(text.isNotBlank()){
+                        val bounds=cursor.getBoundingRect(level)
+                        lines.add(VisualLine(text,PixelBox(bounds.left,bounds.top,bounds.right,bounds.bottom),cursor.confidence(level)))
+                    }
+                }while(++visited<120 && cursor.next(level))
+            }finally{cursor.delete()}
+            return lines
+        }
+        val sparse=pass(TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT)
+        if(sparse.none{it.confidence>=70f} && sparse.none{UiLookup.hasSensitiveOrBidi(it.text)})
+            pass(TessBaseAPI.PageSegMode.PSM_AUTO) else sparse
+    }
+    private fun <T> recognize(c:Context,image:Bitmap,read:(TessBaseAPI)->T):T{
         val folder=File(c.noBackupFilesDir,"ocr-v1")
         File(folder,"tessdata").mkdirs()
         for(lang in listOf("ara","eng")){
@@ -65,7 +91,7 @@ object VisionOcr{
             check(api.init(folder.absolutePath,"ara+eng"))
             api.setVariable("preserve_interword_spaces","1")
             api.setImage(image)
-            return api.getUTF8Text().orEmpty().trim()
+            return read(api)
         }finally{api.recycle()}
     }
 }

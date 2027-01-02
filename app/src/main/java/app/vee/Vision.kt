@@ -279,6 +279,7 @@ class Vision : ComponentActivity() {
 
             val image = photo
             if (image != null) {
+                var screenSummary by remember(image){mutableStateOf("")}
                 VeeCard {
                     Image(
                         image.asImageBitmap(),
@@ -319,6 +320,22 @@ class Vision : ComponentActivity() {
                             }
                         }
                     ) { Text(tr("استخراج النص محليًا", "Extract text on the phone")) }
+                    OutlinedButton(enabled=!busy,onClick={
+                        val id=generation
+                        busy=true
+                        status="براجع أماكن العناوين على الجهاز…"
+                        scope.launch{
+                            val layout=withContext(Dispatchers.Default){
+                                runCatching{VisualPlan.summary(VisionOcr.locate(c,image),image.height)}.getOrNull()
+                            }
+                            if(id!=generation)return@launch
+                            busy=false
+                            if(!unlocked() || !live){reset();return@launch}
+                            screenSummary=layout.orEmpty()
+                            status=if(screenSummary.isEmpty())"مفيش عناوين واضحة وآمنة للعرض" else "أماكن العناوين التقريبية • قراءة محلية"
+                        }
+                    }){Text("حلّلي توزيع الشاشة")}
+                    if(screenSummary.isNotBlank())Text(screenSummary,color=vc.text)
                 }
             }
 

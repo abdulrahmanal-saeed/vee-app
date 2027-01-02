@@ -20,6 +20,7 @@ class ExploreActivity:ComponentActivity(){
     private var tabs by mutableStateOf<List<Pair<String,Boolean>>>(emptyList())
     private var status by mutableStateOf("")
     private var reading=false
+    private var visual by mutableStateOf(false)
     private var received=false
     private var navigating=false
     private var pkg=""
@@ -44,12 +45,13 @@ class ExploreActivity:ComponentActivity(){
         }
         active=true
     }
-    fun receive(source:String,map:ScreenMap.Overview){
+    fun receive(source:String,map:ScreenMap.Overview,visualSummary:String?){
         if(source!=pkg || !reading || !live())return
         received=true
         tabs=map.choices.filter{map.target(it.label)!=null}.take(14).map{it.label to it.node.selected}
         status="لقيت ${map.lists} قوائم قابلة للتمرير و${map.fields} خانات كتابة. "+
             if(tabs.isEmpty())"ملقتش تبويبات واضحة." else "اختار تبويب عشان أراجع مكانه من جديد."
+        if(visualSummary!=null)status+="\n"+visualSummary.ifBlank{"مفيش عناوين بصرية أقدر أأكدها."}
         runCatching{getSystemService(android.app.ActivityManager::class.java).appTasks.singleOrNull{it.taskInfo.topActivity?.className==ExploreActivity::class.java.name}?.moveToFront()}
     }
     override fun onCreate(savedInstanceState:Bundle?){
@@ -67,18 +69,21 @@ class ExploreActivity:ComponentActivity(){
                     Text("استكشاف التطبيق",color=vc.text,style=MaterialTheme.typography.headlineMedium)
                     Text(pkg,color=vc.muted)
                     Text("هفتح التطبيق وأراجع عناصر الشاشة محليًا من غير ضغط أو كتابة. لو ما رجعتش تلقائيًا، ارجع لـ Vee.",color=vc.text)
+                    VisualConsent(visual){visual=it}
                     Button(onClick={
                         if(!active || reading || navigating || !live())return@Button
                         tabs=emptyList()
                         received=false
-                        reading=ScreenVisit.explore(this@ExploreActivity,pkg)
+                        reading=ScreenVisit.explore(this@ExploreActivity,pkg,visual)
+                        visual=false
                         if(!reading)status="راجع تسهيل الاستخدام وحالة التطبيق"
                     }){Text("اقري الشاشة مرة واحدة")}
                     Text(status,color=vc.text)
                     tabs.forEach{(name,selected)->
                         OutlinedButton(enabled=!selected && ToolCatalog.available(this@ExploreActivity,"tap_node"),onClick={
                             if(live() && active && !reading && !navigating){
-                                navigating=ScreenVisit.begin(this@ExploreActivity,pkg,name,true)
+                                navigating=ScreenVisit.begin(this@ExploreActivity,pkg,name,true,visual=visual)
+                                visual=false
                                 if(navigating)tabs=emptyList() else status="اتعذّر فتح التبويب"
                             }
                         }){Text(if(selected)"✓ $name" else "اختاري $name")}

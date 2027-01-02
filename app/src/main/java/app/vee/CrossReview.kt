@@ -133,13 +133,15 @@ class CrossReview:ComponentActivity(){
                     if(result.isNotEmpty())Text(result,color=vc.text)
                     else if(list!=null){
                         Text("هراجع ظهور كل تطبيق ونتيجة كل خطوة قبل اللي بعدها. البحث محلي بحد أقصى تمريرتين لكل تطبيق. الرجوع لـ Vee بيوقف الخطة.",color=vc.muted)
+                        var visual by remember(list){mutableStateOf(false)}
+                        if(list.any{it.request.term.isNotBlank()})VisualConsent(visual){visual=it}
                         Button(onClick={
                             if(started)return@Button
                             if(SystemClock.elapsedRealtime()>=deadline || currentStyle().name!=scopeName || !CrossPlan.allowed(this@CrossReview,list)){
                                 result="راجع تفعيل الأدوات وتسهيل الاستخدام وأسماء التطبيقات أو اطلب الخطة من جديد."
                             }else{
                                 started=true
-                                if(!ScreenVisit.chain(this@CrossReview,list))result="مقدرتش أبدأ الخطة."
+                                if(!ScreenVisit.chain(this@CrossReview,list,visual))result="مقدرتش أبدأ الخطة."
                             }
                         }){Text("موافقة مرة واحدة على الخطوات المعروضة")}
                     }else Text("براجع التطبيقات…",color=vc.text)

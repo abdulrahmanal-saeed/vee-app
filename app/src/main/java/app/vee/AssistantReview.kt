@@ -247,6 +247,8 @@ class AssistantReview:ComponentActivity(){
                     if(find.followUp.isNotBlank())Text(
                         tr("بعد التأكد هدور على «"+find.followUp+"» محليًا بتمريرتين بالكتير من غير الضغط على النتائج.",
                             "After verification, I’ll look for “"+find.followUp+"” locally with up to two scrolls and no result taps."),color=vc.muted)
+                    var visual by remember(find,target,other){mutableStateOf(false)}
+                    if(find.direction.isBlank() || find.navigate)VisualConsent(visual){visual=it}
                     Button(onClick={
                         val matches=if(short==null)(deviceMatch(find.app) as? AppMatch.Exact)?.app?.pkg==target.pkg
                             else directory().any { it.pkg==target.pkg && it.label==target.label }
@@ -254,7 +256,7 @@ class AssistantReview:ComponentActivity(){
                             (other==null || if(explicit!=null)(deviceMatch(find.alternative) as? AppMatch.Exact)?.app?.pkg==other.pkg
                                 else Domain.AUTO !in SkillClock.off(this@AssistantReview) &&
                                     SearchPlan.alternative(find.term,target.pkg,directory(),book(),currentStyle().name,java.time.LocalDate.now().toEpochDay())==other) &&
-                            ScreenVisit.begin(this@AssistantReview,target.pkg,find.term,find.navigate,find.direction,find.followUp,other?.pkg))searching=true
+                            ScreenVisit.begin(this@AssistantReview,target.pkg,find.term,find.navigate,find.direction,find.followUp,other?.pkg,visual))searching=true
                         else message=tr("اتأكد من تفعيل تسهيل الاستخدام والرؤية وإن مفيش طلب تاني شغّال", "Check that accessibility and vision are on and no other request is running")
                     }){Text(if(find.navigate && find.direction.isNotEmpty())tr("اختاري ومرّري مرة","Select and scroll once") else if(find.direction.isNotEmpty())tr("مرّري مرة واحدة","Scroll once") else if(find.navigate)tr("اختاري التبويب مرة واحدة", "Pick the tab once") else tr("السماح بالبحث مرة واحدة", "Allow the search once"))}
                 }
